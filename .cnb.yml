@@ -22,7 +22,7 @@ $:
         BUILD_ANDROID: "true"
       stages:
         - name: build-linux
-          image: docker.cnb.cool/chenshuzhiyi/freekill/build-env:6.10.3
+          image: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:6.10.3
           script: |
             set -eu
             git fetch --unshallow 2>/dev/null || true
@@ -57,7 +57,7 @@ $:
             done
 
         - name: build-android
-          image: docker.cnb.cool/chenshuzhiyi/freekill/build-env:6.10.3
+          image: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:6.10.3
           if: test "${BUILD_ANDROID:-true}" = "true"
           script: |
             set -eu
@@ -76,7 +76,7 @@ $:
 
         # 无签名凭据时跳过，产物为未签名包
         - name: sign-apk
-          image: docker.cnb.cool/chenshuzhiyi/freekill/build-env:6.10.3
+          image: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:6.10.3
           if: test -f /root/FreeKill-unsigned.apk && test -n "${FX_KEYSTORE_BASE64:-}"
           script: |
             set -eu
@@ -163,7 +163,7 @@ $:
       imports:
         - https://cnb.cool/chenshuzhiyi/secrets/-/blob/main/freekill-release.yml
       docker:
-        image: docker.cnb.cool/chenshuzhiyi/freekill/build-env:6.10.3
+        image: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:6.10.3
       stages:
         - name: check-inputs
           script: |
@@ -398,7 +398,7 @@ $:
             copy "_dist\*.7z" ".\"
 
   # 构建并推送 CI 镜像（amd64 基础镜像，内含 arm64 交叉编译工具链）
-  # 产物：docker.cnb.cool/chenshuzhiyi/freekill/build-env:<QT_VERSION>
+  # 产物：${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:<QT_VERSION>
   web_trigger_build_image:
     - name: build-ci-image
       git:
