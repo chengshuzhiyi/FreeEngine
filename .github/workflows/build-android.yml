@@ -115,7 +115,7 @@ jobs:
         curl https://raw.githubusercontent.com/Qsgs-Fans/freekill-server-list/master/server-list.json > server-list.json
         cd ../..
         echo ${FKVER%)} > ../fk_ver
-        ../genfkver.sh
+        sh ../genfkver.sh
         cp ../fk_ver assets/res
 
     - name: Configure CMake Project
