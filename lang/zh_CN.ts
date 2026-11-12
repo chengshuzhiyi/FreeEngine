@@ -502,6 +502,34 @@
     <source>Upgrade All</source>
     <translation>全部更新</translation>
   </message>
+  <message>
+    <source>Search package...</source>
+    <translation>搜索扩展包…</translation>
+  </message>
+  <message>
+    <source>Select packs to install</source>
+    <translation>选择要安装的扩展包</translation>
+  </message>
+  <message>
+    <source>Install Marvel Packs</source>
+    <translation>安装漫威群英传</translation>
+  </message>
+  <message>
+    <source>All</source>
+    <translation>全选</translation>
+  </message>
+  <message>
+    <source>Cancel</source>
+    <translation>取消</translation>
+  </message>
+  <message>
+    <source>Install</source>
+    <translation>安装</translation>
+  </message>
+  <message>
+    <source>Installed</source>
+    <translation>已安装</translation>
+  </message>
 </context>
 
 <context>
