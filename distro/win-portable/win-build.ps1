@@ -240,6 +240,25 @@ New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 
 Copy-Item $ExePath $StageDir
 
+# 同步 freekill-core：克隆仓库作为扩展包随发行版分发。
+$fkCoreDir = Join-Path $RepoDir "packages\freekill-core"
+if ($env:FK_SYNC_CORE -ne "0") {
+    $fkCoreRepo = if ($env:FK_CORE_REPO) { $env:FK_CORE_REPO } else { "https://cnb.cool/chenshuzhiyi/freekill-core" }
+    if (-not (Test-Path (Join-Path $fkCoreDir ".git"))) {
+        if (Test-Path $fkCoreDir) { Remove-Item -Recurse -Force $fkCoreDir }
+        Write-Host "[+] 克隆 freekill-core：$fkCoreRepo"
+        & git clone $fkCoreRepo $fkCoreDir 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "[+] freekill-core 克隆成功"
+        } else {
+            Remove-Item -Recurse -Force $fkCoreDir -ErrorAction SilentlyContinue
+            Write-Host "[!] freekill-core 克隆失败，运行时将回退到根目录副本" -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host "[+] freekill-core 已存在，跳过克隆"
+    }
+}
+
 # 运行时资源目录，缺任一项都会启动失败或功能缺失
 $resourceDirs = @("lua", "ltk", "LunarLtk", "Fk", "image", "audio", "fonts", "server", "client", "packages")
 foreach ($d in $resourceDirs) {
@@ -250,8 +269,8 @@ foreach ($d in $resourceDirs) {
     Copy-Item -Recurse $src (Join-Path $StageDir $d)
 }
 
-# 上游源码仓库不进发行包
-foreach ($excluded in @("freekill-core", "freekill-asio")) {
+# 上游源码仓库不进发行包（freekill-core 作为扩展包保留）
+foreach ($excluded in @("freekill-asio")) {
     $p = Join-Path $StageDir "packages\$excluded"
     if (Test-Path $p) { Remove-Item -Recurse -Force $p }
 }
