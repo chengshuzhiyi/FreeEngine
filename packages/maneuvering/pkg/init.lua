@@ -4,7 +4,7 @@ local extension = Package:new("maneuvering", Package.CardPack)
 local prefix = "packages."
 if UsingNewCore then prefix = "packages.freekill-core." end
 
-extension:loadSkillSkels(require(prefix .. "maneuvering.pkg.skills"))
+-- extension:loadSkillSkels(require(prefix .. "maneuvering.pkg.skills"))
 
 Fk:addDamageNature(fk.FireDamage, "fire_damage")
 Fk:addDamageNature(fk.ThunderDamage, "thunder_damage")

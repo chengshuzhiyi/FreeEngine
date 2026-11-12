@@ -81,19 +81,6 @@ W.PageBase {
     }
     urlDownloadIndex++;
 
-    if (entry.oldHash && entry.oldHash !== "(nil)") {
-      if (item) {
-        item.subTitle = "扩展包已存在，跳过。";
-      }
-      Mediator.notify(root, "RefreshPackageList", "");
-      if (urlDownloadIndex < urlDownloadList.length) {
-        downloadNextUrl();
-      } else {
-        finishUrlDownload();
-      }
-      return;
-    }
-
     Pacman.downloadNewPack(entry.url, true);
   }
 

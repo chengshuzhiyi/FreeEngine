@@ -14,6 +14,7 @@ W.PageBase {
   property int marvelSelectedCount: 0
 
   readonly property var marvelPacks: [
+    { display: "核心包（必装）", url: "https://cnb.cool/chenshuzhiyi/freekill-core" },
     { display: "漫威群英传", url: "https://cnb.cool/chenshuzhiyi/dr-marvel" },
     { display: "红骷髅的崛起", url: "https://cnb.cool/chenshuzhiyi/dr-marvel-the_rise_of_redskull" },
     { display: "银河头号通缉犯", url: "https://cnb.cool/DRkamu.rmq/dr-marvel-the_galaxys_most_wanted" },
@@ -369,8 +370,9 @@ W.PageBase {
 
   Popup {
     id: marvelPackDialog
-    width: Math.min((parent ? parent.width : 400) * 0.8, 400)
-    height: Math.min((parent ? parent.height : 480) * 0.75, 480)
+    parent: Overlay.overlay
+    width: Math.min(parent ? parent.width * 0.9 : 400, 400)
+    height: Math.min(parent ? parent.height * 0.9 : 480, 480)
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? (parent.height - height) / 2 : 0
     modal: true
