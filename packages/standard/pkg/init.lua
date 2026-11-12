@@ -369,7 +369,7 @@ role_mode.ui_settings = {
   },
 }
 
-extension:addGameMode(role_mode)
+-- extension:addGameMode(role_mode)
 Fk:loadTranslationTable{
   ["time limitation: 5 min"] = "游戏时长达到5分钟",
   ["left you alive"] = "你的阵营仅剩你存活且其他阵营仅剩一方",

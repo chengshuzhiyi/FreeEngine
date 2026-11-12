@@ -33,10 +33,9 @@ PackMan::PackMan(QObject *parent) : QObject(parent) {
   }
 
   // 将磁盘上已存在但数据库的包登记入数据库
-  for (auto e : QmlBackend::ls("packages")) {
-    if (d.exists(e) && QDir(d.filePath(e)).exists(".git")) {
-      sanitize_package_db(e);
-    }
+  const auto dirs = d.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+  for (const auto &e : dirs) {
+    sanitize_package_db(e);
   }
 
 #ifdef Q_OS_ANDROID
