@@ -113,8 +113,8 @@ for fk_sql in "$SOURCE_DIR"/packages/init.sql "$SOURCE_DIR"/client/init.sql; do
   cp -f "$fk_sql" "$FK_SHARE/"
 done
 
-# freekill-asio 仅为备查源码，不属于发行内容
-rm -rf "$FK_SHARE/packages/freekill-asio"
+# freekill-asio / freekill-core 仅为备查源码或可选扩展，不属于发行内容
+rm -rf "$FK_SHARE/packages/freekill-asio" "$FK_SHARE/packages/freekill-core"
 
 # 补充服务端配置模板并清理运行期数据库
 rm -f "$FK_SHARE"/server/*.db "$FK_SHARE"/packages/*.db

@@ -251,7 +251,7 @@ foreach ($d in $resourceDirs) {
 }
 
 # 上游源码仓库不进发行包
-foreach ($excluded in @("freekill-asio")) {
+foreach ($excluded in @("freekill-asio", "freekill-core")) {
     $p = Join-Path $StageDir "packages\$excluded"
     if (Test-Path $p) { Remove-Item -Recurse -Force $p }
 }

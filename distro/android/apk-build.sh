@@ -66,23 +66,41 @@ sh copy_assets.sh.tmp || {
 }
 rm -f copy_assets.sh.tmp
 
-# CA 证书：文件名为 latin-1 编码，Gradle 按 UTF-8 读取会找不到文件
-# （mergeReleaseAssets 的 MD5 失败）。解引用链接并把名称规整为纯 ASCII。
+# CA 证书：libgit2 在 Android 上用 GIT_OPT_SET_SSL_CERT_LOCATIONS 的目录模式，
+# 要求证书文件名为 OpenSSL X509 哈希格式（如 b204d74a.0）。
+# 先拷贝系统证书，再用 openssl rehash 生成哈希命名，最后解引用符号链接（assets 不支持 symlink）。
 mkdir -p assets/res/certs
 rm -rf assets/res/certs/*
 fk_cert_tmp=$(mktemp -d)
-cp -L /etc/ssl/certs/*.pem "$fk_cert_tmp"/ 2>/dev/null || cp -L /etc/ssl/certs/*.crt "$fk_cert_tmp"/ 2>/dev/null || true
-fk_cert_n=0
+cp -L /etc/ssl/certs/*.pem "$fk_cert_tmp"/ 2>/dev/null || true
+cp -L /etc/ssl/certs/*.crt "$fk_cert_tmp"/ 2>/dev/null || true
+# 生成哈希命名的符号链接
+if command -v openssl >/dev/null 2>&1; then
+  openssl rehash "$fk_cert_tmp" 2>/dev/null || true
+elif command -v c_rehash >/dev/null 2>&1; then
+  c_rehash "$fk_cert_tmp" 2>/dev/null || true
+fi
+# 把哈希符号链接替换为实际文件，删除非哈希命名的原始文件
 for f in "$fk_cert_tmp"/*; do
-  [ -f "$f" ] || continue
+  [ -e "$f" ] || continue
   base=$(basename "$f")
-  safe=$(printf '%s' "$base" | LC_ALL=C sed 's/[^A-Za-z0-9._-]/_/g')
-  # 规整后可能重名，加序号前缀保证唯一
-  fk_cert_n=$((fk_cert_n + 1))
-  cp -f "$f" "assets/res/certs/$(printf '%04d_%s' "$fk_cert_n" "$safe")"
+  case "$base" in
+    *.[0-9])  # 哈希命名的文件或链接
+      if [ -L "$f" ]; then
+        cp -L "$f" "assets/res/certs/$base"
+      else
+        cp -f "$f" "assets/res/certs/$base"
+      fi
+      ;;
+  esac
 done
 rm -rf "$fk_cert_tmp"
-echo "[+] 已拷贝 $(ls -1 assets/res/certs | wc -l) 个 CA 证书（文件名已规整为 ASCII）"
+fk_cert_count=$(ls -1 assets/res/certs 2>/dev/null | wc -l)
+if [ "$fk_cert_count" -gt 0 ]; then
+  echo "[+] 已生成 $fk_cert_count 个哈希命名的 CA 证书"
+else
+  echo "[!] 未生成任何 CA 证书，HTTPS 克隆可能失败" >&2
+fi
 
 # 服务器列表：优先 sparse clone，失败退回 raw 直链，仍失败写空列表
 SERVER_LIST_REPO=${SERVER_LIST_REPO:-https://cnb.cool/chenshuzhiyi/freekill-server-list.git}
