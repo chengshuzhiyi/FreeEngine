@@ -799,18 +799,18 @@ void PackMan::sanitize_package_db(const QString &packname) {
   }
 
   if (dirExists && !dbHasRecord) {
-    GitRepo repo;
-    if (open(packname, repo) != 0)
-      return;
-
-    git_remote *remote = NULL;
     QString url;
-    if (git_remote_lookup(&remote, repo.repo, "origin") == 0) {
-      url = QString::fromUtf8(git_remote_url(remote));
-      git_remote_free(remote);
-    }
+    QString hash;
 
-    QString hash = head(repo.repo);
+    GitRepo repo;
+    if (open(packname, repo) == 0) {
+      git_remote *remote = NULL;
+      if (git_remote_lookup(&remote, repo.repo, "origin") == 0) {
+        url = QString::fromUtf8(git_remote_url(remote));
+        git_remote_free(remote);
+      }
+      hash = head(repo.repo);
+    }
 
     db->exec(QString("INSERT INTO packages (name,url,hash,enabled) VALUES ('%1','%2','%3',1);")
              .arg(packname).arg(url).arg(hash));

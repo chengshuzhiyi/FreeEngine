@@ -9,6 +9,7 @@ extension:loadSkillSkels(require(prefix .. "maneuvering.pkg.skills"))
 Fk:addDamageNature(fk.FireDamage, "fire_damage")
 Fk:addDamageNature(fk.ThunderDamage, "thunder_damage")
 
+--[[
 local thunder__slash = fk.CreateCard{
   name = "thunder__slash",
   type = Card.TypeBasic,
@@ -160,6 +161,7 @@ extension:addCardSpec("peach", Card.Diamond, 3)
 extension:addCardSpec("nullification", Card.Heart, 1)
 extension:addCardSpec("nullification", Card.Heart, 13)
 extension:addCardSpec("nullification", Card.Spade, 13)
+--]]
 
 Fk:loadTranslationTable{
   ["maneuvering"] = "军争",
