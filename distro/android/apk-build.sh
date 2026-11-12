@@ -38,26 +38,6 @@ if [ ! -f "${FK_ANDROID_SSL_DIR:-}/include/openssl/aes.h" ]; then
 fi
 
 # -------------------------------
-# 同步 freekill-core
-# 克隆 freekill-core 仓库作为扩展包随 APK 分发。
-# -------------------------------
-if [ "${FK_SYNC_CORE:-1}" != "0" ]; then
-  fk_core_repo=${FK_CORE_REPO:-https://cnb.cool/chenshuzhiyi/freekill-core}
-  if [ ! -d "$SOURCE_DIR/packages/freekill-core/.git" ]; then
-    rm -rf "$SOURCE_DIR/packages/freekill-core"
-    echo "[+] 克隆 freekill-core：$fk_core_repo"
-    if git clone "$fk_core_repo" "$SOURCE_DIR/packages/freekill-core" > /dev/null 2>&1; then
-      echo '[+] freekill-core 克隆成功'
-    else
-      rm -rf "$SOURCE_DIR/packages/freekill-core"
-      echo '[!] freekill-core 克隆失败，运行时将回退到根目录副本' >&2
-    fi
-  else
-    echo '[+] freekill-core 已存在，跳过克隆'
-  fi
-fi
-
-# -------------------------------
 # 生成 fk_ver
 # -------------------------------
 printf '%s\n' "$FK_PROJECT_VERSION" > "$SOURCE_DIR/fk_ver"

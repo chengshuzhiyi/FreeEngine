@@ -1,6 +1,6 @@
 #!/bin/sh
 # 构建 FreeKill Linux 便携版（客户端 GUI + 内置单机服务端）
-# 输出：$ROOT_DIR/FreeKill-linux-<arch>.tar.gz
+# 输出：$ROOT_DIR/FreeEngine-linux-<arch>.tar.gz
 #
 # 用法：sh distro/linux-portable/linux-build.sh
 #   FK_SOURCE_DIR  源码目录（默认本脚本向上两级）
@@ -21,7 +21,7 @@ case "$FK_ARCH" in
   amd64) FK_ARCH=x86_64 ;;
   arm64) FK_ARCH=aarch64 ;;
 esac
-DIST_NAME="FreeKill-linux-$FK_ARCH"
+DIST_NAME="FreeEngine-linux-$FK_ARCH"
 
 # 交叉编译需要工具链文件（可选），默认用宿主机原生编译
 if [ -n "${FK_TOOLCHAIN_FILE:-}" ] && [ ! -f "$FK_TOOLCHAIN_FILE" ]; then
@@ -55,30 +55,6 @@ fi
 
 # 顶层 CMakeLists 引用 ${LUA_INCLUDE_DIR}，这里显式传入系统头文件目录
 LUA_INC_ARG="-DLUA_INCLUDE_DIR=/usr/include/lua5.4"
-
-# -------------------------------
-# 同步 freekill-core
-# 克隆 freekill-core 仓库作为扩展包随发行版分发。
-# 运行时 PackMan::shouldUseCore() 会打开其 .git 检查 HEAD 是否达到 min_commit，
-# 因此必须保留完整 git 历史，不能用 --depth 1 或删除 .git。
-#   FK_SYNC_CORE=0  跳过同步
-#   FK_CORE_REPO    覆盖仓库地址
-# -------------------------------
-if [ "${FK_SYNC_CORE:-1}" != "0" ]; then
-  fk_core_repo=${FK_CORE_REPO:-https://cnb.cool/chenshuzhiyi/freekill-core}
-  if [ ! -d "$SOURCE_DIR/packages/freekill-core/.git" ]; then
-    rm -rf "$SOURCE_DIR/packages/freekill-core"
-    echo "[+] 克隆 freekill-core：$fk_core_repo"
-    if git clone "$fk_core_repo" "$SOURCE_DIR/packages/freekill-core" > /dev/null 2>&1; then
-      echo '[+] freekill-core 克隆成功'
-    else
-      rm -rf "$SOURCE_DIR/packages/freekill-core"
-      echo '[!] freekill-core 克隆失败，运行时将回退到仓库根目录副本' >&2
-    fi
-  else
-    echo '[+] freekill-core 已存在，跳过克隆'
-  fi
-fi
 
 # fk_ver 由构建期 POST_BUILD 钩子写入，提前占位以防 genfkver.sh 失败
 printf '%s\n' "$FK_PROJECT_VERSION" > "$SOURCE_DIR/fk_ver"
@@ -117,42 +93,19 @@ if [ ! -d "$DIST_DIR/usr/share/FreeKill" ]; then
 fi
 
 # install() 未包含 ltk / LunarLtk，但 QML 中多处 import，缺失会启动失败。
-# Fk 虽由 install() 从仓库根目录装入，但 freekill-core 中的版本可能更新，
-# 需与 ltk / LunarLtk 保持同一来源，避免版本错配。
-# 优先取 freekill-core 中的版本，回退到仓库根副本。
+# Fk / ltk / lua / LunarLtk 均从仓库根目录拷贝。
 FK_SHARE="$DIST_DIR/usr/share/FreeKill"
-FK_CORE="$SOURCE_DIR/packages/freekill-core"
 for fk_dir in Fk ltk lua LunarLtk; do
-  fk_src=""
-  if [ -d "$FK_CORE/$fk_dir" ]; then
-    fk_src="$FK_CORE/$fk_dir"
-    fk_origin="freekill-core"
-  elif [ -d "$SOURCE_DIR/$fk_dir" ]; then
-    fk_src="$SOURCE_DIR/$fk_dir"
-    fk_origin="仓库根目录"
-  fi
-
-  if [ -z "$fk_src" ]; then
-    echo "[x] 缺少必需资源目录：$fk_dir（freekill-core 与仓库根目录均未找到）" >&2
+  if [ ! -d "$SOURCE_DIR/$fk_dir" ]; then
+    echo "[x] 缺少必需资源目录：$fk_dir（仓库根目录未找到）" >&2
     exit 1
   fi
 
-  # install() 已经装过（例如 Fk 内的子目录）时不覆盖，否则以选定来源为准
+  # install() 已经装过（例如 Fk 内的子目录）时不覆盖，否则以仓库根目录为准
   rm -rf "$FK_SHARE/$fk_dir"
-  cp -r "$fk_src" "$FK_SHARE/$fk_dir"
-  echo "[+] 资源目录 $fk_dir 取自 $fk_origin"
+  cp -r "$SOURCE_DIR/$fk_dir" "$FK_SHARE/$fk_dir"
+  echo "[+] 资源目录 $fk_dir 取自仓库根目录"
 done
-
-# 将 freekill-core 作为扩展包整体打包（含 .git，供 shouldUseCore 校验版本）。
-# 运行时优先加载 packages/freekill-core 中的 Fk/ltk/LunarLtk，
-# 上面拷贝的根目录副本仅作为 shouldUseCore 返回 false 时的兜底。
-if [ -d "$SOURCE_DIR/packages/freekill-core/.git" ]; then
-  rm -rf "$FK_SHARE/packages/freekill-core"
-  cp -r "$SOURCE_DIR/packages/freekill-core" "$FK_SHARE/packages/freekill-core"
-  echo '[+] 已打包 freekill-core 扩展包'
-else
-  echo '[!] freekill-core 不存在或非 git 仓库，运行时将使用根目录副本' >&2
-fi
 
 # packages/init.sql 未被 install() 覆盖，需单独拷贝
 for fk_sql in "$SOURCE_DIR"/packages/init.sql "$SOURCE_DIR"/client/init.sql; do

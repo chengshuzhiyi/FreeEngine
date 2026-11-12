@@ -32,13 +32,6 @@ PackMan::PackMan(QObject *parent) : QObject(parent) {
     }
   }
 
-  // 将磁盘上已存在但数据库的包（.git）登记入数据库
-  const auto dirs = d.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-  for (const auto &e : dirs) {
-    if (QDir(d.filePath(e)).exists(".git"))
-      sanitize_package_db(e);
-  }
-
 #ifdef Q_OS_ANDROID
   git_libgit2_opts(GIT_OPT_SET_SSL_CERT_LOCATIONS, NULL, "./certs");
 #endif
@@ -149,29 +142,26 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread) {
 }
 
 int PackMan::downloadNewPack(const QString &url, bool useThread) {
-  static auto sql_delete = QString("DELETE FROM packages WHERE name = '%1';");
-  static auto sql_insert = QString("INSERT INTO packages (name,url,hash,enabled) \
+  static auto sql_select = QString("SELECT name FROM packages \
+    WHERE name = '%1';");
+  static auto sql_update = QString("INSERT INTO packages (name,url,hash,enabled) \
       VALUES ('%1','%2','%3',1);");
 
   auto threadFunc = [=, this] {
-    auto fileName = extract_pack_name(url);
-    QString clonePath = QString("packages/%1").arg(fileName);
-
-    // 目标目录已存在时先删除，确保重新安装能成功
-    if (QDir(clonePath).exists()) {
-      QDir(clonePath).removeRecursively();
-    }
-
     GitRepo raii_repo;
     int err = clone(url, raii_repo);
     if (err < 0) {
-      sanitize_package_db(fileName);
+      sanitize_package_db(extract_pack_name(url));
       return err;
     }
 
-    db->exec(sql_delete.arg(fileName));
-    db->exec(sql_insert.arg(fileName).arg(url)
-                    .arg(head(raii_repo.repo)));
+    auto fileName = extract_pack_name(url);
+
+    auto result = db->select(sql_select.arg(fileName));
+    if (result.isEmpty()) {
+      db->exec(sql_update.arg(fileName).arg(url)
+                      .arg(head(raii_repo.repo)));
+    }
 
     return err;
   };
@@ -803,18 +793,18 @@ void PackMan::sanitize_package_db(const QString &packname) {
   }
 
   if (dirExists && !dbHasRecord) {
-    QString url;
-    QString hash;
-
     GitRepo repo;
-    if (open(packname, repo) == 0) {
-      git_remote *remote = NULL;
-      if (git_remote_lookup(&remote, repo.repo, "origin") == 0) {
-        url = QString::fromUtf8(git_remote_url(remote));
-        git_remote_free(remote);
-      }
-      hash = head(repo.repo);
+    if (open(packname, repo) != 0)
+      return;
+
+    git_remote *remote = NULL;
+    QString url;
+    if (git_remote_lookup(&remote, repo.repo, "origin") == 0) {
+      url = QString::fromUtf8(git_remote_url(remote));
+      git_remote_free(remote);
     }
+
+    QString hash = head(repo.repo);
 
     db->exec(QString("INSERT INTO packages (name,url,hash,enabled) VALUES ('%1','%2','%3',1);")
              .arg(packname).arg(url).arg(hash));

@@ -1,7 +1,7 @@
 ﻿# ============================================================
 #  FreeKill Windows 便携版构建
 #
-#  产物：<OUT_DIR>/FreeKill-v<版本>.7z（与 Android 的 FreeKill-v<版本>.apk 同名规则）
+#  产物：<OUT_DIR>/FreeEngine-v<版本>.7z（与 Android 的 FreeEngine-v<版本>.apk 同名规则）
 #        解压得到 FreeKill-release\ 目录，可整体覆盖旧版（config 与 db 保留）
 #
 #  环境变量（均可省略，自动探测）：
@@ -240,25 +240,6 @@ New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 
 Copy-Item $ExePath $StageDir
 
-# 同步 freekill-core：克隆仓库作为扩展包随发行版分发。
-$fkCoreDir = Join-Path $RepoDir "packages\freekill-core"
-if ($env:FK_SYNC_CORE -ne "0") {
-    $fkCoreRepo = if ($env:FK_CORE_REPO) { $env:FK_CORE_REPO } else { "https://cnb.cool/chenshuzhiyi/freekill-core" }
-    if (-not (Test-Path (Join-Path $fkCoreDir ".git"))) {
-        if (Test-Path $fkCoreDir) { Remove-Item -Recurse -Force $fkCoreDir }
-        Write-Host "[+] 克隆 freekill-core：$fkCoreRepo"
-        & git clone $fkCoreRepo $fkCoreDir 2>&1 | Out-Null
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "[+] freekill-core 克隆成功"
-        } else {
-            Remove-Item -Recurse -Force $fkCoreDir -ErrorAction SilentlyContinue
-            Write-Host "[!] freekill-core 克隆失败，运行时将回退到根目录副本" -ForegroundColor Yellow
-        }
-    } else {
-        Write-Host "[+] freekill-core 已存在，跳过克隆"
-    }
-}
-
 # 运行时资源目录，缺任一项都会启动失败或功能缺失
 $resourceDirs = @("lua", "ltk", "LunarLtk", "Fk", "image", "audio", "fonts", "server", "client", "packages")
 foreach ($d in $resourceDirs) {
@@ -269,7 +250,7 @@ foreach ($d in $resourceDirs) {
     Copy-Item -Recurse $src (Join-Path $StageDir $d)
 }
 
-# 上游源码仓库不进发行包（freekill-core 作为扩展包保留）
+# 上游源码仓库不进发行包
 foreach ($excluded in @("freekill-asio")) {
     $p = Join-Path $StageDir "packages\$excluded"
     if (Test-Path $p) { Remove-Item -Recurse -Force $p }
@@ -456,7 +437,7 @@ if ($NoCompress) {
     return
 }
 
-$Archive = Join-Path $OutDir "FreeKill-v$Version.7z"
+$Archive = Join-Path $OutDir "FreeEngine-v$Version.7z"
 if (Test-Path $Archive) { Remove-Item $Archive -Force }
 & $sevenZip a -t7z $Archive $StageDir -r -mx=9 -m0=LZMA2 -ms=10m -mf=on -mhc=on -mmt=on | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "7z 压缩失败" }

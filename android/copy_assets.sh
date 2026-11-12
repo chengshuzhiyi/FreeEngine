@@ -28,10 +28,6 @@ cp -r ../packages/maneuvering assets/res/packages
 cp -r ../packages/test assets/res/packages
 rm assets/res/packages/test/test.lua
 cp ../packages/*.sql assets/res/packages
-# freekill-core 作为扩展包随发行版分发
-if [ -d ../packages/freekill-core/.git ]; then
-  cp -r ../packages/freekill-core assets/res/packages
-fi
 cp -r ../Fk assets/res
 mkdir assets/res/server
 cp ../server/*.sql assets/res/server

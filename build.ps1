@@ -130,7 +130,9 @@ if (-not $NoDeploy) {
         # 进程被中断、DLL 部署不完整（exe 缺 Qt6*.dll 无法运行）。因此调用前临时改为 "Continue"。
         $WinDeployQt = Join-Path $QtDir "bin\windeployqt.exe"
         $ExePath = Join-Path $BuildDir "FreeKill.exe"
-        $QmlDir   = Join-Path $ScriptDir "packages\freekill-core\Fk"
+        $QmlDirCore = Join-Path $ScriptDir "packages\freekill-core\Fk"
+        $QmlDirRoot = Join-Path $ScriptDir "Fk"
+        $QmlDir = if (Test-Path $QmlDirCore) { $QmlDirCore } else { $QmlDirRoot }
         $oldEAP = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         try {
