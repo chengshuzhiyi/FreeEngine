@@ -1,0 +1,432 @@
+# FreeKill 发布流水线（CNB）
+#
+# 触发：推送 tag / 手工触发（见 .cnb/web_trigger.yml）
+# 产物：FreeKill-<tag>-linux-x86_64.tar.gz、FreeKill-<tag>.apk
+#
+# YAML 不允许重复键，两条流水线须挂在同一个 $ 下。
+
+$:
+  tag_push:
+    - name: build-and-release
+      label:
+        type: RELEASE
+      git:
+        enable: true
+        submodules:
+          enable: true
+          remote: false
+        lfs: false
+      imports:
+        - https://cnb.cool/chenshuzhiyi/secrets/-/blob/main/freekill-release.yml
+      env:
+        BUILD_ANDROID: "true"
+      stages:
+        - name: build-linux
+          image: docker.cnb.cool/chenshuzhiyi/freekill/build-env:6.10.3
+          script: |
+            set -eu
+            git fetch --unshallow 2>/dev/null || true
+            git fetch --tags --force
+            git submodule update --init --recursive
+
+            mkdir -p /root
+            cp -r . /root/FreeKill
+
+            # 目标架构：默认两端都编，可用 BUILD_LINUX_ARCH 覆盖（逗号分隔）
+            for fk_arch in ${BUILD_LINUX_ARCH:-x86_64,aarch64}; do
+              case "$fk_arch" in
+                x86_64|amd64)
+                  echo "[+] 构建 linux/x86_64"
+                  RELEASE_TAG="${CNB_BRANCH}" SKIP_DEPS=1 FK_ARCH=x86_64 \
+                    sh /root/FreeKill/distro/linux-portable/linux-build.sh
+                  ;;
+                aarch64|arm64)
+                  echo "[+] 构建 linux/aarch64（交叉编译）"
+                  RELEASE_TAG="${CNB_BRANCH}" SKIP_DEPS=1 FK_ARCH=aarch64 \
+                    QT_ROOT_DIR="/opt/Qt-arm64/${QT_VERSION:-6.10.3}/gcc_arm64" \
+                    QT_HOST_PATH="/opt/Qt/${QT_VERSION:-6.10.3}/gcc_64" \
+                    FK_TOOLCHAIN_FILE=/root/FreeKill/distro/linux-portable/toolchain-aarch64.cmake \
+                    FK_SYSROOT_LIB=/usr/lib/aarch64-linux-gnu \
+                    sh /root/FreeKill/distro/linux-portable/linux-build.sh
+                  ;;
+                *)
+                  echo "[x] 未知架构：$fk_arch" >&2
+                  exit 1
+                  ;;
+              esac
+            done
+
+        - name: build-android
+          image: docker.cnb.cool/chenshuzhiyi/freekill/build-env:6.10.3
+          if: test "${BUILD_ANDROID:-true}" = "true"
+          script: |
+            set -eu
+            git fetch --unshallow 2>/dev/null || true
+            git fetch --tags --force
+            git submodule update --init --recursive
+
+            cp -r . /root/FreeKill
+            export QT_ROOT_DIR="/opt/Qt/${QT_VERSION}/android_arm64_v8a"
+            export QT_HOST_PATH="/opt/Qt/${QT_VERSION}/gcc_64"
+            export FK_ANDROID_SSL_DIR="/opt/fk-android-deps/ssl"
+            export FK_ANDROID_APP_ID="org.notify.FreeKill2"
+            export PATH="$QT_HOST_PATH/bin:$QT_ROOT_DIR/bin:$PATH"
+            RELEASE_TAG="${CNB_BRANCH}" \
+              sh /root/FreeKill/distro/android/apk-build.sh
+
+        # 无签名凭据时跳过，产物为未签名包
+        - name: sign-apk
+          image: docker.cnb.cool/chenshuzhiyi/freekill/build-env:6.10.3
+          if: test -f /root/FreeKill-unsigned.apk && test -n "${FX_KEYSTORE_BASE64:-}"
+          script: |
+            set -eu
+            sh /root/FreeKill/distro/android/sign-apk.sh
+
+        # 附件插件只扫描工作区，产物需 cp 到 ./
+        - name: rename-package
+          script: |
+            set -eu
+            CURRENT_TAG="${CNB_BRANCH}"
+            echo "Release tag: $CURRENT_TAG"
+
+            # Linux 产物按实际架构拷贝
+            for fk_tar in /root/FreeKill-linux-*.tar.gz; do
+              [ -f "$fk_tar" ] || continue
+              fk_arch=$(basename "$fk_tar" | sed 's/^FreeKill-linux-//;s/\.tar\.gz$//')
+              cp "$fk_tar" "./FreeKill-${CURRENT_TAG}-linux-${fk_arch}.tar.gz"
+            done
+            cp /root/FreeKill-signed.apk "./FreeKill-${CURRENT_TAG}.apk" 2>/dev/null || true
+            ls -la ./FreeKill-*.tar.gz ./FreeKill-*.apk 2>/dev/null || true
+
+            git fetch --tags --force 2>/dev/null || true
+            PREV_TAG=$(git tag --sort=-creatordate | awk -v cur="$CURRENT_TAG" '$0==cur{found=1;next} found{print;exit}')
+            echo "Current tag: $CURRENT_TAG, Previous tag: ${PREV_TAG:-<first>}"
+            TAG_ALT="${CURRENT_TAG#v}"
+
+            fk_find_ver_line() {
+              # 转义点号，POSIX sh 不支持 ${var//a/b}
+              fk_v=$(printf '%s' "$1" | sed 's/\./\\./g')
+              grep -nE "^#{1,6}[[:space:]]+v?${fk_v}([[:space:]]|\$)" CHANGELOG.md 2>/dev/null \
+                | head -1 | cut -d: -f1
+            }
+
+            START=""
+            END=""
+            if [ -f CHANGELOG.md ]; then
+              START=$(fk_find_ver_line "$TAG_ALT")
+            fi
+            if [ -n "$START" ]; then
+              if [ -n "$PREV_TAG" ]; then
+                END=$(fk_find_ver_line "${PREV_TAG#v}")
+              fi
+              if [ -n "$END" ] && [ "$END" -gt "$START" ]; then
+                sed -n "${START},$((END-1))p" CHANGELOG.md > .release_desc.md
+              else
+                sed -n "${START},\$p" CHANGELOG.md \
+                  | awk 'NR==1{print;next} /^#{1,6}[[:space:]]/{exit} {print}' \
+                  > .release_desc.md
+              fi
+            else
+              echo "[!] CHANGELOG.md 中没有 ${TAG_ALT} 的版本标题" >&2
+              echo "${CURRENT_TAG}" > .release_desc.md
+            fi
+            echo "Changelog: $(wc -l < .release_desc.md) lines"
+
+        - name: create-release
+          type: git:release
+          options:
+            tag: ${CNB_BRANCH}
+            title: ${CNB_BRANCH}
+            descriptionFromFile: .release_desc.md
+            latest: true
+            # true = 仅更新；默认 false 会先删后建，导致附件丢失
+            overlying: true
+
+        - name: upload-release-attachment
+          image: cnbcool/attachments:latest
+          settings:
+            tag: ${CNB_BRANCH}
+            attachments:
+              - ./*-linux-*.tar.gz
+              - ./*.apk
+
+  # 手工触发。输入：RELEASE_TAG（必填）、BUILD_TARGETS（多选，逗号分隔）、CREATE_RELEASE
+  # docker.image 声明在 pipeline 级，各 stage 共享容器，/root 下产物可跨 stage 传递
+  web_trigger_build_release:
+    - name: rebuild (manual)
+      git:
+        enable: true
+        submodules:
+          enable: true
+          remote: false
+        lfs: false
+      imports:
+        - https://cnb.cool/chenshuzhiyi/secrets/-/blob/main/freekill-release.yml
+      docker:
+        image: docker.cnb.cool/chenshuzhiyi/freekill/build-env:6.10.3
+      stages:
+        - name: check-inputs
+          script: |
+            set -eu
+            [ -n "${RELEASE_TAG:-}" ] || { echo "RELEASE_TAG is required" >&2; exit 1; }
+            [ -n "${BUILD_TARGETS:-}" ] || { echo "BUILD_TARGETS is required" >&2; exit 1; }
+            echo "Release tag: $RELEASE_TAG"
+            echo "Targets: $BUILD_TARGETS"
+
+        - name: build-linux
+          if: |
+            case ",${BUILD_TARGETS:-}," in
+              *,linux,*) exit 0 ;;
+              *) exit 1 ;;
+            esac
+          script: |
+            set -eu
+            git fetch --unshallow 2>/dev/null || true
+            git fetch --tags --force
+            git submodule update --init --recursive
+
+            mkdir -p /root
+            cp -r . /root/FreeKill
+
+            # 目标架构：默认两端都编，可用 BUILD_LINUX_ARCH 覆盖（逗号分隔）
+            for fk_arch in ${BUILD_LINUX_ARCH:-x86_64,aarch64}; do
+              case "$fk_arch" in
+                x86_64|amd64)
+                  echo "[+] 构建 linux/x86_64"
+                  RELEASE_TAG="$RELEASE_TAG" SKIP_DEPS=1 FK_ARCH=x86_64 \
+                    sh /root/FreeKill/distro/linux-portable/linux-build.sh
+                  ;;
+                aarch64|arm64)
+                  echo "[+] 构建 linux/aarch64（交叉编译）"
+                  RELEASE_TAG="$RELEASE_TAG" SKIP_DEPS=1 FK_ARCH=aarch64 \
+                    QT_ROOT_DIR="/opt/Qt-arm64/${QT_VERSION:-6.10.3}/gcc_arm64" \
+                    QT_HOST_PATH="/opt/Qt/${QT_VERSION:-6.10.3}/gcc_64" \
+                    FK_TOOLCHAIN_FILE=/root/FreeKill/distro/linux-portable/toolchain-aarch64.cmake \
+                    FK_SYSROOT_LIB=/usr/lib/aarch64-linux-gnu \
+                    sh /root/FreeKill/distro/linux-portable/linux-build.sh
+                  ;;
+                *)
+                  echo "[x] 未知架构：$fk_arch" >&2
+                  exit 1
+                  ;;
+              esac
+            done
+
+        - name: build-android
+          if: |
+            case ",${BUILD_TARGETS:-}," in
+              *android*) exit 0 ;;
+              *) exit 1 ;;
+            esac
+          script: |
+            set -eu
+            git fetch --unshallow 2>/dev/null || true
+            git fetch --tags --force
+            git submodule update --init --recursive
+
+            cp -r . /root/FreeKill
+            export QT_VERSION="${QT_VERSION:-6.10.3}"
+            export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/opt/android-sdk}"
+            export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-/opt/android-sdk/ndk/27.2.12479018}"
+            export FK_ANDROID_SSL_DIR="${FK_ANDROID_SSL_DIR:-/opt/fk-android-deps/ssl}"
+            export FK_ANDROID_APP_ID="${FK_ANDROID_APP_ID:-org.notify.FreeKill2}"
+            export QT_ROOT_DIR="/opt/Qt/${QT_VERSION}/android_arm64_v8a"
+            export QT_HOST_PATH="/opt/Qt/${QT_VERSION}/gcc_64"
+            export PATH="$QT_HOST_PATH/bin:$QT_ROOT_DIR/bin:$PATH"
+            RELEASE_TAG="${RELEASE_TAG:-}" sh /root/FreeKill/distro/android/apk-build.sh
+
+        - name: sign-apk
+          # 不指定 image，复用同容器的 /root/FreeKill-unsigned.apk
+          if: |
+            case ",${BUILD_TARGETS:-}," in
+              *android*) ;;
+              *) exit 1 ;;
+            esac
+            test -f /root/FreeKill-unsigned.apk && test -n "${FX_KEYSTORE_BASE64:-}"
+          script: |
+            set -eu
+            ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/opt/android-sdk}" \
+              sh "$PWD/distro/android/sign-apk.sh"
+
+        - name: rename-package
+          if: |
+            case ",${BUILD_TARGETS:-}," in
+              *linux*|*android*) exit 0 ;;
+              *) exit 1 ;;
+            esac
+          script: |
+            set -eu
+            CURRENT_TAG="${RELEASE_TAG:-$CNB_BRANCH}"
+            echo "Release tag: $CURRENT_TAG"
+
+            rm -f ./FreeKill-*.tar.gz ./FreeKill-*.apk
+
+            # Linux 产物按实际存在的架构拷贝（x86_64 / aarch64）
+            for fk_tar in /root/FreeKill-linux-*.tar.gz; do
+              [ -f "$fk_tar" ] || continue
+              fk_arch=$(basename "$fk_tar" | sed 's/^FreeKill-linux-//;s/\.tar\.gz$//')
+              cp "$fk_tar" "./FreeKill-${CURRENT_TAG}-linux-${fk_arch}.tar.gz"
+            done
+            if [ -f /root/FreeKill-signed.apk ]; then
+              cp /root/FreeKill-signed.apk "./FreeKill-${CURRENT_TAG}.apk"
+            fi
+            ls -la ./FreeKill-*.tar.gz ./FreeKill-*.apk 2>/dev/null || true
+
+            git fetch --tags --force 2>/dev/null || true
+            PREV_TAG=$(git tag --sort=-creatordate | awk -v cur="$CURRENT_TAG" '$0==cur{found=1;next} found{print;exit}')
+            echo "Current tag: $CURRENT_TAG, Previous tag: ${PREV_TAG:-<first>}"
+            TAG_ALT="${CURRENT_TAG#v}"
+
+            fk_find_ver_line() {
+              # 转义点号，POSIX sh 不支持 ${var//a/b}
+              fk_v=$(printf '%s' "$1" | sed 's/\./\\./g')
+              grep -nE "^#{1,6}[[:space:]]+v?${fk_v}([[:space:]]|\$)" CHANGELOG.md 2>/dev/null \
+                | head -1 | cut -d: -f1
+            }
+
+            START=""
+            END=""
+            if [ -f CHANGELOG.md ]; then
+              START=$(fk_find_ver_line "$TAG_ALT")
+            fi
+            if [ -n "$START" ]; then
+              if [ -n "$PREV_TAG" ]; then
+                END=$(fk_find_ver_line "${PREV_TAG#v}")
+              fi
+              if [ -n "$END" ] && [ "$END" -gt "$START" ]; then
+                sed -n "${START},$((END-1))p" CHANGELOG.md > .release_desc.md
+              else
+                sed -n "${START},\$p" CHANGELOG.md \
+                  | awk 'NR==1{print;next} /^#{1,6}[[:space:]]/{exit} {print}' \
+                  > .release_desc.md
+              fi
+            else
+              echo "[!] CHANGELOG.md 中没有 ${TAG_ALT} 的版本标题" >&2
+              echo "${CURRENT_TAG}" > .release_desc.md
+            fi
+            echo "Changelog: $(wc -l < .release_desc.md) lines"
+
+        # Release 始终创建/更新：附件必须挂在已存在的 Release 上。
+        # CREATE_RELEASE 仅控制是否写入 changelog 描述。
+        - name: create-release
+          if: test -n "$RELEASE_TAG" && test "$CREATE_RELEASE" = "true"
+          type: git:release
+          options:
+            tag: ${RELEASE_TAG}
+            title: ${RELEASE_TAG}
+            descriptionFromFile: .release_desc.md
+            latest: true
+            # true = 仅更新；默认 false 会先删后建，导致附件丢失
+            overlying: true
+
+        # 未勾选：只保证 Release 存在，不覆盖已有描述与附件
+        - name: create-release-plain
+          if: test -n "$RELEASE_TAG" && test "$CREATE_RELEASE" != "true"
+          type: git:release
+          options:
+            tag: ${RELEASE_TAG}
+            title: ${RELEASE_TAG}
+            overlying: true
+
+        # git:release 不带附件，附件由 cnbcool/attachments 上传
+        - name: upload-release-attachment
+          if: |
+            case ",${BUILD_TARGETS:-}," in
+              *linux*|*android*) ;;
+              *) exit 1 ;;
+            esac
+            test -n "$RELEASE_TAG"
+          image: cnbcool/attachments:latest
+          settings:
+            tag: ${RELEASE_TAG}
+            attachments:
+              - ./*-linux-*.tar.gz
+              - ./*.apk
+
+        # 同时挂到构建详情页，便于未创建 Release 时直接下载
+        - name: collect-artifact
+          if: |
+            case ",${BUILD_TARGETS:-}," in
+              *linux*|*android*) exit 0 ;;
+              *) exit 1 ;;
+            esac
+          script: |
+            ls -la ./FreeKill-*.tar.gz ./FreeKill-*.apk 2>/dev/null || true
+          artifact:
+            - FreeKill-*.tar.gz
+            - FreeKill-*.apk
+
+  # 独立于主流水线：自托管 Windows 节点无 Docker，无法与 pipeline 级 docker.image 共存
+  # 节点需预装 Git / CMake / 7-Zip / Qt(mingw_64) + MinGW + OpenSSL，见 distro/README.md
+  web_trigger_build_windows:
+    - name: build-windows
+      runner:
+        namespace: group
+        tags:
+          - windows
+      git:
+        enable: true
+        submodules:
+          enable: true
+          remote: false
+        lfs: false
+      env:
+        # 供 win-build.ps1 调 Open API 上传附件
+        CNB_API_ENDPOINT: https://api.cnb.cool
+      stages:
+        # 上传附件要求 Release 已存在，先创建或更新
+        - name: ensure-release
+          if: test -n "$RELEASE_TAG"
+          type: git:release
+          options:
+            tag: ${RELEASE_TAG}
+            title: ${RELEASE_TAG}
+            overlying: true
+
+        - name: build-windows
+          # script 内不要引用 $ 变量，CNB 会将其替换为流水线变量
+          script: |
+            powershell -ExecutionPolicy Bypass -NoProfile -File distro\win-portable\win-build.ps1
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          artifact:
+            - _dist/FreeKill-v*.7z
+
+        - name: collect-artifact
+          script: |
+            if (-not (Test-Path "_dist")) { Write-Host "未找到 _dist" -ForegroundColor Red; exit 1 }
+            dir "_dist\*.7z"
+            copy "_dist\*.7z" ".\"
+
+  # 构建并推送 CI 镜像（amd64 基础镜像，内含 arm64 交叉编译工具链）
+  # 产物：docker.cnb.cool/chenshuzhiyi/freekill/build-env:<QT_VERSION>
+  web_trigger_build_image:
+    - name: build-ci-image
+      git:
+        enable: true
+        submodules:
+          enable: false
+      services:
+        - docker
+      env:
+        QT_VERSION: "6.10.3"
+      stages:
+        - name: docker-build
+          script: |
+            set -eu
+            IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:${QT_VERSION}"
+            echo "[+] 构建镜像：$IMAGE"
+
+            docker build \
+              --build-arg "QT_VERSION=${QT_VERSION}" \
+              -f distro/qt-image/Dockerfile \
+              -t "$IMAGE" \
+              .
+            docker push "$IMAGE"
+            echo "[+] 已推送 $IMAGE"
+
+        - name: verify
+          script: |
+            set -eu
+            IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:${QT_VERSION}"
+            docker run --rm "$IMAGE" \
+              sh -c 'aarch64-linux-gnu-gcc --version | head -1 && ls /opt/Qt-arm64'

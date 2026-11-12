@@ -1,0 +1,139 @@
+name: Build For Android
+
+# 已迁移至 CNB（见仓库根目录 .cnb.yml），本工作流默认停用，仅保留手动触发以备回退。
+# 恢复方式：把 on 改为 push: tags: ['*']
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+
+    - name: Checkout Git Repo
+      uses: actions/checkout@v4
+      with:
+        submodules: true
+
+    - name: Setup Android Environment
+      run: |
+        cd ..
+        mkdir android
+        cd android
+        wget --quiet https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip
+        unzip commandlinetools-linux-9477386_latest.zip
+        yes | ./cmdline-tools/bin/sdkmanager --sdk_root=$(pwd) \
+          "platforms;android-35" \
+          "platform-tools" \
+          "build-tools;35.0.0" \
+          "ndk;27.2.12479018"
+
+    - name: Setup OpenSSL 3.1.8
+      run: |
+        cd ..
+        wget --quiet https://github.com/openssl/openssl/releases/download/openssl-3.1.8/openssl-3.1.8.tar.gz
+        tar xf ./openssl-3.1.8.tar.gz
+        cd openssl-3.1.8
+
+        git clone https://github.com/KDAB/android_openssl
+        rm -rf include
+        cp -r android_openssl/ssl_3/include .
+        cp -r android_openssl/ssl_3/arm64-v8a/libcrypto_3.so .
+        cp -r android_openssl/ssl_3/arm64-v8a/libssl_3.so .
+
+        cd ../FreeKill
+        cp -r ../openssl-3.1.8/include/openssl ./include
+
+    - name: Build libgit2 1.9.0
+      run: |
+        cd ..
+        git clone https://github.com/libgit2/libgit2
+        cd libgit2
+        git checkout v1.9.0
+        mkdir build
+        cd build
+        export ANDROID_SDK_ROOT=$(pwd)/../../android
+        export ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018
+        PATH=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$ANDROID_NDK_ROOT/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin:$PATH
+        SSL_DIR=$(pwd)/../../openssl-3.1.8
+        cmake .. \
+          -DBUILD_SHARED_LIBS=ON \
+          -DBUILD_TESTS=OFF \
+          -DBUILD_CLI=OFF \
+          -DCMAKE_SYSTEM_NAME=Android \
+          -DCMAKE_SYSTEM_VERSION=29 \
+          -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a \
+          -DCMAKE_ANDROID_NDK=${ANDROID_NDK_ROOT} \
+          -DOPENSSL_INCLUDE_DIR="${SSL_DIR}/include" \
+          -DOPENSSL_CRYPTO_LIBRARY="${SSL_DIR}/libcrypto_3.so" \
+          -DOPENSSL_SSL_LIBRARY="${SSL_DIR}/libssl_3.so"
+        make -j$(nproc)
+        cp libgit2.so ${SSL_DIR}
+
+    - name: Install swig
+      run: |
+        sudo apt-get install -y swig
+
+    - name: Install Qt for Host
+      uses: jurplel/install-qt-action@v3
+      with:
+        aqtversion: '==3.1.*'
+        py7zrversion: '>=0.20.2'
+        version: '6.10.3'
+        host: 'linux'
+        target: 'desktop'
+        arch: 'linux_gcc_64'
+        modules: 'qtmultimedia qt5compat qtshadertools'
+
+    - name: Install Qt for Android
+      uses: jurplel/install-qt-action@v3
+      with:
+        aqtversion: '==3.1.*'
+        py7zrversion: '>=0.20.2'
+        version: '6.10.3'
+        host: 'linux'
+        target: 'android'
+        arch: 'android_arm64_v8a'
+        modules: 'qtmultimedia qt5compat qtshadertools'
+
+    - name: Copy android assets
+      run: |
+        rm -rf include/libgit2 && cp -r ../libgit2/include include/libgit2
+        ${Qt6_DIR}/../gcc_64/bin/lrelease lang/zh_CN.ts
+        ${Qt6_DIR}/../gcc_64/bin/lrelease lang/en_US.ts
+        cp lang/zh_CN.qm .
+        cp lang/en_US.qm .
+        FKVER=$(cat CMakeLists.txt | grep 'project(FreeKill' | cut -d ' ' -f 3)
+        cd android
+        sed -i 's/function //g' copy_assets.sh  # FIX THIS
+        ./copy_assets.sh || echo "" # fail on copy cert, ubuntu is not arch
+        cd assets/res
+        cp -r /etc/ssl/certs .
+        cp /usr/share/ca-certificates/mozilla/* certs/
+        curl https://raw.githubusercontent.com/Qsgs-Fans/freekill-server-list/master/server-list.json > server-list.json
+        cd ../..
+        echo ${FKVER%)} > ../fk_ver
+        ../genfkver.sh
+        cp ../fk_ver assets/res
+
+    - name: Configure CMake Project
+      working-directory: ${{github.workspace}}
+      run: |
+        export QT_HOST_PATH=${Qt6_DIR}/../gcc_64/
+        export ANDROID_SDK_ROOT=$(pwd)/../android
+        export ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018
+        export FK_ANDROID_SSL_DIR=$(pwd)/../openssl-3.1.8
+        sed -i "s/LinguistTools/Linguist/g" CMakeLists.txt
+        ${Qt6_DIR}/bin/qt-cmake -S . -B ./build -DCMAKE_BUILD_TYPE=MinSizeRel
+
+    - name: Build project
+      working-directory: ${{github.workspace}}/build
+      run: make -j2
+
+    - name: Upload APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: apk
+        path: build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk

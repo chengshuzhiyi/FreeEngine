@@ -1,0 +1,92 @@
+name: Build For Windows 10+
+
+# 已迁移至 CNB（见仓库根目录 .cnb.yml），本工作流默认停用，仅保留手动触发以备回退。
+# 恢复方式：把 on 改为 push: tags: ['*']
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+
+    - name: Checkout Git Repo
+      uses: actions/checkout@v4
+      with:
+        submodules: true
+
+    - name: Install swig
+      uses: crazy-max/ghaction-chocolatey@v1
+      with:
+        args: install swig -y
+
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v3
+      with:
+        aqtversion: '==3.1.*'
+        py7zrversion: '>=0.20.2'
+        version: '6.10.0'
+        host: 'windows'
+        target: 'desktop'
+        arch: 'win64_mingw'
+        modules: 'qtmultimedia qt5compat qtshadertools'
+        tools: 'tools_opensslv3_x64 tools_mingw1310'
+
+    - name: Disable PCH
+      shell: bash
+      run: |
+        cd src
+        # spine 目录不参与 PCH 插入：spine-c 是纯 C 源码，头文件不能被塞入 C++ 的 pch.h；
+        # spine 后端 .cpp 已通过 CMakeLists 的 SKIP_PRECOMPILE_HEADERS + QT_NO_KEYWORDS 单独处理。
+        find -name "*.cpp" -not -path "./spine-versions/*" -not -path "./spine-c/*" -not -path "./ui/spine/*" -exec sed -i '1i #include "pch.h"' "{}" \;
+        find -name "*.h" -not -path "./spine-versions/*" -not -path "./spine-c/*" -not -path "./ui/spine/*" -exec sed -i '1i #include "pch.h"' "{}" \;
+        sed -i '1d' pch.h
+        sed -i '1d' main.cpp
+        sed -i '/pch.h/d' CMakeLists.txt
+
+    - name: Configure CMake Project
+      working-directory: ${{github.workspace}}
+      env:
+        CMAKE_PREFIX_PATH: ${{env.Qt6_Dir}}
+        CC: ${{env.Qt6_Dir}}/../../Tools/mingw1310_64/bin/gcc.exe
+        CXX: ${{env.Qt6_Dir}}/../../Tools/mingw1310_64/bin/g++.exe
+        RC: ${{env.Qt6_Dir}}/../../Tools/mingw1310_64/bin/windres.exe
+        OPENSSL_ROOT_DIR: ${{env.Qt6_Dir}}/../../Tools/OpenSSLv3/Win_x64
+        OPENSSL_INCLUDE_DIR: ${{env.OPENSSL_ROOT_DIR}}/include
+        OPENSSL_CRYPTO_LIBRARY: ${{env.OPENSSL_ROOT_DIR}}/bin/libcrypto-3-x64.dll
+      run: |
+        cmake -DCMAKE_BUILD_TYPE=MinSizeRel -G "MinGW Makefiles" -B ${{github.workspace}}/build
+
+    - name: Build project
+      working-directory: ${{github.workspace}}/build
+      run: mingw32-make -j4
+
+    - name: Compress portable program
+      working-directory: ${{github.workspace}}
+      shell: bash
+      run: |
+        mkdir FreeKill-release
+        cp build/FreeKill.exe FreeKill-release
+        cp -r Fk ltk LunarLtk FreeKill-release
+        cd FreeKill-release
+        windeployqt FreeKill.exe
+        cp -r ../.git .
+        git restore .
+        rm -rf .git* android doc lib lang translations src thirdparty
+        curl https://raw.githubusercontent.com/Qsgs-Fans/freekill-server-list/master/server-list.json > server-list.json
+        cd ..
+        cp lib/win/* FreeKill-release
+        cp build/zh_CN.qm FreeKill-release
+        cp build/en_US.qm FreeKill-release
+        cp build/libsoloud.dll FreeKill-release
+        cp fk_ver FreeKill-release
+        cp ../Qt/6.10.0/mingw_64/bin/li*.dll FreeKill-release
+        cp ../Qt/Tools/OpenSSLv3/Win_x64/bin/*.dll FreeKill-release
+        7z a -t7z FreeKill-release.7z FreeKill-release -r -mx=9 -m0=LZMA2 -ms=10m -mf=on -mhc=on -mmt=on
+
+    - name: Upload Release
+      uses: actions/upload-artifact@v4
+      with:
+        name: zip
+        path: FreeKill-release.7z

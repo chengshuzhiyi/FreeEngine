@@ -1,0 +1,106 @@
+# 手动触发按钮（仅「代码 → 分支详情页」显示自定义按钮；tag 详情页不支持）
+#
+# 用法：
+#   1. 在 CNB 打开本仓库 → 代码 → 选择分支（如 master）
+#   2. 右上角点击对应按钮，在弹窗里填写输入项
+#   3. 事件名对应 .cnb.yml 中同名流水线
+#
+# 注意：.cnb/web_trigger.yml 不支持 include / imports 语法。
+
+branch:
+  - buttons:
+      # ---------------------------------------------------------------
+      # 1) 发布：按需构建 Linux / Android / Windows
+      # ---------------------------------------------------------------
+      - name: 重新构建
+        description: 重新构建发布
+        event: web_trigger_build_release
+        isDefault: true
+        groupName: 发布
+        permissions:
+          roles:
+            - master
+            - developer
+        inputs:
+          RELEASE_TAG:
+            name: 发布标签
+            description: 必须与 CMakeLists.txt 中的 project(FreeKill VERSION) 一致
+            type: input
+            required: true
+            placeholder: v0.5.25
+
+          # 多选：至少勾选一项
+          # 结果以逗号分隔注入环境变量 BUILD_TARGETS，如 "linux,android"
+          BUILD_TARGETS:
+            name: 构建哪些端
+            description: 至少选择一项。Windows 需使用下方独立的「构建 Windows 包」按钮
+            type: select
+            multiple: true
+            required: true
+            options:
+              - name: Linux 便携包
+                value: linux
+              - name: Android APK
+                value: android
+
+          # 仅在勾选 Linux 时生效；结果注入 BUILD_LINUX_ARCH，如 "x86_64,aarch64"
+          BUILD_LINUX_ARCH:
+            name: Linux 架构
+            description: 勾选 Linux 便携包时有效。可多选，留空默认两者都编
+            type: select
+            multiple: true
+            required: false
+            options:
+              - name: x86_64（amd64 原生）
+                value: x86_64
+              - name: aarch64（arm64 交叉编译）
+                value: aarch64
+
+          CREATE_RELEASE:
+            name: 是否创建 Release
+            description: 打开则创建 Release 并上传附件；关闭则只构建产物
+            type: switch
+            default: "false"
+            options:
+              - name: 创建 Release
+                value: "true"
+
+      # ---------------------------------------------------------------
+      # 2) 单独构建 Windows 便携包
+      #    Windows 必须跑在自托管节点（无 Docker），无法与发布流水线共用容器，
+      #    因此独立成一条流水线。构建完成后可从制品/日志下载 7z。
+      # ---------------------------------------------------------------
+      - name: 构建 Windows 包
+        description: 在自托管 Windows 节点上构建便携包（7z，解压后整体覆盖即可更新）
+        event: web_trigger_build_windows
+        groupName: 构建
+        permissions:
+          roles:
+            - master
+            - developer
+        inputs:
+          RELEASE_TAG:
+            name: 发布标签
+            description: 留空则用分支名做文件名；填了会与 CMakeLists.txt 版本校验
+            type: input
+            placeholder: v0.5.25
+
+      # ---------------------------------------------------------------
+      # 3) 构建 CI 环境镜像（首次部署或依赖变更后运行一次）
+      #    产物：docker.cnb.cool/chenshuzhiyi/freekill/build-env:<QT_VERSION>
+      #    必须先跑这个，发布流水线才能用 image 引用它
+      # ---------------------------------------------------------------
+      - name: 构建 CI 镜像
+        description: 构建并推送构建环境镜像（Linux x86_64 + Android，含 arm64 交叉工具链）
+        event: web_trigger_build_image
+        groupName: 维护
+        permissions:
+          roles:
+            - master
+        inputs:
+          QT_VERSION:
+            name: Qt 版本
+            description: 镜像内预装的 Qt 版本，需与 .cnb.yml 中各 stage 的 image tag 一致
+            type: input
+            default: "6.10.3"
+            required: true
