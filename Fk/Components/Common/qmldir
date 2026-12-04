@@ -13,3 +13,4 @@ TileButton 1.0 TileButton.qml
 GlowText 1.0 GlowText.qml
 PackDownloadBar 1.0 PackDownloadBar.qml
 ServerPackSettings 1.0 ServerPackSettings.qml
+PackActionButton 1.0 PackActionButton.qml

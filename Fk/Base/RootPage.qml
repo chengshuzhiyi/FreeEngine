@@ -128,6 +128,7 @@ W.PageBase {
 
   Popup {
     id: missingPackDialog
+    parent: Overlay.overlay
     property var packs: []
     property string reason: ""
     property string gameMode: ""
@@ -143,187 +144,244 @@ W.PageBase {
       return true;
     }
 
+    // 与 W.PopupLoader 一致的 Config.winScale 等比缩放，确保桌面端与安卓端尺寸统一、按钮绝不被挤出或裁切
+    readonly property real uiScale: Config.winScale > 0 ? Config.winScale : 1
+    readonly property real logicalW: Math.min(620, Math.max(440, (Config.winWidth / uiScale) * 0.86))
+    readonly property real logicalH: Math.min(460, Math.max(300, (Config.winHeight / uiScale) * 0.84))
+
     modal: true
     anchors.centerIn: parent
-    width: Math.min(540, Config.winWidth * 0.92)
-    height: Math.min(missingPackColumn.implicitHeight + 28, Config.winHeight * 0.86)
-    padding: 14
+    width: logicalW * uiScale
+    height: logicalH * uiScale
+    padding: 0
+    clip: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     background: Rectangle {
       color: "#FAFAFB"
-      radius: 10
+      radius: 10 * missingPackDialog.uiScale
       border.color: "#D4D4DC"
-      border.width: 1
+      border.width: Math.max(1, missingPackDialog.uiScale)
     }
 
-    contentItem: ColumnLayout {
-      id: missingPackColumn
-      width: missingPackDialog.availableWidth
-      spacing: 10
+    Item {
+      anchors.centerIn: parent
+      width: parent.width / missingPackDialog.uiScale
+      height: parent.height / missingPackDialog.uiScale
+      scale: missingPackDialog.uiScale
+      clip: true
 
-      Text {
-        Layout.fillWidth: true
-        text: Lua.tr("PackSyncRoomMissingTitle")
-        font.pixelSize: 16
-        font.bold: true
-        color: "#1D1D1F"
-        wrapMode: Text.WordWrap
-      }
+      ColumnLayout {
+          id: missingPackColumn
+          anchors.fill: parent
+          anchors.margins: 16
+          spacing: 10
 
-      Text {
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        font.pixelSize: 13
-        color: "#3F3F46"
-        text: {
-          const modeLabel = PackSync.resolveGameModeName(missingPackDialog.gameMode) || missingPackDialog.gameMode || "";
-          switch (missingPackDialog.reason) {
-            case "start_game":
-              return Lua.tr("PackSyncStartMissingDesc").arg(modeLabel);
-            case "observe":
-            case "observe_waiting":
-              return Lua.tr("PackSyncObserveMissingDesc").arg(modeLabel);
-            case "room_changed":
-              return Lua.tr("PackSyncRoomChangedDesc").arg(modeLabel);
-            case "create_room":
-              return Lua.tr("PackSyncCreateMissingDesc").arg(modeLabel);
-            case "select_mode":
-              return Lua.tr("PackSyncModeMissingDesc").arg(modeLabel);
-            default:
-              return Lua.tr("PackSyncReadyMissingDesc").arg(modeLabel);
-          }
-        }
-      }
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
 
-      Text {
-        visible: missingPackDialog.hasCardIdAlignmentExtra
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        font.pixelSize: 12
-        color: "#B45309"
-        text: Lua.tr("PackSyncCardIdConflictDesc")
-      }
-
-      ListView {
-        Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(260, Math.max(64, contentHeight))
-        clip: true
-        spacing: 6
-        model: missingPackDialog.packs
-        ScrollBar.vertical: W.CommonScrollBar {}
-
-        delegate: Rectangle {
-          required property var modelData
-          readonly property string st: {
-            const _rev = PackSync.revision;
-            return PackSync.effectiveStatus(modelData);
-          }
-          readonly property string titleText: PackSync.localizedLabel(modelData)
-          readonly property string summaryText: PackSync.formatContentSummary(modelData, false)
-
-          width: ListView.view.width - 8
-          implicitHeight: itemCol.implicitHeight + 12
-          radius: 7
-          color: "#FFFFFF"
-          border.color: "#E4E4E8"
-          border.width: 1
-
-          ColumnLayout {
-            id: itemCol
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.margins: 8
-            spacing: 3
-
-            RowLayout {
+            Text {
               Layout.fillWidth: true
-              spacing: 6
+              text: PackSync.tr("PackSyncRoomMissingTitle")
+              font.pixelSize: 16
+              font.bold: true
+              color: "#1D1D1F"
+              wrapMode: Text.WordWrap
+            }
+
+            Rectangle {
+              Layout.preferredWidth: 30
+              Layout.preferredHeight: 30
+              Layout.minimumWidth: 30
+              Layout.minimumHeight: 30
+              radius: 15
+              color: closeMissingHover.hovered ? "#EAEAEF" : "transparent"
 
               Text {
-                Layout.fillWidth: true
-                text: titleText + (titleText !== modelData.name ? " (" + modelData.name + ")" : "")
-                font.pixelSize: 13
-                font.bold: true
-                color: "#1D1D1F"
-                elide: Text.ElideRight
+                anchors.centerIn: parent
+                text: "×"
+                font.pixelSize: 20
+                color: "#52525B"
               }
 
-              Rectangle {
-                Layout.preferredHeight: 18
-                Layout.preferredWidth: pBadge.implicitWidth + 10
-                radius: 9
-                color: PackSync.statusColor(st)
+              HoverHandler {
+                id: closeMissingHover
+                cursorShape: Qt.PointingHandCursor
+              }
+              MouseArea {
+                anchors.fill: parent
+                onClicked: missingPackDialog.close()
+              }
+            }
+          }
+
+          Text {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            font.pixelSize: 13
+            color: "#3F3F46"
+            text: {
+              const modeLabel = PackSync.resolveGameModeName(missingPackDialog.gameMode) || missingPackDialog.gameMode || "";
+              switch (missingPackDialog.reason) {
+                case "start_game":
+                  return PackSync.tr("PackSyncStartMissingDesc").arg(modeLabel);
+                case "observe":
+                case "observe_waiting":
+                  return PackSync.tr("PackSyncObserveMissingDesc").arg(modeLabel);
+                case "room_changed":
+                  return PackSync.tr("PackSyncRoomChangedDesc").arg(modeLabel);
+                case "create_room":
+                  return PackSync.tr("PackSyncCreateMissingDesc").arg(modeLabel);
+                case "select_mode":
+                  return PackSync.tr("PackSyncModeMissingDesc").arg(modeLabel);
+                default:
+                  return PackSync.tr("PackSyncReadyMissingDesc").arg(modeLabel);
+              }
+            }
+          }
+
+          Text {
+            visible: missingPackDialog.hasCardIdAlignmentExtra
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            font.pixelSize: 12
+            color: "#B45309"
+            text: PackSync.tr("PackSyncCardIdConflictDesc")
+          }
+
+          ListView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 90
+            clip: true
+            spacing: 6
+            model: missingPackDialog.packs
+            ScrollBar.vertical: W.CommonScrollBar {}
+
+            delegate: Rectangle {
+              required property var modelData
+              readonly property string st: {
+                const _rev = PackSync.revision;
+                return PackSync.effectiveStatus(modelData);
+              }
+              readonly property string titleText: PackSync.localizedLabel(modelData)
+              readonly property string summaryText: PackSync.formatContentSummary(modelData, false)
+
+              width: ListView.view.width - 10
+              implicitHeight: itemCol.implicitHeight + 14
+              radius: 7
+              color: "#FFFFFF"
+              border.color: "#E4E4E8"
+              border.width: 1
+
+              ColumnLayout {
+                id: itemCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: 9
+                spacing: 4
+
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 8
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: titleText + (titleText !== modelData.name ? " (" + modelData.name + ")" : "")
+                    font.pixelSize: 13
+                    font.bold: true
+                    color: "#1D1D1F"
+                    elide: Text.ElideRight
+                  }
+
+                  Rectangle {
+                    Layout.preferredHeight: 20
+                    Layout.preferredWidth: pBadge.implicitWidth + 12
+                    Layout.minimumWidth: pBadge.implicitWidth + 12
+                    radius: 10
+                    color: PackSync.statusColor(st)
+
+                    Text {
+                      id: pBadge
+                      anchors.centerIn: parent
+                      text: PackSync.statusLabel(st)
+                      font.pixelSize: 11
+                      font.bold: true
+                      color: "#FFFFFF"
+                    }
+                  }
+                }
 
                 Text {
-                  id: pBadge
-                  anchors.centerIn: parent
-                  text: PackSync.statusLabel(st)
-                  font.pixelSize: 10
-                  font.bold: true
-                  color: "#FFFFFF"
+                  visible: summaryText !== ""
+                  Layout.fillWidth: true
+                  text: summaryText
+                  font.pixelSize: 12
+                  color: "#52525B"
+                  wrapMode: Text.WordWrap
                 }
               }
             }
+          }
 
-            Text {
-              visible: summaryText !== ""
-              Layout.fillWidth: true
-              text: summaryText
-              font.pixelSize: 12
-              color: "#52525B"
-              wrapMode: Text.WordWrap
+          Text {
+            visible: missingPackDialog.allReadyOnDisk
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            font.pixelSize: 12
+            font.bold: true
+            color: "#0D9488"
+            text: PackSync.tr("PackSyncAllReadyOnDisk")
+          }
+
+          RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 36
+            spacing: 10
+
+            Item { Layout.fillWidth: true }
+
+            PackActionButton {
+              text: PackSync.tr("PackSyncLater")
+              Layout.preferredWidth: implicitWidth
+              Layout.minimumWidth: implicitWidth
+              Layout.preferredHeight: implicitHeight
+              onClicked: missingPackDialog.close()
+            }
+
+            PackActionButton {
+              visible: missingPackDialog.allReadyOnDisk
+              enabled: !PackSync.downloading && (PackSync.coreChanged || !PackSync.inStartedGame)
+              primary: true
+              accentColor: PackSync.coreChanged ? "#D97706" : "#0D9488"
+              text: PackSync.coreChanged
+                ? PackSync.tr("PackSyncRestartApply")
+                : PackSync.tr("PackSyncReconnectApply")
+              Layout.preferredWidth: implicitWidth
+              Layout.minimumWidth: implicitWidth
+              Layout.preferredHeight: implicitHeight
+              onClicked: {
+                missingPackDialog.close();
+                PackSync.applyDownloadedPacks();
+              }
+            }
+
+            PackActionButton {
+              visible: !missingPackDialog.allReadyOnDisk
+              primary: true
+              accentColor: "#E81A62"
+              text: PackSync.tr("PackSyncBgDownload")
+              Layout.preferredWidth: implicitWidth
+              Layout.minimumWidth: implicitWidth
+              Layout.preferredHeight: implicitHeight
+              onClicked: root.downloadMissingPacks()
             }
           }
         }
       }
-
-      Text {
-        visible: missingPackDialog.allReadyOnDisk
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        font.pixelSize: 12
-        font.bold: true
-        color: "#0D9488"
-        text: PackSync.isEnglish()
-          ? "These packs are already downloaded/enabled locally. Reconnect to apply."
-          : "所需扩展包已下载或启用就绪，重新连接服务器即可生效。"
-      }
-
-      RowLayout {
-        Layout.fillWidth: true
-        spacing: 10
-
-        Item { Layout.fillWidth: true }
-
-        Button {
-          text: Lua.tr("PackSyncLater")
-          onClicked: missingPackDialog.close()
-        }
-
-        Button {
-          visible: missingPackDialog.allReadyOnDisk
-          enabled: !PackSync.downloading && (PackSync.coreChanged || !PackSync.inStartedGame)
-          highlighted: true
-          text: PackSync.coreChanged
-            ? Lua.tr("PackSyncRestartApply")
-            : Lua.tr("PackSyncReconnectApply")
-          onClicked: {
-            missingPackDialog.close();
-            PackSync.applyDownloadedPacks();
-          }
-        }
-
-        Button {
-          visible: !missingPackDialog.allReadyOnDisk
-          highlighted: true
-          text: Lua.tr("PackSyncBgDownload")
-          onClicked: root.downloadMissingPacks()
-        }
-      }
     }
-  }
 
   ToastManager {
     id: toast
@@ -384,9 +442,9 @@ W.PageBase {
 
   function errorMessage(sender, data) {
     let log = Logic.translateErrorMsg(data);
-    if (log === data && typeof Lua !== "undefined" && Lua.tr) {
-      const luaTr = Lua.tr(data);
-      if (luaTr && luaTr !== data) log = luaTr;
+    if (log === data) {
+      const tr = PackSync.tr(data);
+      if (tr && tr !== data) log = tr;
     }
 
     console.log("ERROR: " + log);

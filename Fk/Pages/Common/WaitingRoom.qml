@@ -468,37 +468,43 @@ W.PageBase {
   Rectangle {
     id: missingPacksBanner
     visible: Config.serverPackSyncSupported && roomScene.roomMissingPacks.length > 0
-    z: 15
+    z: 18
     anchors.left: roomArea.left
     anchors.right: roomArea.right
     anchors.top: parent.top
-    anchors.topMargin: 8
-    height: 36
+    anchors.topMargin: 4
+    height: Math.max(38, waitBannerRow.implicitHeight + 8)
     radius: 8
-    color: "#F2FFFBEB"
+    color: "#F5FFFBEB"
     border.color: "#F59E0B"
     border.width: 1
 
     RowLayout {
-      anchors.fill: parent
+      id: waitBannerRow
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
       anchors.leftMargin: 12
       anchors.rightMargin: 8
-      spacing: 8
+      spacing: 10
 
       Text {
         Layout.fillWidth: true
-        text: Lua.tr("PackSyncWaitingBanner").arg(roomScene.roomMissingPacks.length)
+        text: PackSync.tr("PackSyncWaitingBanner").arg(roomScene.roomMissingPacks.length)
         font.pixelSize: 13
         font.bold: true
         color: "#92400E"
         elide: Text.ElideRight
       }
 
-      Button {
-        Layout.preferredHeight: 26
-        font.pixelSize: 12
-        highlighted: true
-        text: Lua.tr("PackSyncViewAndDownload")
+      PackActionButton {
+        compact: true
+        primary: true
+        accentColor: "#D97706"
+        text: PackSync.tr("PackSyncViewAndDownload")
+        Layout.preferredWidth: implicitWidth
+        Layout.minimumWidth: implicitWidth
+        Layout.preferredHeight: implicitHeight
         onClicked: {
           PackSync.promptMissingPacks({
             reason: roomScene.isRoomObserver ? "observe_waiting" : "ready",
@@ -938,7 +944,7 @@ W.PageBase {
       return bg and bg.name or ""
     end)()`);
     if (!boardgame) {
-      App.showToast(Lua.tr("Missing required expansion packs. Please download them and reconnect."));
+      App.showToast(PackSync.tr("Missing required expansion packs. Please download them and reconnect."));
       return;
     }
 

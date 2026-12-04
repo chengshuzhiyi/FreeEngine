@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
 
 import Fk
+import Fk.Components.Common
 import Fk.Widgets as W
 
 Item {
@@ -652,34 +653,43 @@ Item {
       id: missingPackBanner
       visible: Config.serverPackSyncSupported && root.missingPackCount > 0
       Layout.fillWidth: true
-      Layout.preferredHeight: 38
+      Layout.preferredHeight: Math.max(42, modeBannerRow.implicitHeight + 12)
       radius: 8
       color: "#FFFBEB"
       border.color: "#F59E0B"
       border.width: 1
 
       RowLayout {
-        anchors.fill: parent
+        id: modeBannerRow
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: 12
         anchors.rightMargin: 10
-        spacing: 8
+        spacing: 10
 
         Text {
           Layout.fillWidth: true
-          text: Lua.tr("PackSyncCreateBanner")
+          text: PackSync.tr("PackSyncCreateBanner")
             .arg(root.missingPackCount)
             .arg(root.missingModeCount)
             .arg(root.missingContentExtCount)
           font.pixelSize: 12
           font.bold: true
           color: "#92400E"
+          wrapMode: Text.WordWrap
+          maximumLineCount: 2
           elide: Text.ElideRight
         }
 
-        Button {
-          Layout.preferredHeight: 26
-          font.pixelSize: 12
-          text: Lua.tr("PackSyncViewAndDownload")
+        PackActionButton {
+          compact: true
+          primary: true
+          accentColor: "#D97706"
+          text: PackSync.tr("PackSyncViewAndDownload")
+          Layout.preferredWidth: implicitWidth
+          Layout.minimumWidth: implicitWidth
+          Layout.preferredHeight: implicitHeight
           onClicked: {
             PackSync.promptMissingPacks({
               reason: "create_room",
@@ -1060,7 +1070,7 @@ Item {
                           Text {
                             id: notInstTxt
                             anchors.centerIn: parent
-                            text: Lua.tr("PackSyncNotInstalledTag")
+                            text: PackSync.tr("PackSyncNotInstalledTag")
                             font.pixelSize: 10
                             font.bold: true
                             color: "#B45309"

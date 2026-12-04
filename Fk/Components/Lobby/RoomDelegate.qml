@@ -28,7 +28,7 @@ Item {
 
   Rectangle {
     id: roomInfoRect
-    width: roomInfoRow.implicitWidth + 10
+    width: Math.min(parent.width, roomInfoRow.implicitWidth + 10)
     height: roomInfoRow.implicitHeight - 2 + 16
     radius: 6
     color: outdated ? "#CCCCCC" : "#D4E5F6"
@@ -38,10 +38,13 @@ Item {
       spacing: 5
       Text {
         text: PackSync.resolveGameModeName(gameMode) + ' #' + roomId
+        width: Math.min(implicitWidth, root.width - (missTagRect.visible ? missTagRect.width + 15 : 10))
+        elide: Text.ElideRight
         font.strikeout: outdated
         anchors.verticalCenter: parent.verticalCenter
       }
       Rectangle {
+        id: missTagRect
         visible: !outdated && root.modeMissingPacks
         height: 15
         width: missTagTxt.implicitWidth + 8
@@ -51,7 +54,7 @@ Item {
         Text {
           id: missTagTxt
           anchors.centerIn: parent
-          text: Lua.tr("PackSyncMissingTag")
+          text: PackSync.tr("PackSyncMissingTag")
           font.pixelSize: 10
           font.bold: true
           color: "#FFFFFF"

@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 import Fk
+import Fk.Components.Common
 
 import LunarLtk
 
@@ -25,7 +26,7 @@ Flickable {
     id: layout
     anchors.top: parent.top
     anchors.topMargin: 8
-    width: parent.width
+    width: parent.width - 14
 
     RowLayout {
       Text {
@@ -140,7 +141,7 @@ Flickable {
           visible: Config.serverPackSyncSupported && root.missingGeneralExts.length > 0
           Layout.fillWidth: true
           Layout.topMargin: 12
-          implicitHeight: missGenCol.implicitHeight + 16
+          implicitHeight: missGenCol.implicitHeight + 20
           radius: 8
           color: "#FFFBEB"
           border.color: "#F59E0B"
@@ -151,11 +152,11 @@ Flickable {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            anchors.margins: 8
-            spacing: 6
+            anchors.margins: 10
+            spacing: 8
 
             Text {
-              text: Lua.tr("PackSyncMissingGeneralPacks") + " (" + root.missingGeneralExts.length + ")"
+              text: PackSync.tr("PackSyncMissingGeneralPacks") + " (" + root.missingGeneralExts.length + ")"
               font.pixelSize: 13
               font.bold: true
               color: "#92400E"
@@ -167,11 +168,11 @@ Flickable {
               RowLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
 
                 ColumnLayout {
                   Layout.fillWidth: true
-                  spacing: 2
+                  spacing: 3
 
                   Text {
                     Layout.fillWidth: true
@@ -187,19 +188,25 @@ Flickable {
                   Text {
                     Layout.fillWidth: true
                     text: modelData.subPacks.join("、")
-                      + (modelData.count > 0 ? "（" + Lua.tr("PackSyncGeneralCount").arg(modelData.count) + "）" : "")
+                      + (modelData.count > 0 ? "（" + PackSync.tr("PackSyncGeneralCount").arg(modelData.count) + "）" : "")
                     font.pixelSize: 11
                     color: "#92400E"
                     wrapMode: Text.WordWrap
                   }
                 }
 
-                Button {
+                PackActionButton {
                   visible: modelData.status !== "downloaded"
                   enabled: modelData.status !== "queued" && modelData.status !== "downloading"
-                  font.pixelSize: 11
-                  text: modelData.status === "disabled" ? Lua.tr("PackSyncEnable")
-                    : (modelData.status === "outdated" ? Lua.tr("PackSyncUpdate") : Lua.tr("PackSyncBgDownload"))
+                  compact: true
+                  primary: true
+                  accentColor: modelData.status === "disabled" ? "#7C3AED" : "#D97706"
+                  Layout.alignment: Qt.AlignVCenter
+                  Layout.preferredWidth: implicitWidth
+                  Layout.minimumWidth: implicitWidth
+                  Layout.preferredHeight: implicitHeight
+                  text: modelData.status === "disabled" ? PackSync.tr("PackSyncEnable")
+                    : (modelData.status === "outdated" ? PackSync.tr("PackSyncUpdate") : PackSync.tr("PackSyncBgDownload"))
                   onClicked: PackSync.enqueueDownload([modelData.entry])
                 }
               }
@@ -261,7 +268,7 @@ Flickable {
           visible: Config.serverPackSyncSupported && root.missingCardExts.length > 0
           Layout.fillWidth: true
           Layout.topMargin: 12
-          implicitHeight: missCardCol.implicitHeight + 16
+          implicitHeight: missCardCol.implicitHeight + 20
           radius: 8
           color: "#FFFBEB"
           border.color: "#F59E0B"
@@ -272,11 +279,11 @@ Flickable {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            anchors.margins: 8
-            spacing: 6
+            anchors.margins: 10
+            spacing: 8
 
             Text {
-              text: Lua.tr("PackSyncMissingCardPacks") + " (" + root.missingCardExts.length + ")"
+              text: PackSync.tr("PackSyncMissingCardPacks") + " (" + root.missingCardExts.length + ")"
               font.pixelSize: 13
               font.bold: true
               color: "#92400E"
@@ -288,11 +295,11 @@ Flickable {
               RowLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
 
                 ColumnLayout {
                   Layout.fillWidth: true
-                  spacing: 2
+                  spacing: 3
 
                   Text {
                     Layout.fillWidth: true
@@ -308,19 +315,25 @@ Flickable {
                   Text {
                     Layout.fillWidth: true
                     text: modelData.subPacks.join("、")
-                      + (modelData.count > 0 ? "（" + Lua.tr("PackSyncCardCount").arg(modelData.count) + "）" : "")
+                      + (modelData.count > 0 ? "（" + PackSync.tr("PackSyncCardCount").arg(modelData.count) + "）" : "")
                     font.pixelSize: 11
                     color: "#92400E"
                     wrapMode: Text.WordWrap
                   }
                 }
 
-                Button {
+                PackActionButton {
                   visible: modelData.status !== "downloaded"
                   enabled: modelData.status !== "queued" && modelData.status !== "downloading"
-                  font.pixelSize: 11
-                  text: modelData.status === "disabled" ? Lua.tr("PackSyncEnable")
-                    : (modelData.status === "outdated" ? Lua.tr("PackSyncUpdate") : Lua.tr("PackSyncBgDownload"))
+                  compact: true
+                  primary: true
+                  accentColor: modelData.status === "disabled" ? "#7C3AED" : "#D97706"
+                  Layout.alignment: Qt.AlignVCenter
+                  Layout.preferredWidth: implicitWidth
+                  Layout.minimumWidth: implicitWidth
+                  Layout.preferredHeight: implicitHeight
+                  text: modelData.status === "disabled" ? PackSync.tr("PackSyncEnable")
+                    : (modelData.status === "outdated" ? PackSync.tr("PackSyncUpdate") : PackSync.tr("PackSyncBgDownload"))
                   onClicked: PackSync.enqueueDownload([modelData.entry])
                 }
               }

@@ -658,7 +658,7 @@ W.PageBase {
     Config.replaying = false;
     if (PackSync.justReconnected) {
       PackSync.justReconnected = false;
-      App.showToast(Lua.tr("PackSyncAppliedToast"));
+      App.showToast(PackSync.tr("PackSyncAppliedToast"));
     } else {
       App.showToast(Lua.tr("$WelcomeToLobby"));
     }

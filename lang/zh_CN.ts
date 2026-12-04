@@ -458,6 +458,14 @@
     <source>server is full!</source>
     <translation>服务器已满！</translation>
   </message>
+  <message>
+    <source>Some players are missing expansion packs!</source>
+    <translation>有玩家缺少当前房间所需的扩展包，无法开始游戏！</translation>
+  </message>
+  <message>
+    <source>Missing required expansion packs. Please download them and reconnect.</source>
+    <translation>缺少服务器必需扩展包，请下载完成后重新连接。</translation>
+  </message>
 </context>
 
 <context>
@@ -529,6 +537,26 @@
   <message>
     <source>Installed</source>
     <translation>已安装</translation>
+  </message>
+  <message>
+    <source>Download Server Packs</source>
+    <translation>下载服务器扩展包</translation>
+  </message>
+  <message>
+    <source>Server packs available for download</source>
+    <translation>可下载的服务器扩展包</translation>
+  </message>
+  <message>
+    <source>No server pack to download. Please connect to a server first.</source>
+    <translation>暂无可下载的服务器扩展包，请先连接服务器。</translation>
+  </message>
+  <message>
+    <source>Download</source>
+    <translation>下载</translation>
+  </message>
+  <message>
+    <source>Update</source>
+    <translation>更新</translation>
   </message>
 </context>
 
@@ -632,6 +660,14 @@
   <message>
     <source>Network error</source>
     <translation>网络错误</translation>
+  </message>
+</context>
+
+<context>
+  <name>PackDownloadBar</name>
+  <message>
+    <source>Fix</source>
+    <translation>修复</translation>
   </message>
 </context>
 

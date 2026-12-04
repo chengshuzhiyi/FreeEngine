@@ -106,6 +106,192 @@ QtObject {
     return String(Config.language || "").startsWith("en");
   }
 
+  // 双重回退翻译：优先 Lua.tr（大厅/房内实时跟随语言包），
+  // 当 ClientInstance 尚未创建或正在重连时自动回退到内置中英文词表，杜绝显示原始 key 或英文漏翻。
+  readonly property var _fallbackZh: ({
+    "Server Packs": "服务器扩展包",
+    "PackSyncUnsupported": "当前服务器不支持按需扩展包同步。",
+    "PackSyncNotConnected": "连接服务器后，这里会显示服务器使用的扩展包。",
+    "PackSyncAllReady": "服务器使用的扩展包均已安装且版本一致。",
+    "PackSyncSummary": "服务器共 %1 个扩展包，本机已就绪 %2 个，待处理 %3 个",
+    "PackSyncMissingOnly": "仅缺失/待更新",
+    "PackSyncShowAll": "全部",
+    "PackSyncSearchPlaceholder": "搜索扩展包、模式、武将包或卡牌包…",
+    "PackSyncRefresh": "刷新检测",
+    "PackSyncDownloadAll": "下载全部缺失",
+    "PackSyncDownload": "下载",
+    "PackSyncUpdate": "更新",
+    "PackSyncEnable": "启用",
+    "PackSyncFix": "修复",
+    "PackSyncRequiredTag": "必需",
+    "PackSyncStatusMissing": "未安装",
+    "PackSyncStatusOutdated": "版本不一致",
+    "PackSyncStatusDisabled": "本地已禁用",
+    "PackSyncStatusReady": "已就绪",
+    "PackSyncStatusQueued": "等待下载",
+    "PackSyncStatusDownloading": "下载中",
+    "PackSyncStatusDownloaded": "已下载（待生效）",
+    "PackSyncStatusError": "下载失败",
+    "PackSyncModesPrefix": "模式：",
+    "PackSyncGeneralsPrefix": "武将：",
+    "PackSyncCardsPrefix": "卡牌：",
+    "PackSyncDepsPrefix": "依赖：",
+    "PackSyncGeneralCount": "%1名武将",
+    "PackSyncCardCount": "%1张卡牌",
+    "PackSyncBgDownload": "后台下载",
+    "PackSyncLater": "稍后",
+    "PackSyncCancel": "取消",
+    "PackSyncClose": "关闭",
+    "PackSyncRetryFailed": "重试失败项",
+    "PackSyncDetails": "详情",
+    "PackSyncDownloadingPill": "下载扩展包 (%1/%2)：%3",
+    "PackSyncDonePill": "%1 个扩展包已下载就绪",
+    "PackSyncCoreChangedPill": "核心包已更新，需重启客户端",
+    "PackSyncErrorPill": "%1 个扩展包下载失败，点击查看",
+    "PackSyncReconnectApply": "重连生效",
+    "PackSyncRestartApply": "重启生效",
+    "PackSyncWaitGameOver": "对局结束后可重连生效",
+    "PackSyncReconnecting": "正在重新连接以加载扩展包…",
+    "PackSyncAppliedToast": "扩展包已加载完成",
+    "PackSyncQueuedToast": "已加入后台下载队列（%1 个扩展包）",
+    "PackSyncEnabledToast": "已启用本地扩展包，重连后生效",
+    "PackSyncRoomMissingTitle": "当前房间缺少所需扩展包",
+    "PackSyncReadyMissingDesc": "本房间（%1）需要以下扩展包，下载并重连后即可准备开始游戏：",
+    "PackSyncStartMissingDesc": "无法开始游戏：你缺少本房间（%1）所需的以下扩展包：",
+    "PackSyncObserveMissingDesc": "旁观本房间（%1）需要以下扩展包，下载并重连后即可观战：",
+    "PackSyncRoomChangedDesc": "房主修改了房间配置（%1），需要以下扩展包才能继续游戏：",
+    "PackSyncCreateMissingDesc": "创建「%1」房间需要以下扩展包（含必要依赖），是否立即后台下载？",
+    "PackSyncModeMissingDesc": "游玩「%1」模式需要先下载以下扩展包：",
+    "PackSyncCardIdConflictDesc": "本房间启用了扩展卡牌包，为避免卡牌编号错乱，需要同步以下前置卡牌扩展包：",
+    "PackSyncWaitingBanner": "本房间缺少 %1 个所需扩展包，暂时无法准备或开始游戏",
+    "PackSyncViewAndDownload": "查看并下载",
+    "PackSyncMissingTag": "缺包",
+    "PackSyncNotInstalledTag": "未安装 · 点击下载",
+    "PackSyncCreateBanner": "服务器还有 %1 个扩展包未安装或版本不一致（含 %2 个模式、%3 个武将/卡牌扩展）",
+    "PackSyncMissingGeneralPacks": "服务器可用但本地缺失的武将扩展包",
+    "PackSyncMissingCardPacks": "服务器可用但本地缺失的卡牌扩展包",
+    "PackSyncAllReadyOnDisk": "所需扩展包已下载或启用就绪，重新连接服务器即可生效。",
+    "PackSyncNoMatch": "没有找到匹配的扩展包",
+    "PackSyncResolvingDeltas": "正在解析增量 %1/%2",
+    "PackSyncReceivingProgress": "正在下载 %1/%2 (%3 KiB)",
+    "PackSyncErrDirty": "工作区有未保存修改，可清理后重新下载",
+    "PackSyncErrNotEmpty": "目标目录非空，请清理后重试",
+    "PackSyncErrNoFile": "本地目录异常，可清理后重新下载",
+    "PackSyncErrAuth": "仓库地址不可访问",
+    "PackSyncErrNoCommit": "未找到服务器指定的提交版本",
+    "PackSyncErrNetwork": "网络连接失败，请稍后重试",
+    "PackSyncErrEmptyUrl": "扩展包仓库地址为空",
+    "PackSyncErrVerify": "下载完成后校验失败，请重试",
+    "PackSyncErrFailed": "下载失败或仓库不可用",
+    "Download Server Packs": "下载服务器扩展包",
+    "Server packs available for download": "可下载的服务器扩展包",
+    "No server pack to download. Please connect to a server first.": "暂无可下载的服务器扩展包，请先连接服务器。",
+    "Download": "下载",
+    "Update": "更新",
+    "Cancel": "取消",
+    "Invalid game mode": "无效的游戏模式",
+    "Some players are missing expansion packs!": "有玩家缺少当前房间所需的扩展包，无法开始游戏！",
+    "Missing required expansion packs. Please download them and reconnect.": "缺少服务器必需扩展包，请下载完成后重新连接。",
+    "PackChangedFallback": "<br><br>扩展包有更新，需要重启客户端后生效。",
+  })
+
+  readonly property var _fallbackEn: ({
+    "Server Packs": "Server Packs",
+    "PackSyncUnsupported": "This server does not support on-demand expansion pack sync.",
+    "PackSyncNotConnected": "Connect to a server to inspect its available expansion packs.",
+    "PackSyncAllReady": "All expansion packs used by this server are installed and up to date.",
+    "PackSyncSummary": "%1 server pack(s): %2 ready, %3 missing/outdated",
+    "PackSyncMissingOnly": "Missing Only",
+    "PackSyncShowAll": "All",
+    "PackSyncSearchPlaceholder": "Search packs, modes, general or card packs...",
+    "PackSyncRefresh": "Refresh",
+    "PackSyncDownloadAll": "Download All Missing",
+    "PackSyncDownload": "Download",
+    "PackSyncUpdate": "Update",
+    "PackSyncEnable": "Enable",
+    "PackSyncFix": "Fix",
+    "PackSyncRequiredTag": "Required",
+    "PackSyncStatusMissing": "Not Installed",
+    "PackSyncStatusOutdated": "Outdated",
+    "PackSyncStatusDisabled": "Disabled Locally",
+    "PackSyncStatusReady": "Ready",
+    "PackSyncStatusQueued": "Queued",
+    "PackSyncStatusDownloading": "Downloading",
+    "PackSyncStatusDownloaded": "Downloaded (Reconnect)",
+    "PackSyncStatusError": "Failed",
+    "PackSyncModesPrefix": "Modes: ",
+    "PackSyncGeneralsPrefix": "Generals: ",
+    "PackSyncCardsPrefix": "Cards: ",
+    "PackSyncDepsPrefix": "Requires: ",
+    "PackSyncGeneralCount": "%1 generals",
+    "PackSyncCardCount": "%1 cards",
+    "PackSyncBgDownload": "Download in Background",
+    "PackSyncLater": "Later",
+    "PackSyncCancel": "Cancel",
+    "PackSyncClose": "Close",
+    "PackSyncRetryFailed": "Retry Failed",
+    "PackSyncDetails": "Details",
+    "PackSyncDownloadingPill": "Downloading (%1/%2): %3",
+    "PackSyncDonePill": "%1 pack(s) ready",
+    "PackSyncCoreChangedPill": "Core updated; restart required",
+    "PackSyncErrorPill": "%1 pack(s) failed — click for details",
+    "PackSyncReconnectApply": "Reconnect to Apply",
+    "PackSyncRestartApply": "Restart to Apply",
+    "PackSyncWaitGameOver": "Reconnect after game ends",
+    "PackSyncReconnecting": "Reconnecting to load downloaded packs...",
+    "PackSyncAppliedToast": "Expansion packs loaded",
+    "PackSyncQueuedToast": "Added %1 pack(s) to background download queue",
+    "PackSyncEnabledToast": "Enabled local pack(s); reconnect to apply",
+    "PackSyncRoomMissingTitle": "Missing Required Expansion Packs",
+    "PackSyncReadyMissingDesc": "This room (%1) requires the following packs. Download and reconnect to ready up:",
+    "PackSyncStartMissingDesc": "Cannot start game: you are missing packs required by this room (%1):",
+    "PackSyncObserveMissingDesc": "Observing this room (%1) requires the following packs:",
+    "PackSyncRoomChangedDesc": "Room settings changed (%1). The following packs are required:",
+    "PackSyncCreateMissingDesc": "Creating a \"%1\" room requires the following packs (including dependencies). Download in background?",
+    "PackSyncModeMissingDesc": "Playing \"%1\" requires downloading the following packs first:",
+    "PackSyncCardIdConflictDesc": "This room enables extension card packs. To keep card IDs synchronized, these preceding card packs are required:",
+    "PackSyncWaitingBanner": "Missing %1 required pack(s) for this room; cannot ready or start yet",
+    "PackSyncViewAndDownload": "View & Download",
+    "PackSyncMissingTag": "Missing",
+    "PackSyncNotInstalledTag": "Not Installed · Download",
+    "PackSyncCreateBanner": "%1 server pack(s) missing or outdated (%2 mode(s), %3 general/card pack(s))",
+    "PackSyncMissingGeneralPacks": "Missing Server General Pack Extensions",
+    "PackSyncMissingCardPacks": "Missing Server Card Pack Extensions",
+    "PackSyncAllReadyOnDisk": "These packs are already downloaded/enabled locally. Reconnect to apply.",
+    "PackSyncNoMatch": "No matching packages",
+    "PackSyncResolvingDeltas": "Resolving deltas %1/%2",
+    "PackSyncReceivingProgress": "Downloading %1/%2 (%3 KiB)",
+    "PackSyncErrDirty": "Workspace has unsaved changes; clean and retry",
+    "PackSyncErrNotEmpty": "Directory exists and is not empty; clean and retry",
+    "PackSyncErrNoFile": "Local directory broken; clean and retry",
+    "PackSyncErrAuth": "Repository URL is inaccessible",
+    "PackSyncErrNoCommit": "Requested commit version not found on remote",
+    "PackSyncErrNetwork": "Network connection failed; please retry later",
+    "PackSyncErrEmptyUrl": "Package repository URL is empty",
+    "PackSyncErrVerify": "Package verification failed after download",
+    "PackSyncErrFailed": "Download failed or repository unavailable",
+    "Download Server Packs": "Download Server Packs",
+    "Server packs available for download": "Server packs available for download",
+    "No server pack to download. Please connect to a server first.": "No server pack to download. Please connect to a server first.",
+    "Download": "Download",
+    "Update": "Update",
+    "Cancel": "Cancel",
+    "Invalid game mode": "Invalid game mode",
+    "Some players are missing expansion packs!": "Some players are missing expansion packs required by this room!",
+    "Missing required expansion packs. Please download them and reconnect.": "Missing required expansion packs. Please download them and reconnect.",
+    "PackChangedFallback": "<br><br>Expansion packs have been updated. Please restart the client to apply.",
+  })
+
+  function tr(key) {
+    if (!key) return "";
+    if (typeof Lua !== "undefined" && Lua && typeof Lua.tr === "function") {
+      const luaText = Lua.tr(key);
+      if (luaText && luaText !== key) return luaText;
+    }
+    const tbl = isEnglish() ? _fallbackEn : _fallbackZh;
+    return tbl[key] || key;
+  }
+
   function localizedLabel(item) {
     if (!item) return "";
     if (typeof item === "string") return item;
@@ -183,14 +369,14 @@ QtObject {
 
   function statusLabel(st) {
     switch (st) {
-      case "missing": return Lua.tr("PackSyncStatusMissing");
-      case "outdated": return Lua.tr("PackSyncStatusOutdated");
-      case "disabled": return Lua.tr("PackSyncStatusDisabled");
-      case "queued": return Lua.tr("PackSyncStatusQueued");
-      case "downloading": return Lua.tr("PackSyncStatusDownloading");
-      case "downloaded": return Lua.tr("PackSyncStatusDownloaded");
-      case "error": return Lua.tr("PackSyncStatusError");
-      default: return Lua.tr("PackSyncStatusReady");
+      case "missing": return tr("PackSyncStatusMissing");
+      case "outdated": return tr("PackSyncStatusOutdated");
+      case "disabled": return tr("PackSyncStatusDisabled");
+      case "queued": return tr("PackSyncStatusQueued");
+      case "downloading": return tr("PackSyncStatusDownloading");
+      case "downloaded": return tr("PackSyncStatusDownloaded");
+      case "error": return tr("PackSyncStatusError");
+      default: return tr("PackSyncStatusReady");
     }
   }
 
@@ -215,7 +401,7 @@ QtObject {
     if (modes.length > 0) {
       const names = modes.slice(0, 4).map(m => localizedLabel(m));
       if (modes.length > 4) names.push("…");
-      parts.push(Lua.tr("PackSyncModesPrefix") + names.join("、"));
+      parts.push(tr("PackSyncModesPrefix") + names.join("、"));
     }
 
     const pkgs = Array.isArray(entry.packages) ? entry.packages : [];
@@ -237,13 +423,13 @@ QtObject {
 
     if (generalPkgs.length > 0) {
       const shown = generalPkgs.slice(0, 4).join("、") + (generalPkgs.length > 4 ? "…" : "");
-      const cnt = generalTotal > 0 ? ("（" + Lua.tr("PackSyncGeneralCount").arg(generalTotal) + "）") : "";
-      parts.push(Lua.tr("PackSyncGeneralsPrefix") + shown + cnt);
+      const cnt = generalTotal > 0 ? ("（" + tr("PackSyncGeneralCount").arg(generalTotal) + "）") : "";
+      parts.push(tr("PackSyncGeneralsPrefix") + shown + cnt);
     }
     if (cardPkgs.length > 0) {
       const shown = cardPkgs.slice(0, 4).join("、") + (cardPkgs.length > 4 ? "…" : "");
-      const cnt = cardTotal > 0 ? ("（" + Lua.tr("PackSyncCardCount").arg(cardTotal) + "）") : "";
-      parts.push(Lua.tr("PackSyncCardsPrefix") + shown + cnt);
+      const cnt = cardTotal > 0 ? ("（" + tr("PackSyncCardCount").arg(cardTotal) + "）") : "";
+      parts.push(tr("PackSyncCardsPrefix") + shown + cnt);
     }
 
     const deps = Array.isArray(entry.deps) ? entry.deps : [];
@@ -252,7 +438,7 @@ QtObject {
         const dc = catalogByName(d);
         return dc ? localizedLabel(dc) : d;
       });
-      parts.push(Lua.tr("PackSyncDepsPrefix") + depNames.join("、"));
+      parts.push(tr("PackSyncDepsPrefix") + depNames.join("、"));
     }
 
     return parts.join(multiline ? "\n" : " · ");
@@ -741,22 +927,22 @@ QtObject {
   function _classifyError(msg) {
     const s = String(msg || "");
     if (/Workspace is dirty/i.test(s)) {
-      return { msg: "工作区有未保存修改，可清理后重新下载", canRemove: true };
+      return { msg: tr("PackSyncErrDirty"), canRemove: true };
     }
     if (/exists and is not an empty directory/i.test(s)) {
-      return { msg: "目标目录非空，请清理后重试", canRemove: true };
+      return { msg: tr("PackSyncErrNotEmpty"), canRemove: true };
     }
     if (/no such file or directory/i.test(s)) {
-      return { msg: "本地目录异常，可清理后重新下载", canRemove: true };
+      return { msg: tr("PackSyncErrNoFile"), canRemove: true };
     }
     if (/authentication required/i.test(s) || /authentiation required/i.test(s)) {
-      return { msg: "仓库地址不可访问", canRemove: false };
+      return { msg: tr("PackSyncErrAuth"), canRemove: false };
     }
     if (/no match for id/i.test(s)) {
-      return { msg: "未找到服务器指定的提交版本", canRemove: false };
+      return { msg: tr("PackSyncErrNoCommit"), canRemove: false };
     }
     if (/http/i.test(s) || /failed to resolve/i.test(s) || /timed out/i.test(s)) {
-      return { msg: "网络连接失败，请稍后重试", canRemove: false };
+      return { msg: tr("PackSyncErrNetwork"), canRemove: false };
     }
     return { msg: "", canRemove: false };
   }
@@ -803,7 +989,7 @@ QtObject {
 
     if (toDownload.length === 0) {
       if (enabledOnlyCount > 0 && !opts.silent) {
-        App.showToast(Lua.tr("PackSyncEnabledToast"));
+        App.showToast(tr("PackSyncEnabledToast"));
       }
       revision++;
       return;
@@ -834,7 +1020,7 @@ QtObject {
     revision++;
 
     if (!opts.silent) {
-      App.showToast(Lua.tr("PackSyncQueuedToast").arg(toDownload.length));
+      App.showToast(tr("PackSyncQueuedToast").arg(toDownload.length));
     }
 
     if (downloading) {
@@ -928,7 +1114,7 @@ QtObject {
     } else if (entry.url) {
       Pacman.downloadNewPack(entry.url, true);
     } else {
-      handleDownloadError("Error: Empty package URL.");
+      handleDownloadError(tr("PackSyncErrEmptyUrl"));
       Qt.callLater(() => {
         _legacyIndex++;
         _runNextLegacyDownload();
@@ -977,12 +1163,12 @@ QtObject {
     const data = normalizeData(rawData) || {};
     let msg = "";
     if (data.total_objects > 0 && data.received_objects === data.total_objects) {
-      msg = ("Resolving deltas %1/%2")
+      msg = tr("PackSyncResolvingDeltas")
         .arg(data.indexed_deltas || 0)
         .arg(data.total_deltas || 0);
     } else if (data.total_objects > 0) {
       const kib = Math.round((data.received_bytes || 0) / 1024);
-      msg = ("%1/%2 (%3 KiB)")
+      msg = tr("PackSyncReceivingProgress")
         .arg(data.received_objects || 0)
         .arg(data.total_objects || 0)
         .arg(kib);
@@ -992,7 +1178,7 @@ QtObject {
 
   function handleDownloadError(rawMsg) {
     if (!downloading || blockingPageActive) return;
-    const msg = String(rawMsg || "Download failed");
+    const msg = String(rawMsg || tr("PackSyncErrFailed"));
     const info = _classifyError(msg);
     if (currentIndex >= 0 && currentIndex < tasks.length) {
       const next = tasks.slice();
@@ -1051,7 +1237,7 @@ QtObject {
         } else if (t.status !== "error") {
           next[currentIndex] = Object.assign({}, t, {
             status: "error",
-            errorMsg: "Download failed or repository unavailable.",
+            errorMsg: tr("PackSyncErrFailed"),
           });
         }
         tasks = next;
@@ -1084,7 +1270,7 @@ QtObject {
         } else {
           next[i] = Object.assign({}, t, {
             status: "error",
-            errorMsg: t.errorMsg || "Package verification failed after download.",
+            errorMsg: t.errorMsg || tr("PackSyncErrVerify"),
           });
         }
       }
@@ -1134,7 +1320,7 @@ QtObject {
       return;
     }
     if (inStartedGame) {
-      App.showToast(Lua.tr("PackSyncWaitGameOver"));
+      App.showToast(tr("PackSyncWaitGameOver"));
       return;
     }
 
@@ -1145,7 +1331,7 @@ QtObject {
     tasks = [];
     completedCount = 0;
     errorCount = 0;
-    App.showToast(Lua.tr("PackSyncReconnecting"));
+    App.showToast(tr("PackSyncReconnecting"));
     App.setBusy(true);
     Cpp.quitLobby();
     App.backToStart(false);

@@ -24,11 +24,7 @@ W.PageBase {
   function packChangedText() {
     const tr = qsTr("PackChanged");
     if (tr && tr !== "PackChanged") return tr;
-    const luaTr = Lua.tr("PackChangedFallback");
-    if (luaTr && luaTr !== "PackChangedFallback") return luaTr;
-    return String(Config.language || "").startsWith("en")
-      ? "<br><br>Expansion packs have been updated. Please restart the client to apply."
-      : "<br><br>扩展包有更新，需要重启客户端后生效。";
+    return PackSync.tr("PackChangedFallback");
   }
 
   function setPackages(summary) {

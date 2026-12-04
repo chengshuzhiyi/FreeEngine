@@ -49,6 +49,14 @@
     <source>you have been temporarily banned!</source>
     <translation>you have been temporarily banned for running away from a started room!</translation>
   </message>
+  <message>
+    <source>Some players are missing expansion packs!</source>
+    <translation>Some players are missing expansion packs required by this room!</translation>
+  </message>
+  <message>
+    <source>Missing required expansion packs. Please download them and reconnect.</source>
+    <translation>Missing required expansion packs. Please download them and reconnect.</translation>
+  </message>
 </context>
 
 <context>

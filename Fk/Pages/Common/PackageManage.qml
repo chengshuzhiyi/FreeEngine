@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 import Fk
+import Fk.Components.Common
 import Fk.Widgets as W
 
 W.PageBase {
@@ -102,7 +103,10 @@ W.PageBase {
           MenuItem {
             visible: Config.serverPackSyncSupported
             height: visible ? implicitHeight : 0
-            text: qsTr("Download Server Packs")
+            text: {
+              const t = qsTr("Download Server Packs");
+              return (t && t !== "Download Server Packs") ? t : PackSync.tr("Download Server Packs");
+            }
             onTriggered: {
               refreshServerPackList();
               serverPackDialog.open();
@@ -519,120 +523,162 @@ W.PageBase {
   Popup {
     id: serverPackDialog
     parent: Overlay.overlay
-    width: Math.min(parent ? parent.width * 0.9 : 500, 500)
-    height: Math.min(parent ? parent.height * 0.9 : 500, 500)
-    x: parent ? (parent.width - width) / 2 : 0
-    y: parent ? (parent.height - height) / 2 : 0
     modal: true
-    padding: 10
+    anchors.centerIn: parent
+    padding: 0
+    clip: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+    readonly property real uiScale: Config.winScale > 0 ? Config.winScale : 1
+    readonly property real logicalW: Math.min(580, Math.max(420, (Config.winWidth / uiScale) * 0.86))
+    readonly property real logicalH: Math.min(460, Math.max(300, (Config.winHeight / uiScale) * 0.84))
+    width: logicalW * uiScale
+    height: logicalH * uiScale
 
     background: Rectangle {
       color: "#FAFAFB"
-      radius: 6
-      border.color: "#E7E7E8"
-      border.width: 1
+      radius: 10 * serverPackDialog.uiScale
+      border.color: "#D4D4DC"
+      border.width: Math.max(1, serverPackDialog.uiScale)
     }
 
-    contentItem: ColumnLayout {
-      width: serverPackDialog.availableWidth
-      height: serverPackDialog.availableHeight
-      spacing: 6
+    Item {
+      anchors.centerIn: parent
+      width: parent.width / serverPackDialog.uiScale
+      height: parent.height / serverPackDialog.uiScale
+      scale: serverPackDialog.uiScale
+      clip: true
 
-      Label {
-        Layout.fillWidth: true
-        text: qsTr("Server packs available for download") + " (" + serverPackModel.count + ")"
-        font.pixelSize: 14
-        font.bold: true
-        wrapMode: Text.WordWrap
-      }
+      ColumnLayout {
+          anchors.fill: parent
+          anchors.margins: 14
+          spacing: 8
 
-      ListView {
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        clip: true
-        spacing: 4
-        model: serverPackModel
-
-        ScrollBar.vertical: ScrollBar {
-          policy: ScrollBar.AlwaysOn
-        }
-
-        delegate: Item {
-          width: parent.width - 12
-          height: rowCol.implicitHeight + 8
-
-          ColumnLayout {
-            id: rowCol
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
-
-            CheckBox {
-              id: serverPackCb
-              Layout.fillWidth: true
-              verticalPadding: 2
-              text: model.displayTitle
-                + (model.displayTitle !== model.packName ? " (" + model.packName + ")" : "")
-                + " [" + model.statusText + "]"
-              font.pixelSize: 13
-              onToggled: serverPackModel.setProperty(index, "selected", checked)
-              Binding { target: serverPackCb; property: "checked"; value: model.selected }
+          Label {
+            Layout.fillWidth: true
+            text: {
+              const t = qsTr("Server packs available for download");
+              const title = (t && t !== "Server packs available for download")
+                ? t : PackSync.tr("Server packs available for download");
+              return title + " (" + serverPackModel.count + ")";
             }
+            font.pixelSize: 15
+            font.bold: true
+            color: "#1D1D1F"
+            wrapMode: Text.WordWrap
+          }
 
-            Text {
-              visible: (model.summaryText || "") !== ""
-              Layout.fillWidth: true
-              Layout.leftMargin: 32
-              text: model.summaryText || ""
-              font.pixelSize: 11
-              color: "#666666"
-              wrapMode: Text.WordWrap
+          ListView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 90
+            clip: true
+            spacing: 6
+            model: serverPackModel
+
+            ScrollBar.vertical: W.CommonScrollBar {}
+
+            delegate: Rectangle {
+              width: ListView.view.width - 10
+              implicitHeight: rowCol.implicitHeight + 12
+              radius: 7
+              color: "#FFFFFF"
+              border.color: "#E4E4E8"
+              border.width: 1
+
+              ColumnLayout {
+                id: rowCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: 8
+                spacing: 3
+
+                CheckBox {
+                  id: serverPackCb
+                  Layout.fillWidth: true
+                  padding: 0
+                  verticalPadding: 2
+                  text: model.displayTitle
+                    + (model.displayTitle !== model.packName ? " (" + model.packName + ")" : "")
+                    + " [" + model.statusText + "]"
+                  font.pixelSize: 13
+                  onToggled: serverPackModel.setProperty(index, "selected", checked)
+                  Binding { target: serverPackCb; property: "checked"; value: model.selected }
+                }
+
+                Text {
+                  visible: (model.summaryText || "") !== ""
+                  Layout.fillWidth: true
+                  Layout.leftMargin: 28
+                  text: model.summaryText || ""
+                  font.pixelSize: 11
+                  color: "#52525B"
+                  wrapMode: Text.WordWrap
+                }
+              }
+            }
+          }
+
+          Label {
+            Layout.fillWidth: true
+            visible: serverPackModel.count === 0
+            text: {
+              const t = qsTr("No server pack to download. Please connect to a server first.");
+              return (t && t !== "No server pack to download. Please connect to a server first.")
+                ? t : PackSync.tr("No server pack to download. Please connect to a server first.");
+            }
+            wrapMode: Text.WordWrap
+            font.pixelSize: 13
+            color: "#52525B"
+          }
+
+          RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 36
+            spacing: 10
+            Item { Layout.fillWidth: true }
+            PackActionButton {
+              text: {
+                const t = qsTr("Cancel");
+                return (t && t !== "Cancel") ? t : PackSync.tr("PackSyncCancel");
+              }
+              Layout.preferredWidth: implicitWidth
+              Layout.minimumWidth: implicitWidth
+              Layout.preferredHeight: implicitHeight
+              onClicked: serverPackDialog.close()
+            }
+            PackActionButton {
+              primary: true
+              accentColor: "#E81A62"
+              text: {
+                const t = qsTr("Download");
+                return (t && t !== "Download") ? t : PackSync.tr("PackSyncDownload");
+              }
+              enabled: serverPackModel.count > 0
+              Layout.preferredWidth: implicitWidth
+              Layout.minimumWidth: implicitWidth
+              Layout.preferredHeight: implicitHeight
+              onClicked: {
+                const selected = [];
+                for (let i = 0; i < serverPackModel.count; i++) {
+                  const m = serverPackModel.get(i);
+                  if (m.selected)
+                    selected.push({ name: m.packName, url: m.url, hash: m.hash });
+                }
+                const packs = PackSync.expandWithDeps(selected).map(p => ({
+                  name: p.name, url: p.url || "", hash: p.hash || ""
+                }));
+                serverPackDialog.close();
+                if (packs.length)
+                  App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"),
+                                   { pendingSummary: packs, syncMode: true, disableUnlisted: false, fromLoginSync: false });
+              }
             }
           }
         }
       }
-
-      Label {
-        Layout.fillWidth: true
-        visible: serverPackModel.count === 0
-        text: qsTr("No server pack to download. Please connect to a server first.")
-        wrapMode: Text.WordWrap
-        font.pixelSize: 13
-      }
-
-      RowLayout {
-        Layout.fillWidth: true
-        Item { Layout.fillWidth: true }
-        Button {
-          text: qsTr("Cancel")
-          font.pixelSize: 13
-          onClicked: serverPackDialog.close()
-        }
-        Button {
-          text: qsTr("Download")
-          font.pixelSize: 13
-          enabled: serverPackModel.count > 0
-          onClicked: {
-            const selected = [];
-            for (let i = 0; i < serverPackModel.count; i++) {
-              const m = serverPackModel.get(i);
-              if (m.selected)
-                selected.push({ name: m.packName, url: m.url, hash: m.hash });
-            }
-            const packs = PackSync.expandWithDeps(selected).map(p => ({
-              name: p.name, url: p.url || "", hash: p.hash || ""
-            }));
-            serverPackDialog.close();
-            if (packs.length)
-              App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"),
-                               { pendingSummary: packs, syncMode: true, disableUnlisted: false, fromLoginSync: false });
-          }
-        }
-      }
     }
-  }
 
   Component.onCompleted: {
     updatePackageList();

@@ -65,10 +65,10 @@ Item {
     anchors.margins: 12
     spacing: 10
 
-    // 顶部状态汇总栏
+    // 顶部状态汇总与操作栏（分三行布局，彻底消除窄屏挤压）
     Rectangle {
       Layout.fillWidth: true
-      implicitHeight: headerCol.implicitHeight + 16
+      implicitHeight: headerCol.implicitHeight + 20
       radius: 8
       color: "#FFFFFF"
       border.color: "#E4E4E8"
@@ -82,100 +82,173 @@ Item {
         anchors.margins: 10
         spacing: 8
 
-        RowLayout {
+        // 第 1 行：状态汇总文本
+        Text {
+          Layout.fillWidth: true
+          font.pixelSize: 14
+          font.bold: true
+          color: "#1D1D1F"
+          wrapMode: Text.WordWrap
+          text: {
+            if (!Config.serverPackSyncSupported) {
+              return PackSync.tr("PackSyncUnsupported");
+            }
+            if (root.allItems.length === 0) {
+              return PackSync.tr("PackSyncNotConnected");
+            }
+            if (root.missingCount === 0) {
+              return PackSync.tr("PackSyncAllReady");
+            }
+            return PackSync.tr("PackSyncSummary")
+              .arg(root.allItems.length)
+              .arg(root.readyCount)
+              .arg(root.missingCount);
+          }
+        }
+
+        // 第 2 行：操作按钮组（使用 Flow 自动换行，双端不挤压、不裁切）
+        Flow {
+          visible: Config.serverPackSyncSupported
           Layout.fillWidth: true
           spacing: 8
 
-          Text {
-            Layout.fillWidth: true
-            font.pixelSize: 14
-            font.bold: true
-            color: "#1D1D1F"
-            wrapMode: Text.WordWrap
-            text: {
-              if (!Config.serverPackSyncSupported) {
-                return Lua.tr("PackSyncUnsupported");
-              }
-              if (root.allItems.length === 0) {
-                return Lua.tr("PackSyncNotConnected");
-              }
-              if (root.missingCount === 0) {
-                return Lua.tr("PackSyncAllReady");
-              }
-              return Lua.tr("PackSyncSummary")
-                .arg(root.allItems.length)
-                .arg(root.readyCount)
-                .arg(root.missingCount);
-            }
-          }
-
-          Button {
-            text: Lua.tr("PackSyncRefresh")
-            font.pixelSize: 12
+          PackActionButton {
+            compact: true
+            text: PackSync.tr("PackSyncRefresh")
             onClicked: {
               PackSync.bumpRevision();
               root.refresh();
             }
           }
 
-          Button {
-            visible: Config.serverPackSyncSupported && PackSync.missingServerPacks().length > 0
+          PackActionButton {
+            visible: PackSync.missingServerPacks().length > 0
             enabled: !PackSync.downloading
-            highlighted: true
-            font.pixelSize: 12
-            text: Lua.tr("PackSyncDownloadAll")
+            compact: true
+            primary: true
+            accentColor: "#E81A62"
+            text: PackSync.tr("PackSyncDownloadAll")
             onClicked: {
               const list = PackSync.missingServerPacks();
               PackSync.enqueueDownload(list);
             }
           }
 
-          Button {
+          PackActionButton {
             visible: !PackSync.downloading && PackSync.pendingReconnect
               && (PackSync.coreChanged || !PackSync.inStartedGame)
-            highlighted: true
-            font.pixelSize: 12
+            compact: true
+            primary: true
+            accentColor: PackSync.coreChanged ? "#D97706" : "#0D9488"
             text: PackSync.coreChanged
-              ? Lua.tr("PackSyncRestartApply")
-              : Lua.tr("PackSyncReconnectApply")
+              ? PackSync.tr("PackSyncRestartApply")
+              : PackSync.tr("PackSyncReconnectApply")
             onClicked: PackSync.applyDownloadedPacks()
           }
         }
 
+        // 第 3 行：筛选切换 + 搜索框
         RowLayout {
           visible: Config.serverPackSyncSupported && root.allItems.length > 0
           Layout.fillWidth: true
           spacing: 8
 
-          Button {
-            checkable: true
-            checked: root.onlyMissing
-            font.pixelSize: 12
-            text: Lua.tr("PackSyncMissingOnly") + " (" + root.missingCount + ")"
+          PackActionButton {
+            compact: true
+            activeToggle: root.onlyMissing
+            accentColor: "#E81A62"
+            text: PackSync.tr("PackSyncMissingOnly") + " (" + root.missingCount + ")"
+            Layout.preferredWidth: implicitWidth
+            Layout.minimumWidth: implicitWidth
+            Layout.preferredHeight: implicitHeight
             onClicked: {
               root.onlyMissing = true;
               root.applyFilter();
             }
           }
 
-          Button {
-            checkable: true
-            checked: !root.onlyMissing
-            font.pixelSize: 12
-            text: Lua.tr("PackSyncShowAll") + " (" + root.allItems.length + ")"
+          PackActionButton {
+            compact: true
+            activeToggle: !root.onlyMissing
+            accentColor: "#E81A62"
+            text: PackSync.tr("PackSyncShowAll") + " (" + root.allItems.length + ")"
+            Layout.preferredWidth: implicitWidth
+            Layout.minimumWidth: implicitWidth
+            Layout.preferredHeight: implicitHeight
             onClicked: {
               root.onlyMissing = false;
               root.applyFilter();
             }
           }
 
-          TextField {
+          // 自绘搜索框：桌面与安卓视觉高度一致（30px），无 Material 下划线错位
+          Rectangle {
             Layout.fillWidth: true
-            placeholderText: Lua.tr("PackSyncSearchPlaceholder")
-            font.pixelSize: 12
-            onTextChanged: {
-              root.searchText = text;
-              root.applyFilter();
+            Layout.minimumWidth: 120
+            Layout.preferredHeight: 30
+            radius: 6
+            color: "#F8F8FA"
+            border.color: searchInput.activeFocus ? "#E81A62" : "#D4D4DC"
+            border.width: searchInput.activeFocus ? 1.5 : 1
+
+            RowLayout {
+              anchors.fill: parent
+              anchors.leftMargin: 8
+              anchors.rightMargin: 6
+              spacing: 4
+
+              Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+
+                Text {
+                  anchors.fill: parent
+                  verticalAlignment: Text.AlignVCenter
+                  text: PackSync.tr("PackSyncSearchPlaceholder")
+                  color: "#9A9AA2"
+                  font.pixelSize: 12
+                  elide: Text.ElideRight
+                  visible: searchInput.text === ""
+                }
+
+                TextInput {
+                  id: searchInput
+                  anchors.fill: parent
+                  verticalAlignment: Text.AlignVCenter
+                  font.pixelSize: 12
+                  color: "#1D1D1F"
+                  selectByMouse: true
+                  onTextChanged: {
+                    root.searchText = text;
+                    root.applyFilter();
+                  }
+                }
+              }
+
+              Rectangle {
+                visible: searchInput.text !== ""
+                Layout.preferredWidth: 20
+                Layout.preferredHeight: 20
+                radius: 10
+                color: clearSearchHover.hovered ? "#E4E4EA" : "transparent"
+
+                Text {
+                  anchors.centerIn: parent
+                  text: "×"
+                  font.pixelSize: 14
+                  color: "#71717A"
+                }
+
+                HoverHandler {
+                  id: clearSearchHover
+                  cursorShape: Qt.PointingHandCursor
+                }
+                MouseArea {
+                  anchors.fill: parent
+                  onClicked: searchInput.text = ""
+                }
+              }
             }
           }
         }
@@ -198,8 +271,8 @@ Item {
         delegate: Rectangle {
           id: card
           required property var modelData
-          width: packListView.width - 10
-          implicitHeight: cardLayout.implicitHeight + 16
+          width: packListView.width - 12
+          implicitHeight: cardLayout.implicitHeight + 20
           radius: 8
           color: "#FFFFFF"
           border.color: modelData.status === "ready" ? "#E4E4E8" : "#E5C6D1"
@@ -217,7 +290,7 @@ Item {
               Layout.fillWidth: true
               spacing: 4
 
-              RowLayout {
+              Flow {
                 Layout.fillWidth: true
                 spacing: 6
 
@@ -226,8 +299,6 @@ Item {
                   font.pixelSize: 14
                   font.bold: true
                   color: "#1D1D1F"
-                  elide: Text.ElideRight
-                  Layout.maximumWidth: card.width * 0.55
                 }
 
                 Text {
@@ -235,12 +306,11 @@ Item {
                   text: "(" + card.modelData.name + ")"
                   font.pixelSize: 12
                   color: "#71717A"
-                  elide: Text.ElideRight
                 }
 
                 Rectangle {
-                  Layout.preferredHeight: 20
-                  Layout.preferredWidth: badgeTxt.implicitWidth + 12
+                  height: 20
+                  width: badgeTxt.implicitWidth + 12
                   radius: 10
                   color: PackSync.statusColor(card.modelData.status)
 
@@ -254,7 +324,24 @@ Item {
                   }
                 }
 
-                Item { Layout.fillWidth: true }
+                Rectangle {
+                  visible: card.modelData.required
+                  height: 20
+                  width: reqTxt.implicitWidth + 10
+                  radius: 10
+                  color: "#FEF3C7"
+                  border.color: "#F59E0B"
+                  border.width: 1
+
+                  Text {
+                    id: reqTxt
+                    anchors.centerIn: parent
+                    text: PackSync.tr("PackSyncRequiredTag")
+                    font.pixelSize: 10
+                    font.bold: true
+                    color: "#B45309"
+                  }
+                }
               }
 
               Text {
@@ -267,18 +354,25 @@ Item {
               }
             }
 
-            Button {
+            PackActionButton {
               visible: card.modelData.status !== "ready" && card.modelData.status !== "downloaded"
               enabled: card.modelData.status !== "queued" && card.modelData.status !== "downloading"
-              font.pixelSize: 12
+              compact: true
+              primary: card.modelData.status === "missing" || card.modelData.status === "outdated" || card.modelData.status === "disabled"
+              accentColor: card.modelData.status === "disabled" ? "#7C3AED"
+                : (card.modelData.status === "outdated" ? "#D97706" : "#E81A62")
+              Layout.alignment: Qt.AlignVCenter
+              Layout.preferredWidth: implicitWidth
+              Layout.minimumWidth: implicitWidth
+              Layout.preferredHeight: implicitHeight
               text: {
                 switch (card.modelData.status) {
-                  case "disabled": return Lua.tr("PackSyncEnable");
-                  case "outdated": return Lua.tr("PackSyncUpdate");
-                  case "queued": return Lua.tr("PackSyncStatusQueued");
-                  case "downloading": return Lua.tr("PackSyncStatusDownloading");
-                  case "error": return Lua.tr("PackSyncRetryFailed");
-                  default: return Lua.tr("PackSyncDownload");
+                  case "disabled": return PackSync.tr("PackSyncEnable");
+                  case "outdated": return PackSync.tr("PackSyncUpdate");
+                  case "queued": return PackSync.tr("PackSyncStatusQueued");
+                  case "downloading": return PackSync.tr("PackSyncStatusDownloading");
+                  case "error": return PackSync.tr("PackSyncRetryFailed");
+                  default: return PackSync.tr("PackSyncDownload");
                 }
               }
               onClicked: PackSync.enqueueDownload([card.modelData.entry])
@@ -291,8 +385,8 @@ Item {
         anchors.centerIn: parent
         visible: Config.serverPackSyncSupported && root.allItems.length > 0 && root.filteredItems.length === 0
         text: root.onlyMissing && root.searchText.trim() === ""
-          ? Lua.tr("PackSyncAllReady")
-          : (PackSync.isEnglish() ? "No matching packages" : "没有找到匹配的扩展包")
+          ? PackSync.tr("PackSyncAllReady")
+          : PackSync.tr("PackSyncNoMatch")
         font.pixelSize: 14
         color: "#71717A"
       }

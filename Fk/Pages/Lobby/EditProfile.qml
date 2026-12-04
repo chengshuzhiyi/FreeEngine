@@ -50,6 +50,7 @@ Item {
     width: root.width - bar.width - 16
     x: bar.width + 16
     height: root.height
+    clip: true
     interactive: false
     orientation: Qt.Vertical
     currentIndex: bar.currentIndex
