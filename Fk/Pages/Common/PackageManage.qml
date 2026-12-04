@@ -100,8 +100,9 @@ W.PageBase {
             onTriggered: Qt.callLater(() => marvelPackDialog.open())
           }
           MenuItem {
-            text: qsTr("Download Server Packs")
             visible: Config.serverPackSyncSupported
+            height: visible ? implicitHeight : 0
+            text: qsTr("Download Server Packs")
             onTriggered: {
               refreshServerPackList();
               serverPackDialog.open();
@@ -494,22 +495,23 @@ W.PageBase {
     id: serverPackModel
   }
 
-  // 用服务器下发的扩展包目录填充列表；已安装且 hash 一致的不再显示
+  // 用服务器下发的扩展包目录填充列表；已安装且启用且 hash 一致的不再显示
   function refreshServerPackList() {
-    const installed = {};
-    for (const e of Config.installedPacks()) installed[e.name] = e;
     serverPackModel.clear();
     if (!Config.serverPackSyncSupported) return;
-    for (let p of Config.serverPackCatalog) {
-      const local = installed[p.name];
-      if (local && (!p.hash || !local.hash || local.hash === p.hash))
-        continue;
+    const map = PackSync.installedMap();
+    const missing = PackSync.missingServerPacks();
+    for (let p of missing) {
+      const st = PackSync.packStatus(p, map);
       serverPackModel.append({
         packName: p.name,
-        url: p.url,
-        hash: p.hash,
+        displayTitle: PackSync.localizedLabel(p),
+        summaryText: PackSync.formatContentSummary(p, false),
+        statusText: PackSync.statusLabel(st),
+        url: p.url || "",
+        hash: p.hash || "",
         selected: true,
-        outdated: !!local
+        outdated: st === "outdated",
       });
     }
   }
@@ -517,17 +519,17 @@ W.PageBase {
   Popup {
     id: serverPackDialog
     parent: Overlay.overlay
-    width: Math.min(parent ? parent.width * 0.9 : 400, 400)
-    height: Math.min(parent ? parent.height * 0.9 : 480, 480)
+    width: Math.min(parent ? parent.width * 0.9 : 500, 500)
+    height: Math.min(parent ? parent.height * 0.9 : 500, 500)
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? (parent.height - height) / 2 : 0
     modal: true
-    padding: 8
+    padding: 10
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     background: Rectangle {
       color: "#FAFAFB"
-      radius: 5
+      radius: 6
       border.color: "#E7E7E8"
       border.width: 1
     }
@@ -535,7 +537,7 @@ W.PageBase {
     contentItem: ColumnLayout {
       width: serverPackDialog.availableWidth
       height: serverPackDialog.availableHeight
-      spacing: 4
+      spacing: 6
 
       Label {
         Layout.fillWidth: true
@@ -549,22 +551,46 @@ W.PageBase {
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true
-        spacing: 0
+        spacing: 4
         model: serverPackModel
 
         ScrollBar.vertical: ScrollBar {
           policy: ScrollBar.AlwaysOn
         }
 
-        delegate: CheckBox {
-          id: serverPackCb
-          width: parent.width
-          height: 30
-          verticalPadding: 5
-          text: model.packName + (model.outdated ? " (" + qsTr("Update") + ")" : "")
-          font.pixelSize: 13
-          onToggled: serverPackModel.setProperty(index, "selected", checked)
-          Binding { target: serverPackCb; property: "checked"; value: model.selected }
+        delegate: Item {
+          width: parent.width - 12
+          height: rowCol.implicitHeight + 8
+
+          ColumnLayout {
+            id: rowCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+
+            CheckBox {
+              id: serverPackCb
+              Layout.fillWidth: true
+              verticalPadding: 2
+              text: model.displayTitle
+                + (model.displayTitle !== model.packName ? " (" + model.packName + ")" : "")
+                + " [" + model.statusText + "]"
+              font.pixelSize: 13
+              onToggled: serverPackModel.setProperty(index, "selected", checked)
+              Binding { target: serverPackCb; property: "checked"; value: model.selected }
+            }
+
+            Text {
+              visible: (model.summaryText || "") !== ""
+              Layout.fillWidth: true
+              Layout.leftMargin: 32
+              text: model.summaryText || ""
+              font.pixelSize: 11
+              color: "#666666"
+              wrapMode: Text.WordWrap
+            }
+          }
         }
       }
 
@@ -589,16 +615,19 @@ W.PageBase {
           font.pixelSize: 13
           enabled: serverPackModel.count > 0
           onClicked: {
-            const packs = [];
+            const selected = [];
             for (let i = 0; i < serverPackModel.count; i++) {
               const m = serverPackModel.get(i);
               if (m.selected)
-                packs.push({ name: m.packName, url: m.url, hash: m.hash });
+                selected.push({ name: m.packName, url: m.url, hash: m.hash });
             }
+            const packs = PackSync.expandWithDeps(selected).map(p => ({
+              name: p.name, url: p.url || "", hash: p.hash || ""
+            }));
             serverPackDialog.close();
             if (packs.length)
               App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"),
-                               { pendingSummary: packs, syncMode: true });
+                               { pendingSummary: packs, syncMode: true, disableUnlisted: false, fromLoginSync: false });
           }
         }
       }

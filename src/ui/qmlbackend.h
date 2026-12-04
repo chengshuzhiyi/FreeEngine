@@ -35,6 +35,7 @@ public:
 #ifndef FK_SERVER_ONLY
   QQmlApplicationEngine *getEngine() const;
   void setEngine(QQmlApplicationEngine *engine);
+  Q_INVOKABLE void clearQmlCache();
 
   Q_INVOKABLE void startServer(ushort port);
   Q_INVOKABLE void joinServer(QString address, ushort port = 9527);

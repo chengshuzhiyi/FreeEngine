@@ -16,3 +16,4 @@ Toast 1.0 Toast.qml
 
 singleton TitleBank 1.0 TitleBank.qml
 singleton RoomInvites 1.0 RoomInvites.qml
+singleton PackSync 1.0 PackSync.qml

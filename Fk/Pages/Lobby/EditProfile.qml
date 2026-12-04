@@ -3,8 +3,9 @@
 import QtQuick
 import QtQuick.Controls
 
-import Fk.Widgets as W
+import Fk
 import Fk.Components.Common
+import Fk.Widgets as W
 
 Item {
   id: root
@@ -12,20 +13,24 @@ Item {
 
   signal finish()
 
-  function syncPackTab() {
-    if (Config.serverPackSyncSupported) {
-      if (settingsModel.count === 5) settingsModel.append({ name: "扩展包" });
-    } else if (settingsModel.count === 6) {
+  function syncServerPackTab() {
+    const hasTab = settingsModel.count > 5;
+    if (Config.serverPackSyncSupported && !hasTab) {
+      settingsModel.append({ name: "Server Packs" });
+    } else if (!Config.serverPackSyncSupported && hasTab) {
+      if (bar.currentIndex >= 5) bar.currentIndex = 0;
       settingsModel.remove(5);
     }
   }
 
-  Component.onCompleted: syncPackTab()
-
   Connections {
     target: Config
-    function onServerPackSyncSupportedChanged() { root.syncPackTab(); }
+    function onServerPackSyncSupportedChanged() {
+      root.syncServerPackTab();
+    }
   }
+
+  Component.onCompleted: syncServerPackTab()
 
   W.SideBarSwitcher {
     id: bar
@@ -38,7 +43,6 @@ Item {
       ListElement { name: "Audio Settings" }
       ListElement { name: "Control Settings" }
       ListElement { name: "UI settings" }
-      // 支持扩展包同步时动态添加“扩展包”标签
     }
   }
 
@@ -54,8 +58,11 @@ Item {
     AudioSetting {}
     ControlSetting {}
     UISetting {}
-    ServerPackSettings {
-      onAboutToDownload: root.finish()
+    Loader {
+      active: Config.serverPackSyncSupported
+      sourceComponent: Component {
+        ServerPackSettings {}
+      }
     }
   }
 }

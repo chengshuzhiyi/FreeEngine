@@ -209,6 +209,12 @@ void QmlBackend::setEngine(QQmlApplicationEngine *engine) {
   this->engine = engine;
 }
 
+void QmlBackend::clearQmlCache() {
+  if (engine) {
+    engine->clearComponentCache();
+  }
+}
+
 void QmlBackend::startServer(ushort port) {
   if (!ServerInstance) {
     Server *server = new Server(nullptr);

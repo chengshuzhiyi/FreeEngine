@@ -3,6 +3,9 @@
 #ifndef _PACKMAN_H
 #define _PACKMAN_H
 
+#include <QMutex>
+#include <QRecursiveMutex>
+
 class Sqlite3;
 struct git_repository;
 
@@ -42,6 +45,8 @@ public:
 private:
   std::unique_ptr<Sqlite3> db;
   QStringList disabled_packs;
+  mutable QRecursiveMutex m_dbMutex;
+  QMutex m_syncMutex;
 
   struct GitRepo;
   int open(const QString &name, GitRepo &repo);

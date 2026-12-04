@@ -19,6 +19,16 @@ function ModManager:initModManager()
     ["test"] = { "test_p_0" },
   }
   self.extension_names = { "standard", "standard_cards", "maneuvering", "test" }
+  self.pkg2ext = {
+    ["standard"] = "standard",
+    ["standard_cards"] = "standard_cards",
+    ["maneuvering"] = "maneuvering",
+    ["test_p_0"] = "test",
+  }
+  self.extension_deps = {}
+  self.extension_boardgames = {}
+  self.extension_global_skills = {}
+  self.mode2ext = {}
 
   self.translations = {}  -- srcText --> translated
 
@@ -78,12 +88,69 @@ function ModManager:loadPackages()
 
   fk.qInfo("[ModManager] Loading extensions...")
 
+  local builtinExts = {
+    ["standard"] = true,
+    ["standard_cards"] = true,
+    ["maneuvering"] = true,
+    ["test"] = true,
+    ["freekill-core"] = true,
+  }
+
+  -- 记录内置扩展自带的模式
+  if self.game_modes then
+    for modeName in pairs(self.game_modes) do
+      self.mode2ext[modeName] = "freekill-core"
+    end
+  end
+
+  local function countTableKeys(t)
+    if not t then return 0 end
+    local n = 0
+    for _ in pairs(t) do n = n + 1 end
+    return n
+  end
+
+  local function countGlobalStatusSkills(t)
+    if not t then return 0 end
+    local n = 0
+    for _, list in pairs(t) do
+      if type(list) == "table" then n = n + #list end
+    end
+    return n
+  end
+
+  local origRequire = require
+
   for _, dir in ipairs(directories) do
     if (not string.find(dir, ".disabled")) and not table.contains(_disable_packs, dir)
       and FileIO.isDir("packages/" .. dir)
       and FileIO.exists("packages/" .. dir .. "/init.lua") then
 
-      local pack = Pcall(require, string.format("packages.%s", dir))
+      local prevBoardgames = {}
+      for bgName in pairs(self.boardgames) do prevBoardgames[bgName] = true end
+      local prevModes = {}
+      if self.game_modes then
+        for modeName in pairs(self.game_modes) do prevModes[modeName] = true end
+      end
+      local prevGlobalTrigger = self.global_trigger and #self.global_trigger or 0
+      local prevGlobalStatus = countGlobalStatusSkills(self.global_status_skill)
+      local prevPoxi = countTableKeys(self.poxi_methods)
+      local prevMini = countTableKeys(self.mini_games)
+
+      local deps = {}
+      require = function(modname)
+        if type(modname) == "string" then
+          local dep = modname:match("^packages%.([^%.]+)") or modname:match("^packages/([^/]+)")
+          if dep and dep ~= dir and not builtinExts[dep] then
+            table.insertIfNeed(deps, dep)
+          end
+        end
+        return origRequire(modname)
+      end
+
+      local pack = Pcall(origRequire, string.format("packages.%s", dir))
+      require = origRequire
+
       -- Note that instance of Package is a table too
       -- so dont use type(pack) == "table" here
       if type(pack) == "table" then
@@ -92,21 +159,44 @@ function ModManager:loadPackages()
           self.extensions[dir] = {}
           for _, p in ipairs(pack) do
             table.insert(self.extensions[dir], p.name)
+            self.pkg2ext[p.name] = dir
             p:install(self)
           end
         else
           self.extensions[dir] = { pack.name }
+          self.pkg2ext[pack.name] = dir
           pack:install(self)
         end
       end
-    end
-  end
 
-  -- 小包名 -> 所属 mod 目录名
-  self.pkg2ext = {}
-  for ext, packs in pairs(self.extensions) do
-    for _, p in ipairs(packs) do
-      self.pkg2ext[p] = ext
+      self.extension_deps[dir] = deps
+
+      local addedBgs = {}
+      for bgName in pairs(self.boardgames) do
+        if not prevBoardgames[bgName] then
+          table.insert(addedBgs, bgName)
+        end
+      end
+      if #addedBgs > 0 then
+        self.extension_boardgames[dir] = addedBgs
+      end
+
+      if self.game_modes then
+        for modeName in pairs(self.game_modes) do
+          if not prevModes[modeName] then
+            self.mode2ext[modeName] = dir
+          end
+        end
+      end
+
+      local hasGlobal =
+        (self.global_trigger and #self.global_trigger or 0) > prevGlobalTrigger or
+        countGlobalStatusSkills(self.global_status_skill) > prevGlobalStatus or
+        countTableKeys(self.poxi_methods) > prevPoxi or
+        countTableKeys(self.mini_games) > prevMini
+      if hasGlobal then
+        self.extension_global_skills[dir] = true
+      end
     end
   end
 
@@ -175,6 +265,212 @@ end
 ---@return string
 function ModManager:getExtensionName(pkg_name)
   return (self.pkg2ext and self.pkg2ext[pkg_name]) or pkg_name
+end
+
+--- 将 disabled_packs 中出现的大包（mod 目录名）展开为其包含的所有小包名，
+--- 确保服务端/客户端及第三方扩展直接按小包名判断时都能正确生效。
+---@param disabled_packs? string[]
+---@return string[]
+function ModManager:expandDisabledPacks(disabled_packs)
+  local ret = {}
+  if type(disabled_packs) ~= "table" then return ret end
+  for _, name in ipairs(disabled_packs) do
+    table.insertIfNeed(ret, name)
+    local subs = self.extensions and self.extensions[name]
+    if subs then
+      for _, sub in ipairs(subs) do
+        table.insertIfNeed(ret, sub)
+      end
+    end
+  end
+  return ret
+end
+
+--- 汇总服务端已加载扩展包的完整元信息（目录、小包、模式、武将/卡牌统计、依赖与卡牌包加载次序），
+--- 供服务端精准判断房间所需扩展包并向客户端下发可读的扩展包目录。
+---@return table
+function ModManager:getPackMetadata()
+  local builtinExts = {
+    ["standard"] = true,
+    ["standard_cards"] = true,
+    ["maneuvering"] = true,
+    ["test"] = true,
+    ["freekill-core"] = true,
+  }
+
+  local pkgTypeNames = {
+    [1] = "general",
+    [2] = "card",
+    [3] = "special",
+    [4] = "ui",
+    [5] = "skin",
+  }
+
+  local function trExact(key, lang)
+    local t = self.translations and self.translations[lang]
+    local v = t and t[key]
+    if type(v) == "string" and v ~= "" and v ~= key then
+      return v
+    end
+    return ""
+  end
+
+  -- 严格按 Engine:postLoad() 加载顺序记录所有非内置卡牌包扩展的次序，
+  -- 用于确保启用扩展卡牌包时客户端与服务端 card.id 一致。
+  local cardPackExtsOrdered = {}
+  local cardPackOrderMap = {}
+  for _, pkname in ipairs(self.package_names or {}) do
+    local pkg = self.packages and self.packages[pkname]
+    if pkg and pkg.type == 2 and pkg.cards and #pkg.cards > 0 then
+      local ext = self:getExtensionName(pkname)
+      if not builtinExts[ext] and cardPackOrderMap[ext] == nil then
+        table.insert(cardPackExtsOrdered, ext)
+        cardPackOrderMap[ext] = #cardPackExtsOrdered - 1
+      end
+    end
+  end
+
+  -- 标记哪些扩展属于非 lunarltk 桌游（含其依赖扩展），以便过滤 modeDisabled
+  local otherBgExts = {}
+  local extToModes = {}
+  if self.mode2ext then
+    for modeName, ext in pairs(self.mode2ext) do
+      if not extToModes[ext] then extToModes[ext] = {} end
+      table.insert(extToModes[ext], modeName)
+    end
+  end
+
+  local extensions = {}
+  for _, dir in ipairs(self.extension_names or {}) do
+    if not builtinExts[dir] then
+      local pkgs = {}
+      local modes = {}
+      local seenModes = {}
+
+      for _, pkname in ipairs(self.extensions[dir] or {}) do
+        local pkg = self.packages and self.packages[pkname]
+        if pkg then
+          local genCnt = 0
+          for _, g in ipairs(pkg.generals or {}) do
+            if not g.total_hidden then genCnt = genCnt + 1 end
+          end
+          local cardCnt = pkg.cards and #pkg.cards or 0
+          table.insert(pkgs, {
+            name = pkname,
+            label = trExact(pkname, "zh_CN"),
+            labelEn = trExact(pkname, "en_US"),
+            type = pkgTypeNames[pkg.type] or "special",
+            generalCount = genCnt,
+            cardCount = cardCnt,
+          })
+
+          for _, gm in ipairs(pkg.game_modes or {}) do
+            if not seenModes[gm.name] then
+              seenModes[gm.name] = true
+              local bg = self:getBoardGame(gm.name)
+              local gameName = (bg and bg.name) or gm.game_name or "lunarltk"
+              table.insert(modes, {
+                name = gm.name,
+                label = trExact(gm.name, "zh_CN"),
+                labelEn = trExact(gm.name, "en_US"),
+                gameName = gameName,
+                minPlayer = gm.minPlayer or 1,
+                maxPlayer = gm.maxPlayer or 10,
+                playerNums = gm.playerNums,
+              })
+            end
+          end
+        end
+      end
+
+      -- 补充直接通过 Fk:addGameMode 注册的模式
+      for _, modeName in ipairs(extToModes[dir] or {}) do
+        local gm = self.game_modes and self.game_modes[modeName]
+        if gm and not seenModes[modeName] then
+          seenModes[modeName] = true
+          local bg = self:getBoardGame(gm.name)
+          local gameName = (bg and bg.name) or gm.game_name or "lunarltk"
+          table.insert(modes, {
+            name = gm.name,
+            label = trExact(gm.name, "zh_CN"),
+            labelEn = trExact(gm.name, "en_US"),
+            gameName = gameName,
+            minPlayer = gm.minPlayer or 1,
+            maxPlayer = gm.maxPlayer or 10,
+            playerNums = gm.playerNums,
+          })
+        end
+      end
+
+      local label = trExact(dir, "zh_CN")
+      local labelEn = trExact(dir, "en_US")
+      if label == "" then
+        if #modes == 1 and modes[1].label ~= "" then
+          label = modes[1].label
+        elseif #pkgs == 1 and pkgs[1].label ~= "" then
+          label = pkgs[1].label
+        end
+      end
+      if labelEn == "" then
+        if #modes == 1 and modes[1].labelEn ~= "" then
+          labelEn = modes[1].labelEn
+        elseif #pkgs == 1 and pkgs[1].labelEn ~= "" then
+          labelEn = pkgs[1].labelEn
+        end
+      end
+
+      local bgs = self.extension_boardgames and self.extension_boardgames[dir] or {}
+      for _, bgName in ipairs(bgs) do
+        if bgName ~= "lunarltk" then
+          otherBgExts[dir] = true
+        end
+      end
+
+      extensions[dir] = {
+        name = dir,
+        label = label,
+        labelEn = labelEn,
+        boardGames = bgs,
+        deps = self.extension_deps and self.extension_deps[dir] or {},
+        hasCardPack = cardPackOrderMap[dir] ~= nil,
+        cardPackOrder = cardPackOrderMap[dir] or -1,
+        hasGlobalSkills = self.extension_global_skills and self.extension_global_skills[dir] == true or false,
+        packages = pkgs,
+        modes = modes,
+      }
+    end
+  end
+
+  local modeToBoardGame = {}
+  local modeToExt = {}
+  local modeDisabled = {}
+  for modeName, gm in pairs(self.game_modes or {}) do
+    local bg = self:getBoardGame(modeName)
+    local bgName = (bg and bg.name) or gm.game_name or "lunarltk"
+    modeToBoardGame[modeName] = bgName
+    modeToExt[modeName] = (self.mode2ext and self.mode2ext[modeName]) or "freekill-core"
+
+    if bgName == "lunarltk" and self.game_mode_disabled and self.game_mode_disabled[modeName] then
+      local filtered = {}
+      for _, pkname in ipairs(self.game_mode_disabled[modeName]) do
+        local ext = self:getExtensionName(pkname)
+        if not builtinExts[ext] and not otherBgExts[ext] then
+          table.insert(filtered, pkname)
+        end
+      end
+      if #filtered > 0 then
+        modeDisabled[modeName] = filtered
+      end
+    end
+  end
+
+  return {
+    extensions = extensions,
+    modeToBoardGame = modeToBoardGame,
+    modeToExt = modeToExt,
+    modeDisabled = modeDisabled,
+    cardPackExtsOrdered = cardPackExtsOrdered,
+  }
 end
 
 local TaskDef = require "core.task_def"

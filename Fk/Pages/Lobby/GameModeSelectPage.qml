@@ -17,14 +17,15 @@ Item {
   property string searchText: ""
 
   property var allModes: []
-  readonly property var missingServerPacks:
-    Config.serverPackSyncSupported ? Config.missingServerPacks() : []
-  signal requestDownload(var packs)
   property var visibleSections: []
   property var favoriteMap: ({})
   property int lunarltkCount: 0
   property int boardgameCount: 0
   property int favoriteCount: 0
+  property int missingPackCount: 0
+  property int missingModeCount: 0
+  property int missingContentExtCount: 0
+  property var loadedModes: []
   readonly property bool hasBothCategories: lunarltkCount > 0 && boardgameCount > 0
   readonly property bool hasActiveFilters: onlyFavorites || selectedPlayerCount > 0 || searchText.trim() !== ""
 
@@ -178,6 +179,85 @@ Item {
     Config.preferedMode = modeId;
   }
 
+  function rebuildAllModes() {
+    const modes = root.loadedModes.slice();
+    const loadedSet = {};
+    let ltkCnt = 0;
+    let bgCnt = 0;
+
+    for (let i = 0; i < modes.length; i++) {
+      loadedSet[modes[i].id] = true;
+      if (modes[i].isBoardGame) bgCnt++;
+      else ltkCnt++;
+    }
+
+    let missModes = [];
+    if (Config.serverPackSyncSupported) {
+      missModes = PackSync.missingModes(loadedSet);
+      for (let i = 0; i < missModes.length; i++) {
+        const m = missModes[i];
+        const titlePlain = stripHtmlTags(m.title) || m.id;
+        const pkgPlain = stripHtmlTags(m.extTitle) || m.extName;
+        const showPkgTag = pkgPlain !== "" && pkgPlain.toLowerCase() !== titlePlain.toLowerCase();
+        if (m.isBoardGame) bgCnt++;
+        else ltkCnt++;
+
+        modes.push({
+          id: m.id,
+          title: titlePlain,
+          pkgName: m.extName,
+          pkgTitle: pkgPlain,
+          showPkgTag: showPkgTag,
+          boardgame: m.gameName,
+          isBoardGame: m.isBoardGame,
+          coverUrl: "",
+          minPlayer: m.minPlayer,
+          maxPlayer: m.maxPlayer,
+          playerNums: m.playerNums,
+          playersLabel: formatPlayerCount(m.minPlayer, m.maxPlayer, m.playerNums),
+          supportsAi: true,
+          hasDesc: false,
+          summary: PackSync.formatContentSummary(m.entry, false),
+          notInstalled: true,
+          searchBlob: [
+            titlePlain,
+            m.id,
+            pkgPlain,
+            m.extName,
+            m.gameName,
+          ].join(" ").toLowerCase(),
+        });
+      }
+
+      const unavailable = PackSync.unavailableServerPacks();
+      root.missingPackCount = unavailable.length;
+      root.missingModeCount = missModes.length;
+      const genSet = {};
+      for (let g of PackSync.missingGeneralExtensions()) genSet[g.name] = true;
+      for (let c of PackSync.missingCardExtensions()) genSet[c.name] = true;
+      root.missingContentExtCount = Object.keys(genSet).length;
+    } else {
+      root.missingPackCount = 0;
+      root.missingModeCount = 0;
+      root.missingContentExtCount = 0;
+    }
+
+    root.allModes = modes;
+    root.lunarltkCount = ltkCnt;
+    root.boardgameCount = bgCnt;
+    syncFavorites();
+    rebuildSections();
+  }
+
+  Connections {
+    target: PackSync
+    function onRevisionChanged() {
+      if (root.loadedModes.length > 0 || Config.serverPackSyncSupported) {
+        root.rebuildAllModes();
+      }
+    }
+  }
+
   function openRulesPreview() {
     const m = root.selectedModeObj;
     if (!m || !m.hasDesc) return;
@@ -255,41 +335,6 @@ Item {
     anchors.rightMargin: 16
     anchors.bottomMargin: 4
     spacing: 10
-
-    Rectangle {
-      visible: root.missingServerPacks.length > 0
-      Layout.fillWidth: true
-      Layout.preferredHeight: 40
-      radius: 8
-      color: "#FFF4E5"
-      border.color: "#E8B949"
-      border.width: 1
-
-      RowLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 10
-        anchors.rightMargin: 8
-        spacing: 8
-
-        Text {
-          Layout.fillWidth: true
-          elide: Text.ElideRight
-          color: "#8A5600"
-          font.pixelSize: 13
-          text: qsTr("服务器还有 %1 个扩展包缺失或版本不一致，相关模式可能不可用。")
-                  .arg(root.missingServerPacks.length)
-        }
-
-        Button {
-          text: qsTr("下载缺失扩展包")
-          font.pixelSize: 12
-          onClicked: {
-            root.requestDownload(root.missingServerPacks.map(
-              p => ({ name: p.name, url: p.url, hash: p.hash })));
-          }
-        }
-      }
-    }
 
     RowLayout {
       id: topBar
@@ -603,6 +648,49 @@ Item {
       }
     }
 
+    Rectangle {
+      id: missingPackBanner
+      visible: Config.serverPackSyncSupported && root.missingPackCount > 0
+      Layout.fillWidth: true
+      Layout.preferredHeight: 38
+      radius: 8
+      color: "#FFFBEB"
+      border.color: "#F59E0B"
+      border.width: 1
+
+      RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 12
+        anchors.rightMargin: 10
+        spacing: 8
+
+        Text {
+          Layout.fillWidth: true
+          text: Lua.tr("PackSyncCreateBanner")
+            .arg(root.missingPackCount)
+            .arg(root.missingModeCount)
+            .arg(root.missingContentExtCount)
+          font.pixelSize: 12
+          font.bold: true
+          color: "#92400E"
+          elide: Text.ElideRight
+        }
+
+        Button {
+          Layout.preferredHeight: 26
+          font.pixelSize: 12
+          text: Lua.tr("PackSyncViewAndDownload")
+          onClicked: {
+            PackSync.promptMissingPacks({
+              reason: "create_room",
+              gameMode: root.gameMode,
+              packs: PackSync.unavailableServerPacks(),
+            });
+          }
+        }
+      }
+    }
+
     Item {
       Layout.fillWidth: true
       Layout.fillHeight: true
@@ -680,19 +768,24 @@ Item {
                   delegate: Rectangle {
                     id: modeCard
                     required property var modelData
-                    readonly property bool isSelected: root.gameMode === modelData.id
-                    readonly property bool isFavorited: !!root.favoriteMap[modelData.id]
+                    readonly property bool notInstalled: !!modelData.notInstalled
+                    readonly property bool isSelected: !notInstalled && root.gameMode === modelData.id
+                    readonly property bool isFavorited: !notInstalled && !!root.favoriteMap[modelData.id]
                     readonly property bool hasCover: modelData.coverUrl !== ""
 
                     width: root.cardWidth
                     height: root.cardHeight
                     radius: 10
-                    color: isSelected
-                      ? "#FFF5F8"
-                      : (cardHover.hovered ? "#F6F6F9" : "#FFFFFF")
-                    border.color: isSelected
-                      ? "#E81A62"
-                      : (cardHover.hovered ? "#C6C6CE" : "#E4E4E8")
+                    color: notInstalled
+                      ? (cardHover.hovered ? "#FEF3C7" : "#FFFBF2")
+                      : (isSelected
+                        ? "#FFF5F8"
+                        : (cardHover.hovered ? "#F6F6F9" : "#FFFFFF"))
+                    border.color: notInstalled
+                      ? (cardHover.hovered ? "#D97706" : "#F2C97D")
+                      : (isSelected
+                        ? "#E81A62"
+                        : (cardHover.hovered ? "#C6C6CE" : "#E4E4E8"))
                     border.width: isSelected ? 2 : 1
 
                     Behavior on color {
@@ -811,7 +904,15 @@ Item {
                       onClicked: {
                         searchInput.focus = false;
                         playerFilterOpen = false;
-                        root.selectMode(modeCard.modelData.id);
+                        if (modeCard.notInstalled) {
+                          PackSync.promptMissingPacks({
+                            reason: "select_mode",
+                            gameMode: modeCard.modelData.id,
+                            packs: PackSync.requiredPacksForMode(modeCard.modelData.id),
+                          });
+                        } else {
+                          root.selectMode(modeCard.modelData.id);
+                        }
                       }
                     }
 
@@ -839,6 +940,7 @@ Item {
 
                         Item {
                           id: starBtn
+                          visible: !modeCard.notInstalled
                           Layout.preferredWidth: 24
                           Layout.preferredHeight: 24
 
@@ -944,6 +1046,25 @@ Item {
                         Item {
                           visible: !(modeCard.modelData.showPkgTag && modeCard.modelData.summary !== "")
                           Layout.fillWidth: true
+                        }
+
+                        Rectangle {
+                          visible: modeCard.notInstalled
+                          Layout.preferredHeight: 20
+                          Layout.preferredWidth: notInstTxt.implicitWidth + 12
+                          radius: 10
+                          color: "#FEF3C7"
+                          border.color: "#F59E0B"
+                          border.width: 1
+
+                          Text {
+                            id: notInstTxt
+                            anchors.centerIn: parent
+                            text: Lua.tr("PackSyncNotInstalledTag")
+                            font.pixelSize: 10
+                            font.bold: true
+                            color: "#B45309"
+                          }
                         }
 
                         Rectangle {
@@ -1615,6 +1736,7 @@ Item {
         supportsAi: m.maxComp !== 0,
         hasDesc: !!m.hasDesc,
         summary: summaryPlain,
+        notInstalled: false,
         searchBlob: [
           titlePlain,
           m.name,
@@ -1627,12 +1749,8 @@ Item {
       });
     }
 
-    allModes = modes;
-    lunarltkCount = ltkCnt;
-    boardgameCount = bgCnt;
-
-    syncFavorites();
-    rebuildSections();
+    loadedModes = modes;
+    rebuildAllModes();
 
     if (hasPreferred) {
       gameMode = Config.preferedMode;

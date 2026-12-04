@@ -228,6 +228,9 @@ end
 
 function ClientBase:updateDisabled(data)
   local disabled_packs = data.disabledPack or {}
+  if Fk.expandDisabledPacks then
+    disabled_packs = Fk:expandDisabledPacks(disabled_packs)
+  end
 
   table.insertTableIfNeed(
     disabled_packs,

@@ -39,6 +39,13 @@ Client::Client(QObject *parent) : QObject(parent) {
   connect(socket, &ClientSocket::error_message, this, &Client::error_message);
   router = new Router(this, socket, Router::TYPE_CLIENT);
   connect(router, &Router::notification_got, this, [&](const QByteArray &c, const QByteArray &j) {
+    if (c == "ServerCapabilities") {
+      auto map = QCborValue::fromCbor(j).toMap();
+      serverSupportsPackSync =
+        map.value(QStringLiteral("packSync")).toInteger() >= 1 &&
+        map.value(QStringLiteral("packSyncMode")).toString() == QStringLiteral("required");
+      return;
+    }
     callLua(c, j, false);
   });
   connect(router, &Router::request_got, this, [&](const QByteArray &c, const QByteArray &j) {
@@ -70,6 +77,7 @@ Client::~Client() {
 }
 
 void Client::connectToHost(const QString &server, ushort port) {
+  serverSupportsPackSync = false;
   start_connent_timestamp = QDateTime::currentMSecsSinceEpoch();
   router->getSocket()->connectToHost(server, port);
 }
@@ -107,11 +115,12 @@ void Client::sendSetupPacket(const QString &pubkey) {
   auto cipherText = pubEncrypt(pubkey.toUtf8(), password.toUtf8());
   auto md5 = calcFileMD5();
 
-  // 新协议：md5 字段编码为 "FKPKG1:<全局md5>:<本地扩展包清单>"
-  // 旧服务器会把这个整体当作 md5 不匹配，从而走原来的全量同步流程；
-  // 未使用新核心包界面时（例如首次安装）仍发纯 md5，避免旧界面处理不了新协议。
+  // 新协议：仅当服务端在握手阶段通过 ServerCapabilities 宣告支持按需同步，
+  // 且当前客户端界面（新核心包或内置新版界面）支持新协议时，才发送 "FKPKG1:<全局md5>:<本地扩展包清单>"。
+  // 连接旧服务端或全量同步服务端时发送纯 md5，避免旧服务端无法识别导致无限 MD5 不匹配循环。
   QString packField = md5;
-  if (Pacman->shouldUseCore() && coreSupportsPackSync()) {
+  const bool uiSupportsPackSync = Pacman->shouldUseCore() ? coreSupportsPackSync() : true;
+  if (serverSupportsPackSync && uiSupportsPackSync) {
     packField = QString("FKPKG1:%1:%2").arg(md5, Pacman->getPackManifest());
   }
 

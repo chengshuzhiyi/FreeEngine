@@ -51,11 +51,6 @@ Item {
     }
     GameModeSelectPage {
       id: gameModeSelectPage
-      onRequestDownload: (packs) => {
-        root.finish();
-        App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"),
-                         { pendingSummary: packs, syncMode: true });
-      }
       onGameModeChanged: {
         roomGeneralSettings.refreshGameMode(gameMode);
         const getUIData = Lua.fn("GetUIDataOfSettings");
@@ -146,9 +141,33 @@ Item {
         text: Lua.tr("OK")
         onClicked: {
           Config.saveConf();
-          root.finish();
-          App.setBusy(true);
           let k, arr;
+
+          const gameMode = Config.preferedMode;
+          // 验证游戏模式是否存在，防止创建不存在的游戏模式
+          const isValidMode = Lua.fn(`function(modeName)
+            return Fk.game_modes[modeName] ~= nil
+          end`)(gameMode);
+          if (!isValidMode) {
+            if (Config.serverPackSyncSupported) {
+              const modeMissing = PackSync.missingPacksForMode(gameMode);
+              if (modeMissing.length > 0) {
+                PackSync.promptMissingPacks({
+                  reason: "create_room",
+                  gameMode: gameMode,
+                  packs: modeMissing,
+                });
+                return;
+              }
+            }
+            App.showToast(Lua.tr("Invalid game mode"));
+            return;
+          }
+
+          const boardgameName = Lua.fn(`function(modeName)
+            local bg = Fk:getBoardGame(modeName)
+            return bg and bg.name or "lunarltk"
+          end`)(gameMode);
 
           let disabledGenerals = [];
           for (k in Config.curScheme.banPkg) {
@@ -171,48 +190,40 @@ Item {
             if (Config.curScheme.banPkg[k].length === 0)
             disabledPack.push(k);
           }
-          const extToPacks = Ltk.getPackagesByExtension();
-          const disableExtension = (ext) => {
-            if (!disabledPack.includes(ext)) disabledPack.push(ext);
-            const subs = extToPacks[ext];
-            if (subs) {
-              for (const s of subs) {
-                if (!disabledPack.includes(s)) disabledPack.push(s);
-              }
+          Config.serverHiddenPacks.forEach(p => {
+            if (!disabledPack.includes(p)) {
+              disabledPack.push(p);
             }
-          };
+          });
 
-          Config.serverHiddenPacks.forEach(disableExtension);
-
-          // 本地缺失、未启用或版本与服务器不一致的扩展包，其下属包全部禁用，
-          // 避免房间抽到本机无法展示的武将/卡牌
-          if (Config.serverPackSyncSupported) {
-            const installed = {};
-            for (const e of Config.installedPacks()) installed[e.name] = e;
-            Config.serverPackCatalog.forEach(p => {
-              const local = installed[p.name];
-              const enabled = local && (local.enabled === 1
-                || local.enabled === "1" || local.enabled === true);
-              if (!enabled || (p.hash && local.hash && local.hash !== p.hash))
-                disableExtension(p.name);
+          // 按需同步模式下，创建三国杀房间时将本地缺失的服务器武将/卡牌扩展及其子包自动加入禁用表
+          if (Config.serverPackSyncSupported && boardgameName === "lunarltk") {
+            PackSync.collectMissingDisabledPacksForLunarLtk().forEach(p => {
+              if (!disabledPack.includes(p)) {
+                disabledPack.push(p);
+              }
             });
           }
 
-          const gameMode = Config.preferedMode;
-          // 验证游戏模式是否存在，防止创建不存在的游戏模式
-          const isValidMode = Lua.fn(`function(modeName)
-            return Fk.game_modes[modeName] ~= nil
-          end`)(gameMode);
-          if (!isValidMode) {
-            App.setBusy(false);
-            App.showToast(Lua.tr("Invalid game mode"));
-            return;
+          const finalDisabledPack = boardgameName === "lunarltk" ? disabledPack : [];
+
+          // 创建/修改房间前校验所需扩展包完整性（含桌游依赖/DLC 及扩展卡包 ID 对齐校验）
+          if (Config.serverPackSyncSupported) {
+            const check = PackSync.missingPacksForRoom(gameMode, finalDisabledPack);
+            if (check.packs.length > 0) {
+              PackSync.promptMissingPacks({
+                reason: "create_room",
+                gameMode: gameMode,
+                packs: check.packs,
+                hasCardIdAlignmentExtra: check.hasCardIdAlignmentExtra,
+              });
+              return;
+            }
           }
 
-          const boardgameName = Lua.fn(`function(modeName)
-            local bg = Fk:getBoardGame(modeName)
-            return bg and bg.name or "lunarltk"
-          end`)(gameMode);
+          root.finish();
+          App.setBusy(true);
+
           const boardgameConf = Db.getModeSettings(boardgameName);
           const gameModeConf = Db.getModeSettings(boardgameName + ":" + gameMode);
 
@@ -227,7 +238,8 @@ Item {
               password: roomGeneralSettings.roomPassword,
               _game: boardgameConf,
               _mode: gameModeConf,
-              disabledPack: disabledPack,
+              // FIXME 暂且拿他俩没办法
+              disabledPack: finalDisabledPack,
               disabledGenerals: boardgameName === "lunarltk" ? disabledGenerals : [],
             }
           ]);

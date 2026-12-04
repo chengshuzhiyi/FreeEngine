@@ -40,13 +40,14 @@ Item {
   function setDataList() {
     let _settings = [];
     const data = Lua.client.settings;
+    const disabled = data.disabledPack || [];
     let cardpack = Ltk.getAllCardPack();
-    cardpack = cardpack.filter(p => !data.disabledPack.includes(p));
+    cardpack = cardpack.filter(p => !disabled.includes(p));
     const gameMode = data.gameMode;
     const boardgameSettingsData = Lua.getUIDataOfSettings(gameMode, data, true);
     const gameSettingsData = Lua.getUIDataOfSettings(gameMode, data, false);
 
-    _settings.push([Lua.tr("GameMode"), Lua.tr(gameMode)]);
+    _settings.push([Lua.tr("GameMode"), PackSync.resolveGameModeName(gameMode)]);
     _settings.push([Lua.tr("ResponseTime"), (Config.roomTimeout + 1).toString()]); // 幽默假装
     for (const group of boardgameSettingsData) {
       for (const prop of group['_children']) {

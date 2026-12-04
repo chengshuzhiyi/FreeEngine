@@ -176,6 +176,30 @@ function M:getPackagesByExtension()
   return Fk.extensions or {}
 end
 
+--- 返回本机已加载的非内置卡牌包所属 mod 目录名（按加载顺序）
+function M:getCardPackExtensions()
+  local builtin = {
+    standard = true,
+    standard_cards = true,
+    maneuvering = true,
+    test = true,
+    ["freekill-core"] = true,
+  }
+  local ret = {}
+  local seen = {}
+  for _, pkname in ipairs(Fk.package_names or {}) do
+    local pkg = Fk.packages[pkname]
+    if pkg and pkg.type == Package.CardPack and pkg.cards and #pkg.cards > 0 then
+      local ext = Fk.getExtensionName and Fk:getExtensionName(pkname) or pkg.extensionName or pkname
+      if not builtin[ext] and not seen[ext] then
+        seen[ext] = true
+        table.insert(ret, ext)
+      end
+    end
+  end
+  return ret
+end
+
 function M:getAllProperties()
   local kingdoms = { "wei", "shu", "wu", "qun" }
   local maxHps, hps = {}, {}

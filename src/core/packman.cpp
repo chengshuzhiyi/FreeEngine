@@ -3,6 +3,8 @@
 #include <git2.h>
 #include <git2/errors.h>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include "core/packman.h"
 #include "core/c-wrapper.h"
 #include "core/util.h"
@@ -52,15 +54,21 @@ struct PackMan::GitRepo {
 };
 
 QStringList PackMan::getDisabledPacks() {
+  QMutexLocker lock(&m_dbMutex);
   return disabled_packs;
 }
 
 QString PackMan::getPackSummary() {
+  QMutexLocker lock(&m_dbMutex);
   return db->selectJson("SELECT name, url, hash FROM packages WHERE enabled = 1;");
 }
 
 QString PackMan::getPackManifest() {
-  auto json = db->selectJson("SELECT name, hash FROM packages WHERE enabled = 1;");
+  QString json;
+  {
+    QMutexLocker lock(&m_dbMutex);
+    json = db->selectJson("SELECT name, hash FROM packages WHERE enabled = 1;");
+  }
   auto arr = QJsonDocument::fromJson(json.toUtf8()).array();
 
   QJsonArray ret;
@@ -76,9 +84,12 @@ QString PackMan::getPackManifest() {
 
 void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableUnlisted) {
   auto f = [=, this] {
+    QMutexLocker syncLock(&m_syncMutex);
+
     // 全量同步模式下先禁用所有包，再按服务器清单重新启用；
     // 按需同步模式下只处理清单里的包，保留玩家自己的其它扩展包。
     if (disableUnlisted) {
+      QMutexLocker dbLock(&m_dbMutex);
       for (auto e : db->select("SELECT name FROM packages;")) {
         disablePack(e["name"]);
       }
@@ -91,6 +102,8 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
       auto obj = e.toObject();
       auto name = obj["name"].toString();
       auto url = obj["url"].toString();
+      auto targetHash = obj["hash"].toString();
+      if (name.isEmpty()) continue;
       int err = 0;
 
 #ifndef FK_SERVER_ONLY
@@ -101,16 +114,27 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
       // 先尝试一下令DB与磁盘状态一致，再决定clone还是pull
       sanitize_package_db(name);
 
-      if (db->select(
-              QString("SELECT name FROM packages WHERE name='%1';").arg(name))
-              .isEmpty()) {
+      bool needClone = false;
+      {
+        QMutexLocker dbLock(&m_dbMutex);
+        needClone = db->select(
+            QString("SELECT name FROM packages WHERE name='%1';").arg(name))
+            .isEmpty();
+      }
+      if (needClone) {
+        if (url.isEmpty()) {
+#ifndef FK_SERVER_ONLY
+          Backend->notifyUI("PackageDownloadError", "Error: Empty package URL.");
+#endif
+          continue;
+        }
         err = downloadNewPack(url);
         if (err != 0) {
 #ifndef FK_SERVER_ONLY
           QString msg;
           if (err != 100) {
             auto error = git_error_last();
-            msg = QString("Error: %1").arg(error->message);
+            msg = QString("Error: %1").arg(error ? error->message : "clone failed");
           } else {
             msg = "Workspace is dirty.";
           }
@@ -123,14 +147,24 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
       enablePack(name);
 
       GitRepo head_repo;
-      if (open(name, head_repo) == 0 && head(head_repo.repo) != obj["hash"].toString()) {
-        err = updatePack(name, obj["hash"].toString());
+      if (open(name, head_repo) != 0) {
+#ifndef FK_SERVER_ONLY
+        auto error = git_error_last();
+        Backend->notifyUI("PackageDownloadError",
+                          QString("Error: %1").arg(error ? error->message : "cannot open repository"));
+#endif
+        continue;
+      }
+
+      QString actualHash = head(head_repo.repo);
+      if (!targetHash.isEmpty() && actualHash != targetHash) {
+        err = updatePack(name, targetHash);
         if (err != 0) {
 #ifndef FK_SERVER_ONLY
           QString msg;
           if (err != 100) {
             auto error = git_error_last();
-            msg = QString("Error: %1").arg(error->message);
+            msg = QString("Error: %1").arg(error ? error->message : "update failed");
           } else {
             msg = "Workspace is dirty.";
           }
@@ -138,11 +172,15 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
 #endif
           continue;
         }
+        actualHash = targetHash;
       }
 
-      db->exec(QString("UPDATE packages SET hash='%1' WHERE name='%2'")
-                      .arg(obj["hash"].toString())
-                      .arg(name));
+      {
+        QMutexLocker dbLock(&m_dbMutex);
+        db->exec(QString("UPDATE packages SET hash='%1' WHERE name='%2'")
+                        .arg(actualHash)
+                        .arg(name));
+      }
     }
   };
   if (useThread) {
@@ -174,17 +212,21 @@ int PackMan::downloadNewPack(const QString &url, bool useThread) {
     }
 
     auto fileName = extract_pack_name(url);
+    auto h = head(raii_repo.repo);
 
+    QMutexLocker dbLock(&m_dbMutex);
     auto result = db->select(sql_select.arg(fileName));
     if (result.isEmpty()) {
-      db->exec(sql_update.arg(fileName).arg(url)
-                      .arg(head(raii_repo.repo)));
+      db->exec(sql_update.arg(fileName).arg(url).arg(h));
     }
 
     return err;
   };
   if (useThread) {
-    auto thread = QThread::create(threadFunc);
+    auto thread = QThread::create([=, this] {
+      QMutexLocker syncLock(&m_syncMutex);
+      threadFunc();
+    });
     thread->start();
     connect(thread, &QThread::finished, [=]() {
       thread->deleteLater();
@@ -199,6 +241,7 @@ int PackMan::downloadNewPack(const QString &url, bool useThread) {
 }
 
 void PackMan::enablePack(const QString &pack) {
+  QMutexLocker dbLock(&m_dbMutex);
   db->exec(
       QString("UPDATE packages SET enabled = 1 WHERE name = '%1';").arg(pack));
 
@@ -211,6 +254,7 @@ void PackMan::disablePack(const QString &pack) {
     return;
   }
 
+  QMutexLocker dbLock(&m_dbMutex);
   db->exec(
     QString("UPDATE packages SET enabled = 0 WHERE name = '%1';").arg(pack));
 
@@ -275,26 +319,33 @@ int PackMan::upgradePack(const QString &pack) {
   auto commit_range = QString("%1..%2").arg(old_hash, hash);
   generate_changelog(repo, commit_range);
 
-  db->exec(QString("UPDATE packages SET hash = '%1' WHERE name = '%2';")
-                  .arg(head(repo))
-                  .arg(pack));
+  {
+    QMutexLocker dbLock(&m_dbMutex);
+    db->exec(QString("UPDATE packages SET hash = '%1' WHERE name = '%2';")
+                    .arg(head(repo))
+                    .arg(pack));
+  }
   return 0;
 }
 
 void PackMan::removePack(const QString &pack) {
-  auto result = db->select(QString("SELECT enabled FROM packages \
-  WHERE name = '%1';")
-                                           .arg(pack));
-  if (result.isEmpty())
-    return;
+  {
+    QMutexLocker dbLock(&m_dbMutex);
+    auto result = db->select(QString("SELECT enabled FROM packages \
+    WHERE name = '%1';")
+                                             .arg(pack));
+    if (result.isEmpty())
+      return;
 
-  bool enabled = result[0]["enabled"].toInt() == 1;
-  db->exec(QString("DELETE FROM packages WHERE name = '%1';").arg(pack));
+    db->exec(QString("DELETE FROM packages WHERE name = '%1';").arg(pack));
+    disabled_packs.removeOne(pack);
+  }
   QDir d(QString("packages/%1").arg(pack));
   d.removeRecursively();
 }
 
 QString PackMan::listPackages() {
+  QMutexLocker dbLock(&m_dbMutex);
   return db->selectJson("SELECT * FROM packages;");
 }
 
@@ -309,7 +360,12 @@ void PackMan::forceCheckoutMaster(const QString &pack) {
 }
 
 void PackMan::syncCommitHashToDatabase() {
-  for (auto e : db->select("SELECT name FROM packages;")) {
+  Sqlite3::QueryResult rows;
+  {
+    QMutexLocker dbLock(&m_dbMutex);
+    rows = db->select("SELECT name FROM packages;");
+  }
+  for (auto e : rows) {
     auto pack = e["name"];
     GitRepo repo;
     int err = open(pack, repo);
@@ -317,8 +373,10 @@ void PackMan::syncCommitHashToDatabase() {
       sanitize_package_db(pack);
       continue;
     }
+    auto h = head(repo.repo);
+    QMutexLocker dbLock(&m_dbMutex);
     db->exec(QString("UPDATE packages SET hash = '%1' WHERE name = '%2';")
-             .arg(head(repo.repo))
+             .arg(h)
              .arg(pack));
   }
 }
@@ -395,7 +453,7 @@ bool PackMan::shouldUseCore() {
 
 #define GIT_FAIL                                                               \
   const git_error *e = git_error_last();                                       \
-  qCritical("Error %d/%d: %s\n", err, e->klass, e->message)
+  qCritical("Error %d/%d: %s\n", err, e ? e->klass : 0, e ? e->message : "unknown")
 
 #define GIT_CHK_CLEAN  \
   if (err < 0) {     \
@@ -429,6 +487,20 @@ static int transfer_progress_cb(const git_indexer_progress *stats,
     }
   } else {
 #ifndef FK_SERVER_ONLY
+    // 后台下载节流，避免高频 git 回调淹没主线程 UI 事件循环
+    static std::atomic<qint64> lastEmitMs{0};
+    const bool isMilestone =
+      (stats->received_objects == 0) ||
+      (stats->total_objects > 0 && stats->received_objects == stats->total_objects &&
+       stats->indexed_deltas == stats->total_deltas);
+    const qint64 nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+    qint64 prev = lastEmitMs.load(std::memory_order_relaxed);
+    if (!isMilestone && nowMs - prev < 80) {
+      return 0;
+    }
+    lastEmitMs.store(nowMs, std::memory_order_relaxed);
+
     Backend->notifyUI("PackageTransferProgress", QJsonObject {
       { "received_objects", qint64(stats->received_objects) },
       { "total_objects", qint64(stats->total_objects) },
@@ -437,20 +509,6 @@ static int transfer_progress_cb(const git_indexer_progress *stats,
       { "indexed_deltas", qint64(stats->indexed_deltas) },
       { "total_deltas", qint64(stats->total_deltas) },
     });
-
-    // if (stats->received_objects == stats->total_objects) {
-    //   auto msg = QString("Resolving deltas %1/%2")
-    //                  .arg(stats->indexed_deltas)
-    //                  .arg(stats->total_deltas);
-    //   Backend->notifyUI("UpdateBusyText", msg);
-    // } else if (stats->total_objects > 0) {
-    //   auto msg = QString("Received %1/%2 objects (%3) in %4 KiB")
-    //                  .arg(stats->received_objects)
-    //                  .arg(stats->total_objects)
-    //                  .arg(stats->indexed_objects)
-    //                  .arg(stats->received_bytes / 1024);
-    //   Backend->notifyUI("UpdateBusyText", msg);
-    // }
 #endif
   }
 
@@ -802,12 +860,16 @@ void PackMan::sanitize_package_db(const QString &packname) {
   QDir dir(dirPath);
   bool dirExists = dir.exists();
 
-  auto result = db->select(QString("SELECT name FROM packages WHERE name='%1';").arg(packname));
-  bool dbHasRecord = !result.isEmpty();
+  bool dbHasRecord = false;
+  {
+    QMutexLocker dbLock(&m_dbMutex);
+    auto result = db->select(QString("SELECT name FROM packages WHERE name='%1';").arg(packname));
+    dbHasRecord = !result.isEmpty();
 
-  if (!dirExists && dbHasRecord) {
-    db->exec(QString("DELETE FROM packages WHERE name='%1';").arg(packname));
-    return;
+    if (!dirExists && dbHasRecord) {
+      db->exec(QString("DELETE FROM packages WHERE name='%1';").arg(packname));
+      return;
+    }
   }
 
   if (dirExists && !dbHasRecord) {
@@ -824,6 +886,7 @@ void PackMan::sanitize_package_db(const QString &packname) {
 
     QString hash = head(repo.repo);
 
+    QMutexLocker dbLock(&m_dbMutex);
     db->exec(QString("INSERT INTO packages (name,url,hash,enabled) VALUES ('%1','%2','%3',1);")
              .arg(packname).arg(url).arg(hash));
   }

@@ -25,6 +25,34 @@ W.PageBase {
   property bool isReady: false
   property bool canKickOwner: false
   property bool playersAltered: false // 有人加入或离开房间
+  property var roomMissingPacks: []
+  property bool roomHasCardIdExtra: false
+  property string currentGameMode: ""
+
+  function refreshRoomMissingPacks() {
+    if (!Config.serverPackSyncSupported) {
+      roomMissingPacks = [];
+      roomHasCardIdExtra = false;
+      return;
+    }
+    const data = Lua.client ? Lua.client.settings : null;
+    if (!data || !data.gameMode) {
+      roomMissingPacks = [];
+      roomHasCardIdExtra = false;
+      return;
+    }
+    currentGameMode = data.gameMode;
+    const check = PackSync.missingPacksForRoom(data.gameMode, data.disabledPack || []);
+    roomMissingPacks = check.packs;
+    roomHasCardIdExtra = check.hasCardIdAlignmentExtra;
+  }
+
+  Connections {
+    target: PackSync
+    function onRevisionChanged() {
+      roomScene.refreshRoomMissingPacks();
+    }
+  }
 
   readonly property bool isRoomObserver: Config.observing
   property alias areaHandler: globalTapHandler
@@ -98,13 +126,14 @@ W.PageBase {
         wrapMode: TextEdit.WordWrap
         function refresh() {
           const data = Lua.client.settings;
+          const disabled = data.disabledPack || [];
           let cardpack = Ltk.getAllCardPack();
-          cardpack = cardpack.filter(p => !data.disabledPack.includes(p));
+          cardpack = cardpack.filter(p => !disabled.includes(p));
           const gameMode = data.gameMode;
           const boardgameSettingsData = Lua.getUIDataOfSettings(gameMode, data, true);
           const gameSettingsData = Lua.getUIDataOfSettings(gameMode, data, false);
 
-          let retText = Lua.tr("GameMode") + "：" + Lua.tr(gameMode) + "<br />"
+          let retText = Lua.tr("GameMode") + "：" + PackSync.resolveGameModeName(gameMode) + "<br />"
             + Lua.tr("ResponseTime") + "：<b>" + Config.roomTimeout + "</b><br />";
 
           for (const group of boardgameSettingsData) {
@@ -432,6 +461,52 @@ W.PageBase {
       }
       onClicked: {
         Cpp.notifyServer("SwitchToObserver", "");
+      }
+    }
+  }
+
+  Rectangle {
+    id: missingPacksBanner
+    visible: Config.serverPackSyncSupported && roomScene.roomMissingPacks.length > 0
+    z: 15
+    anchors.left: roomArea.left
+    anchors.right: roomArea.right
+    anchors.top: parent.top
+    anchors.topMargin: 8
+    height: 36
+    radius: 8
+    color: "#F2FFFBEB"
+    border.color: "#F59E0B"
+    border.width: 1
+
+    RowLayout {
+      anchors.fill: parent
+      anchors.leftMargin: 12
+      anchors.rightMargin: 8
+      spacing: 8
+
+      Text {
+        Layout.fillWidth: true
+        text: Lua.tr("PackSyncWaitingBanner").arg(roomScene.roomMissingPacks.length)
+        font.pixelSize: 13
+        font.bold: true
+        color: "#92400E"
+        elide: Text.ElideRight
+      }
+
+      Button {
+        Layout.preferredHeight: 26
+        font.pixelSize: 12
+        highlighted: true
+        text: Lua.tr("PackSyncViewAndDownload")
+        onClicked: {
+          PackSync.promptMissingPacks({
+            reason: roomScene.isRoomObserver ? "observe_waiting" : "ready",
+            gameMode: roomScene.currentGameMode,
+            packs: roomScene.roomMissingPacks,
+            hasCardIdAlignmentExtra: roomScene.roomHasCardIdExtra,
+          });
+        }
       }
     }
   }
@@ -857,10 +932,19 @@ W.PageBase {
   function startGame() {
     canKickOwner = false;
     kickOwnerTimer.stop();
+
+    const boardgame = Lua.evaluate(`(function()
+      local bg = Fk:getBoardGame(ClientInstance.settings.gameMode)
+      return bg and bg.name or ""
+    end)()`);
+    if (!boardgame) {
+      App.showToast(Lua.tr("Missing required expansion packs. Please download them and reconnect."));
+      return;
+    }
+
     Backend.playSound("./audio/system/gamestart");
 
-    let data ;
-    const boardgame = Lua.evaluate(`Fk:getBoardGame(ClientInstance.settings.gameMode).name`);
+    let data;
     const ui_config = Config.enabledUIPackages[boardgame];
     const hasUIPackage = Lua.fn(`function(name)
       return Fk:getUIPackage(name) ~= nil
@@ -895,6 +979,7 @@ W.PageBase {
       photoModel.get(i).sealed = i >= playerNum;
     }
     roominfo.refresh();
+    refreshRoomMissingPacks();
 
     checkAllReady();
     checkCanAddRobot();
@@ -1058,6 +1143,7 @@ W.PageBase {
     canChangeRoom = Config.serverFeatures.includes("ChangeRoom");
     resetPhotos();
     autoAddRobot();
+    refreshRoomMissingPacks();
 
     if (roomScene.isRoomObserver) {
       App.showToast(Lua.tr("$EnterRoomObserve"));

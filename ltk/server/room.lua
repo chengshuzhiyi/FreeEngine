@@ -64,13 +64,14 @@ function Room:initialize(_room)
   self.extra_turn_list = {}
   self.general_pile = {}
 
-  self.disabled_packs = self:getSettings('disabledPack')
+  local raw_disabled = self:getSettings('disabledPack') or {}
+  self.disabled_packs = Fk.expandDisabledPacks and Fk:expandDisabledPacks(raw_disabled) or raw_disabled
   if not Fk.game_modes[self:getSettings('gameMode')] then
     self.settings.gameMode = "aaa_role_mode"
   end
 
-  table.insertTableIfNeed(self.disabled_packs, Fk.game_mode_disabled[self:getSettings('gameMode')])
-  self.disabled_generals = self:getSettings('disabledGenerals')
+  table.insertTableIfNeed(self.disabled_packs, Fk.game_mode_disabled[self:getSettings('gameMode')] or Util.DummyTable)
+  self.disabled_generals = self:getSettings('disabledGenerals') or {}
 
   self:addCallback("prelight", self.handlePrelight)
   self:addCallback("updatemini", self.handleUpdateMini)

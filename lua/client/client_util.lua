@@ -336,9 +336,11 @@ local W = require "ui_emu.preferences"
 function GetUIDataOfSettings(mode, settings, isBoardGame)
   local ui_settings
   if isBoardGame then
-    ui_settings = Fk:getBoardGame(mode).ui_settings
+    local bg = Fk:getBoardGame(mode)
+    ui_settings = bg and bg.ui_settings
   else
-    ui_settings = Fk.game_modes[mode].ui_settings
+    local gm = Fk.game_modes[mode]
+    ui_settings = gm and gm.ui_settings
   end
 
   if not ui_settings then return {} end

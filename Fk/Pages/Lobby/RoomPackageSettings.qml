@@ -134,6 +134,78 @@ Flickable {
             }
           }
         }
+
+        // 服务器有但本地缺失的武将扩展包提示区
+        Rectangle {
+          visible: Config.serverPackSyncSupported && root.missingGeneralExts.length > 0
+          Layout.fillWidth: true
+          Layout.topMargin: 12
+          implicitHeight: missGenCol.implicitHeight + 16
+          radius: 8
+          color: "#FFFBEB"
+          border.color: "#F59E0B"
+          border.width: 1
+
+          ColumnLayout {
+            id: missGenCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.margins: 8
+            spacing: 6
+
+            Text {
+              text: Lua.tr("PackSyncMissingGeneralPacks") + " (" + root.missingGeneralExts.length + ")"
+              font.pixelSize: 13
+              font.bold: true
+              color: "#92400E"
+            }
+
+            Repeater {
+              model: root.missingGeneralExts
+
+              RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 8
+
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: 2
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: modelData.title
+                      + (modelData.title !== modelData.name ? " (" + modelData.name + ")" : "")
+                      + " [" + PackSync.statusLabel(modelData.status) + "]"
+                    font.pixelSize: 12
+                    font.bold: true
+                    color: "#78350F"
+                    elide: Text.ElideRight
+                  }
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: modelData.subPacks.join("、")
+                      + (modelData.count > 0 ? "（" + Lua.tr("PackSyncGeneralCount").arg(modelData.count) + "）" : "")
+                    font.pixelSize: 11
+                    color: "#92400E"
+                    wrapMode: Text.WordWrap
+                  }
+                }
+
+                Button {
+                  visible: modelData.status !== "downloaded"
+                  enabled: modelData.status !== "queued" && modelData.status !== "downloading"
+                  font.pixelSize: 11
+                  text: modelData.status === "disabled" ? Lua.tr("PackSyncEnable")
+                    : (modelData.status === "outdated" ? Lua.tr("PackSyncUpdate") : Lua.tr("PackSyncBgDownload"))
+                  onClicked: PackSync.enqueueDownload([modelData.entry])
+                }
+              }
+            }
+          }
+        }
       }
 
       ColumnLayout {
@@ -183,12 +255,103 @@ Flickable {
             }
           }
         }
+
+        // 服务器有但本地缺失的卡牌扩展包提示区
+        Rectangle {
+          visible: Config.serverPackSyncSupported && root.missingCardExts.length > 0
+          Layout.fillWidth: true
+          Layout.topMargin: 12
+          implicitHeight: missCardCol.implicitHeight + 16
+          radius: 8
+          color: "#FFFBEB"
+          border.color: "#F59E0B"
+          border.width: 1
+
+          ColumnLayout {
+            id: missCardCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.margins: 8
+            spacing: 6
+
+            Text {
+              text: Lua.tr("PackSyncMissingCardPacks") + " (" + root.missingCardExts.length + ")"
+              font.pixelSize: 13
+              font.bold: true
+              color: "#92400E"
+            }
+
+            Repeater {
+              model: root.missingCardExts
+
+              RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 8
+
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: 2
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: modelData.title
+                      + (modelData.title !== modelData.name ? " (" + modelData.name + ")" : "")
+                      + " [" + PackSync.statusLabel(modelData.status) + "]"
+                    font.pixelSize: 12
+                    font.bold: true
+                    color: "#78350F"
+                    elide: Text.ElideRight
+                  }
+
+                  Text {
+                    Layout.fillWidth: true
+                    text: modelData.subPacks.join("、")
+                      + (modelData.count > 0 ? "（" + Lua.tr("PackSyncCardCount").arg(modelData.count) + "）" : "")
+                    font.pixelSize: 11
+                    color: "#92400E"
+                    wrapMode: Text.WordWrap
+                  }
+                }
+
+                Button {
+                  visible: modelData.status !== "downloaded"
+                  enabled: modelData.status !== "queued" && modelData.status !== "downloading"
+                  font.pixelSize: 11
+                  text: modelData.status === "disabled" ? Lua.tr("PackSyncEnable")
+                    : (modelData.status === "outdated" ? Lua.tr("PackSyncUpdate") : Lua.tr("PackSyncBgDownload"))
+                  onClicked: PackSync.enqueueDownload([modelData.entry])
+                }
+              }
+            }
+          }
+        }
       }
     }
   }
 
   property var generalPackGroups: []
   property var expandedGroups: ({})
+  property var missingGeneralExts: []
+  property var missingCardExts: []
+
+  function refreshMissingExts() {
+    if (Config.serverPackSyncSupported) {
+      missingGeneralExts = PackSync.missingGeneralExtensions();
+      missingCardExts = PackSync.missingCardExtensions();
+    } else {
+      missingGeneralExts = [];
+      missingCardExts = [];
+    }
+  }
+
+  Connections {
+    target: PackSync
+    function onRevisionChanged() {
+      root.refreshMissingExts();
+    }
+  }
 
 
   function isExtensionEnabled(extension, packs) {
@@ -356,6 +519,7 @@ Flickable {
       arr.push({ extension: ext, packs: groups[ext] });
     }
     root.generalPackGroups = arr;
+    refreshMissingExts();
     loading = false;
   }
 }

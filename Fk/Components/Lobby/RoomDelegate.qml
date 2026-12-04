@@ -20,16 +20,43 @@ Item {
 
   required property var timer
 
+  readonly property bool modeMissingPacks: {
+    const _rev = PackSync.revision;
+    if (!Config.serverPackSyncSupported) return false;
+    return PackSync.missingPacksForMode(gameMode).length > 0;
+  }
+
   Rectangle {
     id: roomInfoRect
-    width: childrenRect.width + 8
-    height: childrenRect.height - 2 + 16
+    width: roomInfoRow.implicitWidth + 10
+    height: roomInfoRow.implicitHeight - 2 + 16
     radius: 6
     color: outdated ? "#CCCCCC" : "#D4E5F6"
-    Text {
-      x: 4; y: -1
-      text: Lua.tr(gameMode) + ' #' + roomId
-      font.strikeout: outdated
+    Row {
+      id: roomInfoRow
+      x: 5; y: 0
+      spacing: 5
+      Text {
+        text: PackSync.resolveGameModeName(gameMode) + ' #' + roomId
+        font.strikeout: outdated
+        anchors.verticalCenter: parent.verticalCenter
+      }
+      Rectangle {
+        visible: !outdated && root.modeMissingPacks
+        height: 15
+        width: missTagTxt.implicitWidth + 8
+        radius: 4
+        color: "#F59E0B"
+        anchors.verticalCenter: parent.verticalCenter
+        Text {
+          id: missTagTxt
+          anchors.centerIn: parent
+          text: Lua.tr("PackSyncMissingTag")
+          font.pixelSize: 10
+          font.bold: true
+          color: "#FFFFFF"
+        }
+      }
     }
   }
 

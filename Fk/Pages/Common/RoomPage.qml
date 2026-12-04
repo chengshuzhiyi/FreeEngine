@@ -533,15 +533,35 @@ Item {
     }
 
     sourceComponent: RowLayout {
+      id: roomSettingsContent
+
+      function syncServerPackTab() {
+        const hasTab = roomSettingModel.count > 2;
+        if (Config.serverPackSyncSupported && !hasTab) {
+          roomSettingModel.append({ name: "Server Packs" });
+        } else if (!Config.serverPackSyncSupported && hasTab) {
+          if (settingBar.currentIndex >= 2) settingBar.currentIndex = 0;
+          roomSettingModel.remove(2);
+        }
+      }
+
+      Connections {
+        target: Config
+        function onServerPackSyncSupportedChanged() {
+          roomSettingsContent.syncServerPackTab();
+        }
+      }
+
+      Component.onCompleted: syncServerPackTab()
+
       W.SideBarSwitcher {
         id: settingBar
         Layout.preferredWidth: 200
         Layout.fillHeight: true
         model: ListModel {
+          id: roomSettingModel
           ListElement { name: "Audio Settings" }
           ListElement { name: "Control Settings" }
-          ListElement { name: "扩展包" }
-          Component.onCompleted: if (!Config.serverPackSyncSupported) remove(2)
         }
       }
 
@@ -554,8 +574,11 @@ Item {
         clip: true
         L.AudioSetting {}
         L.ControlSetting {}
-        ServerPackSettings {
-          onAboutToDownload: settingsDialog.close()
+        Loader {
+          active: Config.serverPackSyncSupported
+          sourceComponent: Component {
+            ServerPackSettings {}
+          }
         }
       }
     }

@@ -28,11 +28,12 @@ local no_decode_commands = {
 
 ClientCallback = function(_self, command, jsonData, isRequest)
   local self = ClientInstance
-  -- Invitations belong to the live account session, never to a replay.
-  local room_invite_message = command == "RoomInviteSettings" or command == "RoomInvitePlayers" or
-    command == "RoomInviteResult" or command == "RoomInvitation" or command == "RoomInvitationClosed"
-  if self.replaying and room_invite_message then return end
-  if self.recording and not room_invite_message then
+  -- Invitations and pack sync notices belong to the live session, never to a replay.
+  local session_only_message = command == "RoomInviteSettings" or command == "RoomInvitePlayers" or
+    command == "RoomInviteResult" or command == "RoomInvitation" or command == "RoomInvitationClosed" or
+    command == "ServerCapabilities" or command == "PackCatalog" or command == "MissingPacks"
+  if self.replaying and session_only_message then return end
+  if self.recording and not session_only_message then
     table.insert(self.record, {math.floor(os.getms() / 1000), isRequest, command, jsonData})
   end
 

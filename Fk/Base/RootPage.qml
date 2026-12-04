@@ -1,8 +1,10 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import QtQuick.Window
 
 import Fk
+import Fk.Components.Common
 import Fk.Widgets as W
 import Fk.Pages.Common as Common
 import "Logic.js" as Logic
@@ -127,42 +129,196 @@ W.PageBase {
   Popup {
     id: missingPackDialog
     property var packs: []
+    property string reason: ""
+    property string gameMode: ""
+    property int roomId: 0
+    property bool hasCardIdAlignmentExtra: false
+    readonly property bool allReadyOnDisk: {
+      const _rev = PackSync.revision;
+      if (!packs || packs.length === 0) return false;
+      const map = PackSync.installedMap();
+      for (let i = 0; i < packs.length; i++) {
+        if (PackSync.packStatus(packs[i], map) !== "ready") return false;
+      }
+      return true;
+    }
+
     modal: true
     anchors.centerIn: parent
-    width: Math.min(460, Config.winWidth * 0.9)
-    height: Math.min(missingPackColumn.implicitHeight + 24, Config.winHeight * 0.9)
-    padding: 12
-    closePolicy: Popup.CloseOnEscape
+    width: Math.min(540, Config.winWidth * 0.92)
+    height: Math.min(missingPackColumn.implicitHeight + 28, Config.winHeight * 0.86)
+    padding: 14
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    contentItem: Column {
+    background: Rectangle {
+      color: "#FAFAFB"
+      radius: 10
+      border.color: "#D4D4DC"
+      border.width: 1
+    }
+
+    contentItem: ColumnLayout {
       id: missingPackColumn
-      spacing: 8
+      width: missingPackDialog.availableWidth
+      spacing: 10
 
       Text {
-        width: missingPackDialog.width - 24
+        Layout.fillWidth: true
+        text: Lua.tr("PackSyncRoomMissingTitle")
+        font.pixelSize: 16
+        font.bold: true
+        color: "#1D1D1F"
         wrapMode: Text.WordWrap
-        text: qsTr("该房间需要以下扩展包，下载完成后需要重启客户端才能生效：")
       }
 
-      Repeater {
-        model: missingPackDialog.packs
-        Text {
-          width: missingPackDialog.width - 24
-          elide: Text.ElideRight
-          text: "· " + modelData.name
+      Text {
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        font.pixelSize: 13
+        color: "#3F3F46"
+        text: {
+          const modeLabel = PackSync.resolveGameModeName(missingPackDialog.gameMode) || missingPackDialog.gameMode || "";
+          switch (missingPackDialog.reason) {
+            case "start_game":
+              return Lua.tr("PackSyncStartMissingDesc").arg(modeLabel);
+            case "observe":
+            case "observe_waiting":
+              return Lua.tr("PackSyncObserveMissingDesc").arg(modeLabel);
+            case "room_changed":
+              return Lua.tr("PackSyncRoomChangedDesc").arg(modeLabel);
+            case "create_room":
+              return Lua.tr("PackSyncCreateMissingDesc").arg(modeLabel);
+            case "select_mode":
+              return Lua.tr("PackSyncModeMissingDesc").arg(modeLabel);
+            default:
+              return Lua.tr("PackSyncReadyMissingDesc").arg(modeLabel);
+          }
         }
       }
 
-      Row {
-        spacing: 12
+      Text {
+        visible: missingPackDialog.hasCardIdAlignmentExtra
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        font.pixelSize: 12
+        color: "#B45309"
+        text: Lua.tr("PackSyncCardIdConflictDesc")
+      }
+
+      ListView {
+        Layout.fillWidth: true
+        Layout.preferredHeight: Math.min(260, Math.max(64, contentHeight))
+        clip: true
+        spacing: 6
+        model: missingPackDialog.packs
+        ScrollBar.vertical: W.CommonScrollBar {}
+
+        delegate: Rectangle {
+          required property var modelData
+          readonly property string st: {
+            const _rev = PackSync.revision;
+            return PackSync.effectiveStatus(modelData);
+          }
+          readonly property string titleText: PackSync.localizedLabel(modelData)
+          readonly property string summaryText: PackSync.formatContentSummary(modelData, false)
+
+          width: ListView.view.width - 8
+          implicitHeight: itemCol.implicitHeight + 12
+          radius: 7
+          color: "#FFFFFF"
+          border.color: "#E4E4E8"
+          border.width: 1
+
+          ColumnLayout {
+            id: itemCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.margins: 8
+            spacing: 3
+
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+
+              Text {
+                Layout.fillWidth: true
+                text: titleText + (titleText !== modelData.name ? " (" + modelData.name + ")" : "")
+                font.pixelSize: 13
+                font.bold: true
+                color: "#1D1D1F"
+                elide: Text.ElideRight
+              }
+
+              Rectangle {
+                Layout.preferredHeight: 18
+                Layout.preferredWidth: pBadge.implicitWidth + 10
+                radius: 9
+                color: PackSync.statusColor(st)
+
+                Text {
+                  id: pBadge
+                  anchors.centerIn: parent
+                  text: PackSync.statusLabel(st)
+                  font.pixelSize: 10
+                  font.bold: true
+                  color: "#FFFFFF"
+                }
+              }
+            }
+
+            Text {
+              visible: summaryText !== ""
+              Layout.fillWidth: true
+              text: summaryText
+              font.pixelSize: 12
+              color: "#52525B"
+              wrapMode: Text.WordWrap
+            }
+          }
+        }
+      }
+
+      Text {
+        visible: missingPackDialog.allReadyOnDisk
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        font.pixelSize: 12
+        font.bold: true
+        color: "#0D9488"
+        text: PackSync.isEnglish()
+          ? "These packs are already downloaded/enabled locally. Reconnect to apply."
+          : "所需扩展包已下载或启用就绪，重新连接服务器即可生效。"
+      }
+
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
+
+        Item { Layout.fillWidth: true }
 
         Button {
-          text: qsTr("取消")
+          text: Lua.tr("PackSyncLater")
           onClicked: missingPackDialog.close()
         }
 
         Button {
-          text: qsTr("下载")
+          visible: missingPackDialog.allReadyOnDisk
+          enabled: !PackSync.downloading && (PackSync.coreChanged || !PackSync.inStartedGame)
+          highlighted: true
+          text: PackSync.coreChanged
+            ? Lua.tr("PackSyncRestartApply")
+            : Lua.tr("PackSyncReconnectApply")
+          onClicked: {
+            missingPackDialog.close();
+            PackSync.applyDownloadedPacks();
+          }
+        }
+
+        Button {
+          visible: !missingPackDialog.allReadyOnDisk
+          highlighted: true
+          text: Lua.tr("PackSyncBgDownload")
           onClicked: root.downloadMissingPacks()
         }
       }
@@ -176,6 +332,15 @@ W.PageBase {
   }
 
   Common.RoomInvitationPrompt {}
+
+  PackDownloadBar {}
+
+  Connections {
+    target: PackSync
+    function onMissingPacksPromptRequested(info) {
+      root.openMissingPacksDialog(info);
+    }
+  }
 
   Loader {
     id: splashLoader
@@ -219,7 +384,11 @@ W.PageBase {
 
   function errorMessage(sender, data) {
     let log = Logic.translateErrorMsg(data);
-    
+    if (log === data && typeof Lua !== "undefined" && Lua.tr) {
+      const luaTr = Lua.tr(data);
+      if (luaTr && luaTr !== data) log = luaTr;
+    }
+
     console.log("ERROR: " + log);
     App.showToast(log, 5000);
     busy = false;
@@ -286,13 +455,15 @@ W.PageBase {
     Config.totalTime++;
   }
 
-  function backToStart() {
+  function backToStart(sender, data) {
+    const preserveSession = !!(data && data.preserveSession === true);
+    if (!preserveSession) {
+      PackSync.resetSession();
+    }
     while (mainStack.depth > 1) {
       App.quitPage();
     }
 
-    Config.serverPackCatalog = [];
-    Config.serverPackSyncSupported = false;
     tryUpdatePackage();
   }
 
@@ -301,46 +472,58 @@ W.PageBase {
   }
 
   function setPackCatalog(sender, data) {
-    Config.serverPackCatalog = data || [];
-    Config.serverPackSyncSupported = true;
+    PackSync.applyCatalog(data);
   }
 
-  function missingPacks(sender, data) {
-    const packs = (data && data.packs) || [];
+  function openMissingPacksDialog(info) {
+    const packs = (info && Array.isArray(info.packs)) ? info.packs : [];
     if (packs.length === 0) return;
+    missingPackDialog.roomId = info.roomId || 0;
+    missingPackDialog.gameMode = info.gameMode || "";
+    missingPackDialog.reason = info.reason || "";
+    missingPackDialog.hasCardIdAlignmentExtra = !!info.hasCardIdAlignmentExtra;
     missingPackDialog.packs = packs;
     missingPackDialog.open();
   }
 
+  function missingPacks(sender, rawData) {
+    App.setBusy(false);
+    const data = PackSync.normalizeData(rawData);
+    if (!data) return;
+    PackSync.promptMissingPacks(data);
+  }
+
   function downloadMissingPacks() {
-    const packs = missingPackDialog.packs.slice();
+    const packs = (missingPackDialog.packs || []).slice();
     missingPackDialog.close();
     if (packs.length === 0) return;
-    App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"),
-                     { pendingSummary: packs, syncMode: true });
+    PackSync.enqueueDownload(packs);
   }
 
   function tryUpdatePackage() {
     if (!sheduledDownload) return;
 
-    const raw = sheduledDownload;
+    const raw = PackSync.normalizeData(sheduledDownload);
     sheduledDownload = null;
 
-    // 兼容旧服务端的纯数组；新服务端为 { mode, packs }
+    // 兼容旧服务端的纯数组（QVariantList 归一化后再判 Array.isArray）；
+    // 新服务端为 { mode, packs }
     let packs = raw;
     let disableUnlisted = true;
     if (!Array.isArray(raw)) {
-      packs = raw.packs || [];
+      packs = (raw && Array.isArray(raw.packs)) ? raw.packs : [];
       // required 模式下只同步缺失的必需包，不要禁用玩家自己的其它扩展包
-      disableUnlisted = raw.mode !== "required";
+      disableUnlisted = !raw || raw.mode !== "required";
     }
 
-    mainStack.push(Qt.createComponent("Fk.Pages.Common", "PackageDownload"),
-                   {
-                     pendingSummary: packs,
-                     syncMode: true,
-                     disableUnlisted: disableUnlisted
-                   });
+    if (!Array.isArray(packs) || packs.length === 0) return;
+
+    mainStack.push(Qt.createComponent("Fk.Pages.Common", "PackageDownload"), {
+      syncMode: true,
+      disableUnlisted: disableUnlisted,
+      fromLoginSync: true,
+      pendingSummary: packs,
+    });
   }
 
   function chat(sender, data) {
@@ -404,6 +587,28 @@ W.PageBase {
     addCallback(Command.PackCatalog, setPackCatalog);
     addCallback(Command.MissingPacks, missingPacks);
     addCallback(Command.BackToStart, backToStart);
+
+    // 后台增量下载与对局状态跟踪（全屏 PackageDownload 打开时自动让位，不影响旧流程）
+    addCallback(Command.SetDownloadingPackage, (_, name) => {
+      if (PackSync.downloading && !PackSync.blockingPageActive)
+        PackSync.handleDownloadingPackage(name);
+    });
+    addCallback(Command.PackageTransferProgress, (_, d) => {
+      if (PackSync.downloading && !PackSync.blockingPageActive)
+        PackSync.handleTransferProgress(d);
+    });
+    addCallback(Command.PackageDownloadError, (_, msg) => {
+      if (PackSync.downloading && !PackSync.blockingPageActive)
+        PackSync.handleDownloadError(msg);
+    });
+    addCallback(Command.DownloadComplete, () => {
+      if (PackSync.downloading && !PackSync.blockingPageActive)
+        PackSync.handleDownloadComplete();
+    });
+    addCallback(Command.StartGame, () => { PackSync.inStartedGame = true; });
+    addCallback(Command.GameOver, () => { PackSync.inStartedGame = false; });
+    addCallback(Command.EnterLobby, () => { PackSync.inStartedGame = false; });
+    addCallback(Command.ResetRoomPage, () => { PackSync.inStartedGame = false; });
 
     // FIXME: 放进一个Lobby和Room的共同基类内
     addCallback(Command.Chat, chat);

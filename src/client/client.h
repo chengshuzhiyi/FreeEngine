@@ -64,6 +64,7 @@ private:
   // 仅在登录时使用
   QString screenName;
   QString password;
+  bool serverSupportsPackSync = false;
   ClientPrivate *p_ptr;
   QString aes_key;
   QByteArray pubEncrypt(const QByteArray &key, const QByteArray &data);

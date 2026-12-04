@@ -173,6 +173,10 @@ QtObject {
     return _L.getPackagesByExtension();
   }
 
+  function getCardPackExtensions() {
+    return _L.getCardPackExtensions();
+  }
+
   function getCards(pack_name) {
     return _L.getCards(pack_name);
   }

@@ -16,26 +16,46 @@ W.PageBase {
   property int urlDownloadIndex: 0
   // true 时表示按服务器清单同步（克隆/更新/启用），而不是只按 URL 安装新包
   property bool syncMode: false
-  // 同步时是否禁用清单外的包；旧服务端的全量同步需要禁用
+  // true 时表示同步清单外的包会被禁用（全量同步）；false 表示仅选择性同步本次清单
   property bool disableUnlisted: false
+  // true 时表示来自登录握手前的自动包同步（尚未启动客户端 Lua VM，仅 core 变动需重启）
+  property bool fromLoginSync: false
+
+  function packChangedText() {
+    const tr = qsTr("PackChanged");
+    if (tr && tr !== "PackChanged") return tr;
+    const luaTr = Lua.tr("PackChangedFallback");
+    if (luaTr && luaTr !== "PackChangedFallback") return luaTr;
+    return String(Config.language || "").startsWith("en")
+      ? "<br><br>Expansion packs have been updated. Please restart the client to apply."
+      : "<br><br>扩展包有更新，需要重启客户端后生效。";
+  }
 
   function setPackages(summary) {
+    const normalized = PackSync.normalizeData(summary);
+    const list = Array.isArray(normalized) ? normalized : [];
     const all = Config.installedPacks();
     packageModel.clear();
     hasHandlerModel = [];
+    currentPackageIndex = 0;
 
     let willChange = false;
-    for (let data of summary) {
+    for (let rawItem of list) {
+      const data = Object.assign({}, rawItem);
+      data.name = data.name || "";
+      data.url = data.url || "";
+      data.hash = data.hash || "";
       const local = all.find(d => d.name === data.name);
-      data.oldHash = local?.hash ?? "(nil)";
-      data.oldEnabled = !!local && (local.enabled === "1" || local.enabled === 1);
-      if (!local || local.hash !== data.hash || !data.oldEnabled)
+      data.oldHash = (local && local.hash) ? local.hash : "(nil)";
+      data.oldEnabled = !!local && (local.enabled === "1" || local.enabled === 1 || local.enabled === true);
+      if (!local || (data.hash !== "" && local.hash !== data.hash) || !data.oldEnabled)
         willChange = true;
       packageModel.append(data);
     }
 
-    // 只要启用了之前没启用的包、或下载/更新了包，都必须重启才能加载
-    if (syncMode && willChange)
+    // 登录前同步尚未加载任何业务 Lua VM，只需在 freekill-core 变动时重启（100% 兼容历史流程）；
+    // 进入大厅后的全屏同步如果修改了已加载包，则提示重启生效。
+    if (syncMode && !fromLoginSync && willChange)
       root.needRestart = true;
   }
 
@@ -88,7 +108,7 @@ W.PageBase {
     let item = null;
     for (let i = 0; i < packageRepeater.count; i++) {
       const it = packageRepeater.itemAt(i);
-      if (it && it.myName === entry.name) {
+      if (it.myName === entry.name) {
         item = it;
         root.currentPackageIndex = i;
         packagePage.contentY = i * it.height;
@@ -162,6 +182,7 @@ W.PageBase {
 
   function showTransferProgress(sender, data) {
     const item = packageRepeater.itemAt(root.currentPackageIndex);
+    if (!item) return;
     let msg = '';
     if (data.received_objects == data.total_objects) {
       msg = ("Resolving deltas %1/%2")
@@ -174,8 +195,7 @@ W.PageBase {
                      .arg(data.indexed_objects)
                      .arg(data.received_bytes / 1024);
     }
-    if (item)
-      item.subTitle = "<font color='blue'>↓</font> " + msg;
+    item.subTitle = "<font color='blue'>↓</font> " + msg;
   }
 
   W.PreferencePage {
@@ -203,8 +223,8 @@ W.PageBase {
           property var errorHandler: null
 
           title: {
-            const old = oldHash === "(nil)" ? oldHash : oldHash.substring(0, 8);
-            const now = (hash || "").substring(0, 8);
+            const old = oldHash === "(nil)" ? oldHash : String(oldHash || "").substring(0, 8);
+            const now = String(hash || "").substring(0, 8);
             let ret = `<b>${name}</b> `;
             if (old === now) {
               ret += "（无变化）"; //(Nothing to do)
@@ -259,7 +279,7 @@ W.PageBase {
       font.pixelSize: 20
       wrapMode: Text.WrapAnywhere
 
-      text: qsTr("DownloadMsg") + (root.needRestart ? qsTr(root.coreChanged ? "CoreChanged" : "PackChanged") : "")
+      text: qsTr("DownloadMsg") + (root.needRestart ? (root.coreChanged ? qsTr("CoreChanged") : root.packChangedText()) : "")
     }
 
     W.ButtonContent {
@@ -293,7 +313,7 @@ W.PageBase {
       onClicked: {
         for (let idx of root.hasHandlerModel) {
           const it = packageRepeater.itemAt(idx);
-          if (it && it.errorHandler) it.errorHandler(it.myName, idx);
+          it.errorHandler(it.myName, idx);
         }
         App.quitPage();
       }
@@ -301,6 +321,7 @@ W.PageBase {
   }
 
   Component.onCompleted: {
+    PackSync.blockingPageActive = true;
     addCallback(Command.DownloadComplete, downloadComplete);
     addCallback(Command.SetDownloadingPackage, setDownloadingPackage);
     addCallback(Command.PackageDownloadError, setDownloadError);
@@ -308,10 +329,14 @@ W.PageBase {
 
     if (pendingSummary) {
       setPackages(pendingSummary);
+      if (packageModel.count === 0) {
+        backButton.visible = true;
+        return;
+      }
       if (syncMode) {
         // 交给 C++ 统一处理克隆、检出到指定 hash、启用
-        if (Pacman.supportsSelectiveSync === true)
-          Pacman.loadSummary(JSON.stringify(pendingSummary), true, disableUnlisted);
+        if (!disableUnlisted && Pacman.supportsSelectiveSync === true)
+          Pacman.loadSummary(JSON.stringify(pendingSummary), true, false);
         else
           Pacman.loadSummary(JSON.stringify(pendingSummary), true);
       } else {
@@ -320,6 +345,10 @@ W.PageBase {
         downloadNextUrl();
       }
     }
+  }
+
+  Component.onDestruction: {
+    PackSync.blockingPageActive = false;
   }
 
   function fastRepair(errorMsg) {

@@ -414,6 +414,7 @@ W.PageBase {
 
   function enterRoom(roomId, playerNum, capacity, pw) {
     Config.replaying = false;
+    PackSync.rememberRoomAttempt(roomId, pw);
     if (playerNum < capacity) {
       Config.observing = false;
       App.setBusy(true);
@@ -428,6 +429,7 @@ W.PageBase {
   function observeRoomOnly(roomId, pw) {
     Config.replaying = false;
     Config.observing = true;
+    PackSync.rememberRoomAttempt(roomId, pw);
     App.setBusy(true);
     Cpp.notifyServer("ObserveRoom", [roomId, pw]);
   }
@@ -461,7 +463,7 @@ W.PageBase {
         const f = Config.preferredFilter;
         if ((f.name !== '' && !roomName.includes(f.name))
           || (f.id !== '' && !roomId.toString().includes(f.id))
-          || (f.modes.length > 0 && !f.modes.includes(Lua.tr(gameMode)))
+          || (f.modes.length > 0 && !f.modes.includes(PackSync.resolveGameModeName(gameMode)))
           || (f.full !== 2 &&
             (f.full === 0 ? playerNum < capacity : playerNum >= capacity))
           || (f.hasPassword !== 2 &&
@@ -654,6 +656,11 @@ W.PageBase {
 
     Config.observing = false;
     Config.replaying = false;
-    App.showToast(Lua.tr("$WelcomeToLobby"));
+    if (PackSync.justReconnected) {
+      PackSync.justReconnected = false;
+      App.showToast(Lua.tr("PackSyncAppliedToast"));
+    } else {
+      App.showToast(Lua.tr("$WelcomeToLobby"));
+    }
   }
 }

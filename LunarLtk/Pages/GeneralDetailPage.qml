@@ -316,31 +316,30 @@ Item {
           if (Config.curScheme.banPkg[k].length === 0)
           disabledPack.push(k);
         }
-        const extToPacks = Ltk.getPackagesByExtension();
-        const disableExtension = (ext) => {
-          if (!disabledPack.includes(ext)) disabledPack.push(ext);
-          const subs = extToPacks[ext];
-          if (subs) {
-            for (const s of subs) {
-              if (!disabledPack.includes(s)) disabledPack.push(s);
-            }
+        Config.serverHiddenPacks.forEach(p => {
+          if (!disabledPack.includes(p)) {
+            disabledPack.push(p);
           }
-        };
-
-        Config.serverHiddenPacks.forEach(disableExtension);
-
-        // 本地缺失、未启用或版本与服务器不一致的扩展包，其下属包全部禁用，
-        // 避免试玩时抽到本机无法展示的武将/卡牌
+        });
+        // 按需同步模式下，将本地缺失的服务器武将/卡牌扩展及其子包加入禁用表
         if (Config.serverPackSyncSupported) {
-          const installed = {};
-          for (const e of Config.installedPacks()) installed[e.name] = e;
-          Config.serverPackCatalog.forEach(p => {
-            const local = installed[p.name];
-            const enabled = local && (local.enabled === 1
-              || local.enabled === "1" || local.enabled === true);
-            if (!enabled || (p.hash && local.hash && local.hash !== p.hash))
-              disableExtension(p.name);
+          PackSync.collectMissingDisabledPacksForLunarLtk().forEach(p => {
+            if (!disabledPack.includes(p)) {
+              disabledPack.push(p);
+            }
           });
+
+          const check = PackSync.missingPacksForRoom(gameMode, disabledPack);
+          if (check.packs.length > 0) {
+            App.setBusy(false);
+            PackSync.promptMissingPacks({
+              reason: "create_room",
+              gameMode: gameMode,
+              packs: check.packs,
+              hasCardIdAlignmentExtra: check.hasCardIdAlignmentExtra,
+            });
+            return;
+          }
         }
 
         const boardgameConf = Db.getModeSettings(boardgameName);
@@ -358,7 +357,7 @@ Item {
             password: "",
             _game: boardgameConf,
             _mode: gameModeConf,
-            disabledPack: disabledPack,
+            disabledPack: boardgameName === "lunarltk" ? disabledPack : [],
             disabledGenerals: boardgameName === "lunarltk" ? disabledGenerals : [],
           }
         ]);

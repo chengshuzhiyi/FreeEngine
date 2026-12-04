@@ -52,7 +52,7 @@ Fk:loadTranslationTable {
   ["UI settings"] = "UI设置",
   ["No available UI package"] = "无可用UI",
   ["Game UI settings"] = "游戏UI设置",
-  ["lunarltk"] = "新月引擎",
+  ["lunarltk"] = "新月杀",
   ["default"] = "默认",
   ["UI packages select"] = "设置UI",
 
@@ -286,7 +286,24 @@ Fk:loadTranslationTable {
   ["Note"] = "备注",
   ["About"] = "关于",
   ["about_freekill_description"] = [[
-# 关于
+# 关于新月杀
+
+以便于DIY为首要目的的开源三国杀游戏。
+
+项目链接： https://github.com/Notify-ctrl/FreeKill
+
+使用手册： https://fkbook-all-in-one.readthedocs.io
+
+---
+
+作者： Notify Ho-spair
+
+开发者：聆听 RalphR Nyutanislavsky xxyheaven 妖梦厨 喑黒毀灭емо公主 木易流离 水天一色
+
+贡献者： 假象 deepskybird 板蓝根 s1134s 影月
+
+鸣谢： Mogara sumneko
+
   ]],
   ["about_qt_description"] = [[
 # 关于Qt
@@ -390,7 +407,7 @@ FreeKill使用的是libgit2的C API，与此同时使用Git完成拓展包的下
   ["Copy Audio Code"] = "复制语音代码",
   ["Copy Audio Text"] = "复制语音文本",
 
-  ["$WelcomeToLobby"] = "欢迎进入新月引擎游戏大厅！",
+  ["$WelcomeToLobby"] = "欢迎进入新月杀游戏大厅！",
   ["Current room: %1"] = "当前房间：%1",
   ["Owner %1 Kicked by %2"] = "房主 %1 被玩家 %2 踢出房间",
   ["Player %1 Kicked by %2"] = "玩家 %1 被房主 %2 踢出房间",
@@ -967,4 +984,68 @@ Fk:loadTranslationTable {
   ["No favorite game modes yet"] = "暂无收藏的游戏模式",
   ["Click the star on any card to pin your favorites"] = "点击卡片右上角星标即可收藏常用模式",
   ["Reset Filters"] = "重置筛选",
+
+  -- Pack Sync / Missing Resources
+  ["Server Packs"] = "服务器扩展包",
+  ["PackSyncUnsupported"] = "当前服务器不支持按需扩展包同步。",
+  ["PackSyncNotConnected"] = "连接服务器后，这里会显示服务器使用的扩展包。",
+  ["PackSyncAllReady"] = "服务器使用的扩展包均已安装且版本一致。",
+  ["PackSyncSummary"] = "服务器共 %1 个扩展包，本机已就绪 %2 个，待处理 %3 个",
+  ["PackSyncMissingOnly"] = "仅显示缺失/待更新",
+  ["PackSyncShowAll"] = "全部扩展包",
+  ["PackSyncSearchPlaceholder"] = "搜索扩展包、模式、武将包或卡牌包…",
+  ["PackSyncRefresh"] = "刷新检测",
+  ["PackSyncDownloadAll"] = "后台下载全部缺失",
+  ["PackSyncDownload"] = "下载",
+  ["PackSyncUpdate"] = "更新",
+  ["PackSyncEnable"] = "启用",
+  ["PackSyncStatusMissing"] = "未安装",
+  ["PackSyncStatusOutdated"] = "版本不一致",
+  ["PackSyncStatusDisabled"] = "本地已禁用",
+  ["PackSyncStatusReady"] = "已就绪",
+  ["PackSyncStatusQueued"] = "等待下载",
+  ["PackSyncStatusDownloading"] = "下载中",
+  ["PackSyncStatusDownloaded"] = "已下载（待生效）",
+  ["PackSyncStatusError"] = "下载失败",
+  ["PackSyncModesPrefix"] = "模式：",
+  ["PackSyncGeneralsPrefix"] = "武将：",
+  ["PackSyncCardsPrefix"] = "卡牌：",
+  ["PackSyncDepsPrefix"] = "依赖：",
+  ["PackSyncGeneralCount"] = "%1名武将",
+  ["PackSyncCardCount"] = "%1张卡牌",
+  ["PackSyncBgDownload"] = "后台下载",
+  ["PackSyncLater"] = "稍后",
+  ["PackSyncCancel"] = "取消",
+  ["PackSyncClose"] = "关闭",
+  ["PackSyncRetryFailed"] = "重试失败项",
+  ["PackSyncDetails"] = "下载详情",
+  ["PackSyncDownloadingPill"] = "下载扩展包 (%1/%2)：%3",
+  ["PackSyncDonePill"] = "%1 个扩展包已下载就绪",
+  ["PackSyncCoreChangedPill"] = "核心包已更新，需重启客户端",
+  ["PackSyncErrorPill"] = "%1 个扩展包下载失败，点击查看",
+  ["PackSyncReconnectApply"] = "重连生效",
+  ["PackSyncRestartApply"] = "重启生效",
+  ["PackSyncWaitGameOver"] = "对局结束后可重连生效",
+  ["PackSyncReconnecting"] = "正在重新连接以加载扩展包…",
+  ["PackSyncAppliedToast"] = "扩展包已加载完成",
+  ["PackSyncQueuedToast"] = "已加入后台下载队列（%1 个扩展包）",
+  ["PackSyncEnabledToast"] = "已启用本地扩展包，重连后生效",
+  ["PackSyncRoomMissingTitle"] = "当前房间缺少所需扩展包",
+  ["PackSyncReadyMissingDesc"] = "本房间（%1）需要以下扩展包，下载并重连后即可准备开始游戏：",
+  ["PackSyncStartMissingDesc"] = "无法开始游戏：你缺少本房间（%1）所需的以下扩展包：",
+  ["PackSyncObserveMissingDesc"] = "旁观本房间（%1）需要以下扩展包，下载并重连后即可观战：",
+  ["PackSyncRoomChangedDesc"] = "房主修改了房间配置（%1），需要以下扩展包才能继续游戏：",
+  ["PackSyncCreateMissingDesc"] = "创建「%1」房间需要以下扩展包（含必要依赖），是否立即后台下载？",
+  ["PackSyncModeMissingDesc"] = "游玩「%1」模式需要先下载以下扩展包：",
+  ["PackSyncCardIdConflictDesc"] = "本房间启用了扩展卡牌包，为避免卡牌编号错乱，需要同步以下前置卡牌扩展包：",
+  ["PackSyncWaitingBanner"] = "本房间缺少 %1 个所需扩展包，暂时无法准备或开始游戏",
+  ["PackSyncViewAndDownload"] = "查看并下载",
+  ["PackSyncMissingTag"] = "缺包",
+  ["PackSyncNotInstalledTag"] = "未安装 · 点击下载",
+  ["PackSyncCreateBanner"] = "服务器还有 %1 个扩展包未安装或版本不一致（含 %2 个模式、%3 个武将/卡牌扩展）",
+  ["PackSyncMissingGeneralPacks"] = "服务器可用但本地缺失的武将扩展包",
+  ["PackSyncMissingCardPacks"] = "服务器可用但本地缺失的卡牌扩展包",
+  ["Some players are missing expansion packs!"] = "有玩家缺少当前房间所需的扩展包，无法开始游戏！",
+  ["Missing required expansion packs. Please download them and reconnect."] = "缺少服务器必需扩展包，请下载完成后重新连接。",
+  ["PackChangedFallback"] = "<br><br>扩展包有更新，需要重启客户端后生效。",
 }

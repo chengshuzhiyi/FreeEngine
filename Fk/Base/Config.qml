@@ -154,10 +154,20 @@ QtObject {
   property string serverMotd: ""
   property list<string> serverHiddenPacks: []
   property list<string> serverFeatures: []
-  // 服务器可用的扩展包目录：[{ name, url, hash }]
+  // 服务器可用的扩展包目录：[{ name, url, hash, label, labelEn, packages, modes, boardGames, deps, ... }]
   property var serverPackCatalog: []
-  // 旧服务端不会下发 PackCatalog，此时相关功能保持不启用
   property bool serverPackSyncSupported: false
+
+  function installedPacks() {
+    try {
+      const raw = (typeof Pacman !== "undefined" && Pacman && typeof Pacman.listPackages === "function")
+        ? Pacman.listPackages() : "[]";
+      const parsed = JSON.parse(raw || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
   property string headerName: ""
   property int roomCapacity: 0
   property int roomTimeout: 0
@@ -168,29 +178,6 @@ QtObject {
   property bool replayingShowCards: false
   property list<string> blockedUsers: []
   property int totalTime: 0 // FIXME: only for notifying
-
-  function installedPacks() {
-    try {
-      const raw = Pacman.listPackages();
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
-  }
-
-  // 服务器目录中本机缺失或版本不一致的扩展包
-  function missingServerPacks() {
-    if (!serverPackSyncSupported) return [];
-    const installed = installedPacks();
-    const ret = [];
-    for (const p of serverPackCatalog) {
-      const local = installed.find(e => e.name === p.name);
-      // 旧客户端可能不返回 hash，此时只按名字判断
-      if (!local || (p.hash && local.hash && local.hash !== p.hash))
-        ret.push({ name: p.name, url: p.url, hash: p.hash, outdated: !!local });
-    }
-    return ret;
-  }
 
   onObservingChanged: Lua.setObserving(observing);
   onReplayingChanged: Lua.setReplaying(replaying);

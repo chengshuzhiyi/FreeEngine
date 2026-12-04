@@ -1,0 +1,1154 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pragma Singleton
+import QtQuick
+
+QtObject {
+  id: root
+
+  // 每次目录/本地包/后台下载状态变化时自增，供各页面绑定刷新
+  property int revision: 0
+
+  // PackageDownload 全屏页打开期间为 true，此时由 PackageDownload 处理下载回调
+  property bool blockingPageActive: false
+
+  // 是否正处于已开局的对局中（用于避免在打牌中途打断重连）
+  property bool inStartedGame: false
+
+  // 后台增量下载队列状态
+  property bool downloading: false
+  property var tasks: []
+  property int currentIndex: -1
+  property int completedCount: 0
+  property int errorCount: 0
+  property string activePackName: ""
+  property string activePackTitle: ""
+  property string activeProgressText: ""
+  property bool pendingReconnect: false
+  property bool coreChanged: false
+  property bool barDismissed: false
+  property bool justReconnected: false
+
+  // 本次会话内已下载/更新/启用但尚未重连加载到 Lua VM 的包名集合
+  property var downloadedNames: ({})
+
+  // 记录最近尝试进入的房间信息（辅助提示）
+  property int lastRoomId: 0
+  property string lastRoomPassword: ""
+
+  // 内部批处理状态（支持新客户端 loadSummary 选择性同步，以及旧客户端队列降级）
+  property var _activeBatchNames: []
+  property var _pendingBatch: []
+  property bool _usingLegacyQueue: false
+  property var _legacyQueue: []
+  property int _legacyIndex: 0
+
+  // 触发 RootPage 统一缺失包弹窗
+  signal missingPacksPromptRequested(var info)
+
+  property Timer reconnectTimer: Timer {
+    interval: 180
+    repeat: false
+    onTriggered: {
+      if (Config.serverAddr && Config.serverPort) {
+        if (typeof Backend !== "undefined" && Backend && typeof Backend.clearQmlCache === "function") {
+          Backend.clearQmlCache();
+        }
+        App.setBusy(true);
+        Backend.joinServer(Config.serverAddr, Config.serverPort);
+        ClientInstance.setLoginInfo(Config.screenName, Config.password);
+      } else {
+        root.justReconnected = false;
+        App.setBusy(false);
+      }
+    }
+  }
+
+  function normalizeData(raw) {
+    if (raw === null || raw === undefined) return raw;
+    try {
+      return JSON.parse(JSON.stringify(raw));
+    } catch (e) {
+      return raw;
+    }
+  }
+
+  function applyCatalog(rawData) {
+    const normalized = normalizeData(rawData);
+    Config.serverPackCatalog = Array.isArray(normalized) ? normalized : [];
+    Config.serverPackSyncSupported = true;
+    revision++;
+  }
+
+  function resetSession() {
+    Config.serverPackCatalog = [];
+    Config.serverPackSyncSupported = false;
+    inStartedGame = false;
+    downloadedNames = ({});
+    lastRoomId = 0;
+    lastRoomPassword = "";
+    if (!downloading) {
+      pendingReconnect = false;
+    }
+    revision++;
+  }
+
+  function rememberRoomAttempt(roomId, pw) {
+    lastRoomId = roomId || 0;
+    lastRoomPassword = pw || "";
+  }
+
+  function bumpRevision() {
+    revision++;
+  }
+
+  function isEnglish() {
+    return String(Config.language || "").startsWith("en");
+  }
+
+  function localizedLabel(item) {
+    if (!item) return "";
+    if (typeof item === "string") return item;
+    if (isEnglish()) {
+      return item.labelEn || item.label || item.name || "";
+    }
+    return item.label || item.labelEn || item.name || "";
+  }
+
+  function installedMap() {
+    const map = {};
+    const list = Config.installedPacks();
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (it && it.name) {
+        map[it.name] = it;
+      }
+    }
+    return map;
+  }
+
+  function isEntryEnabled(local) {
+    if (!local) return false;
+    return local.enabled === 1 || local.enabled === "1" || local.enabled === true;
+  }
+
+  function catalogByName(name) {
+    const cat = Config.serverPackCatalog || [];
+    for (let i = 0; i < cat.length; i++) {
+      if (cat[i] && cat[i].name === name) return cat[i];
+    }
+    return null;
+  }
+
+  function enrichPack(p) {
+    if (!p) return null;
+    const name = typeof p === "string" ? p : p.name;
+    if (!name) return null;
+    const cat = catalogByName(name);
+    if (typeof p === "string") {
+      return cat ? Object.assign({}, cat) : { name: name, url: "", hash: "" };
+    }
+    return cat ? Object.assign({}, cat, p) : Object.assign({}, p);
+  }
+
+  // 磁盘侧状态：ready / missing / outdated / disabled
+  function packStatus(entry, map) {
+    if (!entry || !entry.name) return "missing";
+    const m = map || installedMap();
+    const local = m[entry.name];
+    if (!local) return "missing";
+    if (!isEntryEnabled(local)) return "disabled";
+    if (entry.hash && local.hash && entry.hash !== local.hash) return "outdated";
+    return "ready";
+  }
+
+  // 当前会话运行态状态：包含 queued / downloading / downloaded / error
+  function effectiveStatus(entry, map) {
+    if (!entry || !entry.name) return "missing";
+    for (let i = tasks.length - 1; i >= 0; i--) {
+      const t = tasks[i];
+      if (t.name === entry.name) {
+        if (t.status === "downloading" || t.status === "queued" || t.status === "error") {
+          return t.status;
+        }
+        break;
+      }
+    }
+    const disk = packStatus(entry, map);
+    if (disk === "ready" && downloadedNames[entry.name]) {
+      return "downloaded";
+    }
+    return disk;
+  }
+
+  function statusLabel(st) {
+    switch (st) {
+      case "missing": return Lua.tr("PackSyncStatusMissing");
+      case "outdated": return Lua.tr("PackSyncStatusOutdated");
+      case "disabled": return Lua.tr("PackSyncStatusDisabled");
+      case "queued": return Lua.tr("PackSyncStatusQueued");
+      case "downloading": return Lua.tr("PackSyncStatusDownloading");
+      case "downloaded": return Lua.tr("PackSyncStatusDownloaded");
+      case "error": return Lua.tr("PackSyncStatusError");
+      default: return Lua.tr("PackSyncStatusReady");
+    }
+  }
+
+  function statusColor(st) {
+    switch (st) {
+      case "missing": return "#D93025";
+      case "outdated": return "#D97706";
+      case "disabled": return "#7C3AED";
+      case "queued": return "#2563EB";
+      case "downloading": return "#0284C7";
+      case "downloaded": return "#0D9488";
+      case "error": return "#DC2626";
+      default: return "#16A34A";
+    }
+  }
+
+  function formatContentSummary(entry, multiline) {
+    if (!entry) return "";
+    const parts = [];
+
+    const modes = Array.isArray(entry.modes) ? entry.modes : [];
+    if (modes.length > 0) {
+      const names = modes.slice(0, 4).map(m => localizedLabel(m));
+      if (modes.length > 4) names.push("…");
+      parts.push(Lua.tr("PackSyncModesPrefix") + names.join("、"));
+    }
+
+    const pkgs = Array.isArray(entry.packages) ? entry.packages : [];
+    const generalPkgs = [];
+    let generalTotal = 0;
+    const cardPkgs = [];
+    let cardTotal = 0;
+    for (let i = 0; i < pkgs.length; i++) {
+      const sp = pkgs[i];
+      if (!sp) continue;
+      if (sp.type === "general") {
+        generalPkgs.push(localizedLabel(sp));
+        generalTotal += (sp.generalCount || 0);
+      } else if (sp.type === "card") {
+        cardPkgs.push(localizedLabel(sp));
+        cardTotal += (sp.cardCount || 0);
+      }
+    }
+
+    if (generalPkgs.length > 0) {
+      const shown = generalPkgs.slice(0, 4).join("、") + (generalPkgs.length > 4 ? "…" : "");
+      const cnt = generalTotal > 0 ? ("（" + Lua.tr("PackSyncGeneralCount").arg(generalTotal) + "）") : "";
+      parts.push(Lua.tr("PackSyncGeneralsPrefix") + shown + cnt);
+    }
+    if (cardPkgs.length > 0) {
+      const shown = cardPkgs.slice(0, 4).join("、") + (cardPkgs.length > 4 ? "…" : "");
+      const cnt = cardTotal > 0 ? ("（" + Lua.tr("PackSyncCardCount").arg(cardTotal) + "）") : "";
+      parts.push(Lua.tr("PackSyncCardsPrefix") + shown + cnt);
+    }
+
+    const deps = Array.isArray(entry.deps) ? entry.deps : [];
+    if (deps.length > 0) {
+      const depNames = deps.map(d => {
+        const dc = catalogByName(d);
+        return dc ? localizedLabel(dc) : d;
+      });
+      parts.push(Lua.tr("PackSyncDepsPrefix") + depNames.join("、"));
+    }
+
+    return parts.join(multiline ? "\n" : " · ");
+  }
+
+  function allServerPacksWithStatus() {
+    const _rev = revision;
+    const cat = Config.serverPackCatalog || [];
+    const map = installedMap();
+    const res = [];
+    for (let i = 0; i < cat.length; i++) {
+      const entry = cat[i];
+      if (!entry || !entry.name) continue;
+      const disk = packStatus(entry, map);
+      const st = effectiveStatus(entry, map);
+      const title = localizedLabel(entry);
+      const summary = formatContentSummary(entry, false);
+      const searchParts = [entry.name, title, entry.label || "", entry.labelEn || "", summary];
+      if (Array.isArray(entry.modes)) {
+        for (let m of entry.modes) searchParts.push(m.name || "", m.label || "", m.labelEn || "");
+      }
+      if (Array.isArray(entry.packages)) {
+        for (let sp of entry.packages) searchParts.push(sp.name || "", sp.label || "", sp.labelEn || "");
+      }
+      res.push({
+        entry: entry,
+        name: entry.name,
+        title: title,
+        url: entry.url || "",
+        hash: entry.hash || "",
+        diskStatus: disk,
+        status: st,
+        summary: summary,
+        required: !!entry.required,
+        isMissingOrOutdated: st !== "ready",
+        searchBlob: searchParts.join(" ").toLowerCase(),
+      });
+    }
+    return res;
+  }
+
+  // 磁盘上尚未就绪的服务器包（缺失/过旧/禁用）
+  function missingServerPacks() {
+    const cat = Config.serverPackCatalog || [];
+    const map = installedMap();
+    const out = [];
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (e && e.name && packStatus(e, map) !== "ready") {
+        out.push(e);
+      }
+    }
+    return out;
+  }
+
+  // 当前会话不可用的服务器包（含已下载但尚未重连加载的）
+  function unavailableServerPacks() {
+    const cat = Config.serverPackCatalog || [];
+    const map = installedMap();
+    const out = [];
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (e && e.name && effectiveStatus(e, map) !== "ready") {
+        out.push(e);
+      }
+    }
+    return out;
+  }
+
+  // 按依赖顺序展开（基础依赖排在前面，如 dr-marvel 排在 dr-marvel-* 之前）
+  function expandWithDeps(packList) {
+    const result = [];
+    const visited = {};
+    const added = {};
+
+    function visit(item) {
+      const enriched = enrichPack(item);
+      if (!enriched || !enriched.name) return;
+      if (visited[enriched.name]) return;
+      visited[enriched.name] = true;
+
+      const deps = Array.isArray(enriched.deps) ? enriched.deps : [];
+      for (let i = 0; i < deps.length; i++) {
+        const depCat = catalogByName(deps[i]);
+        if (depCat) visit(depCat);
+      }
+      if (!added[enriched.name]) {
+        added[enriched.name] = true;
+        result.push(enriched);
+      }
+    }
+
+    const list = Array.isArray(packList) ? packList : [];
+    for (let i = 0; i < list.length; i++) {
+      visit(list[i]);
+    }
+    return result;
+  }
+
+  function resolveGameModeName(modeId) {
+    if (!modeId) return "";
+    const tr = Lua.tr(modeId);
+    if (tr && tr !== modeId) return tr;
+    const cat = Config.serverPackCatalog || [];
+    for (let i = 0; i < cat.length; i++) {
+      const modes = cat[i] && cat[i].modes;
+      if (!Array.isArray(modes)) continue;
+      for (let j = 0; j < modes.length; j++) {
+        if (modes[j] && modes[j].name === modeId) {
+          return localizedLabel(modes[j]) || modeId;
+        }
+      }
+    }
+    return modeId;
+  }
+
+  // 计算某独立桌游归属的所有扩展包（含直接声明及通过 deps 依赖它的 DLC）
+  function boardGameExts(bgName) {
+    if (!bgName || bgName === "lunarltk") return [];
+    const cat = Config.serverPackCatalog || [];
+    const owned = {};
+
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e || !e.name) continue;
+      const bgs = Array.isArray(e.boardGames) ? e.boardGames : [];
+      if (bgs.includes(bgName)) {
+        owned[e.name] = true;
+      }
+      const modes = Array.isArray(e.modes) ? e.modes : [];
+      for (let j = 0; j < modes.length; j++) {
+        if (modes[j] && modes[j].gameName === bgName) {
+          owned[e.name] = true;
+        }
+      }
+    }
+
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let i = 0; i < cat.length; i++) {
+        const e = cat[i];
+        if (!e || !e.name || owned[e.name]) continue;
+        const deps = Array.isArray(e.deps) ? e.deps : [];
+        for (let j = 0; j < deps.length; j++) {
+          if (owned[deps[j]]) {
+            owned[e.name] = true;
+            changed = true;
+            break;
+          }
+        }
+      }
+    }
+
+    const res = [];
+    for (let i = 0; i < cat.length; i++) {
+      if (cat[i] && owned[cat[i].name]) res.push(cat[i]);
+    }
+    return res;
+  }
+
+  function findModeCatalogInfo(modeId) {
+    const cat = Config.serverPackCatalog || [];
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      const modes = e && Array.isArray(e.modes) ? e.modes : [];
+      for (let j = 0; j < modes.length; j++) {
+        if (modes[j] && modes[j].name === modeId) {
+          return { entry: e, mode: modes[j] };
+        }
+      }
+    }
+    return null;
+  }
+
+  function requiredPacksForMode(modeId) {
+    if (!Config.serverPackSyncSupported) return [];
+    const cat = Config.serverPackCatalog || [];
+    const base = [];
+    for (let i = 0; i < cat.length; i++) {
+      if (cat[i] && cat[i].required) base.push(cat[i]);
+    }
+    const info = findModeCatalogInfo(modeId);
+    if (info) {
+      base.push(info.entry);
+      const bgName = info.mode.gameName || "lunarltk";
+      if (bgName !== "lunarltk") {
+        const bgList = boardGameExts(bgName);
+        for (let i = 0; i < bgList.length; i++) base.push(bgList[i]);
+      }
+    }
+    return expandWithDeps(base);
+  }
+
+  function missingPacksForMode(modeId) {
+    if (!Config.serverPackSyncSupported) return [];
+    const req = requiredPacksForMode(modeId);
+    const map = installedMap();
+    return req.filter(e => effectiveStatus(e, map) !== "ready");
+  }
+
+  // 与服务端 PackMan::requiredPacksForRoom 保持一致的房间资源校验（含卡牌 ID 顺序对齐检查）
+  function requiredPacksForRoom(gameMode, disabledPack) {
+    if (!Config.serverPackSyncSupported) {
+      return { packs: [], hasCardIdAlignmentExtra: false };
+    }
+    const cat = Config.serverPackCatalog || [];
+    const disabledSet = {};
+    const dp = Array.isArray(disabledPack) ? disabledPack : [];
+    for (let i = 0; i < dp.length; i++) disabledSet[dp[i]] = true;
+    const hidden = Config.serverHiddenPacks || [];
+    for (let i = 0; i < hidden.length; i++) disabledSet[hidden[i]] = true;
+
+    const needed = {};
+    for (let i = 0; i < cat.length; i++) {
+      if (cat[i] && cat[i].required) needed[cat[i].name] = true;
+    }
+
+    const modeInfo = findModeCatalogInfo(gameMode);
+    let bgName = "lunarltk";
+    if (modeInfo) {
+      needed[modeInfo.entry.name] = true;
+      bgName = modeInfo.mode.gameName || "lunarltk";
+    } else if (gameMode && typeof Lua !== "undefined" && Lua.fn) {
+      try {
+        const localBg = Lua.fn(`function(m)
+          local bg = Fk:getBoardGame(m)
+          return bg and bg.name or "lunarltk"
+        end`)(gameMode);
+        if (localBg) bgName = localBg;
+      } catch (e) {}
+    }
+
+    let hasCardIdAlignmentExtra = false;
+
+    if (bgName !== "lunarltk") {
+      const bgList = boardGameExts(bgName);
+      for (let i = 0; i < bgList.length; i++) {
+        needed[bgList[i].name] = true;
+      }
+    } else {
+      // 收集所有非 lunarltk 独立桌游及其 DLC，避免在三国杀房间误判为必需
+      const otherBgNames = {};
+      for (let i = 0; i < cat.length; i++) {
+        const e = cat[i];
+        if (!e) continue;
+        const bgs = Array.isArray(e.boardGames) ? e.boardGames : [];
+        for (let b of bgs) {
+          if (b && b !== "lunarltk") otherBgNames[b] = true;
+        }
+        const modes = Array.isArray(e.modes) ? e.modes : [];
+        for (let m of modes) {
+          if (m && m.gameName && m.gameName !== "lunarltk") otherBgNames[m.gameName] = true;
+        }
+      }
+      const otherBgExts = {};
+      for (let bn in otherBgNames) {
+        const exts = boardGameExts(bn);
+        for (let x of exts) otherBgExts[x.name] = true;
+      }
+
+      let maxCardOrder = -1;
+      for (let i = 0; i < cat.length; i++) {
+        const e = cat[i];
+        if (!e || !e.name) continue;
+        if (otherBgExts[e.name]) continue;
+        if (disabledSet[e.name]) continue;
+
+        const pkgs = Array.isArray(e.packages) ? e.packages : [];
+        let hasEnabledGeneral = false;
+        let hasEnabledCard = false;
+        let hasAnySubPkg = pkgs.length > 0;
+        let allSubDisabled = hasAnySubPkg;
+
+        for (let j = 0; j < pkgs.length; j++) {
+          const sp = pkgs[j];
+          if (!sp || !sp.name) continue;
+          const spDisabled = !!disabledSet[sp.name];
+          if (!spDisabled) {
+            allSubDisabled = false;
+            if (sp.type === "general") hasEnabledGeneral = true;
+            else if (sp.type === "card") hasEnabledCard = true;
+          }
+        }
+
+        if (hasEnabledGeneral || hasEnabledCard) {
+          needed[e.name] = true;
+          if (hasEnabledCard && e.hasCardPack && typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0) {
+            if (e.cardPackOrder > maxCardOrder) maxCardOrder = e.cardPackOrder;
+          }
+        } else if (e.hasGlobalSkills && !(hasAnySubPkg && allSubDisabled)) {
+          needed[e.name] = true;
+        }
+      }
+
+      // LunarLTK 卡牌编号顺序对齐：启用顺序为 K 的扩展卡牌包时，前置 0..K 的卡牌扩展包也必须存在
+      if (maxCardOrder >= 0) {
+        for (let i = 0; i < cat.length; i++) {
+          const e = cat[i];
+          if (!e || !e.name || !e.hasCardPack) continue;
+          if (typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0 && e.cardPackOrder <= maxCardOrder) {
+            if (!needed[e.name]) {
+              needed[e.name] = true;
+              hasCardIdAlignmentExtra = true;
+            }
+          }
+        }
+      }
+    }
+
+    const baseList = [];
+    for (let i = 0; i < cat.length; i++) {
+      if (cat[i] && needed[cat[i].name]) baseList.push(cat[i]);
+    }
+    return {
+      packs: expandWithDeps(baseList),
+      hasCardIdAlignmentExtra: hasCardIdAlignmentExtra,
+    };
+  }
+
+  function missingPacksForRoom(gameMode, disabledPack) {
+    if (!Config.serverPackSyncSupported) {
+      return { packs: [], hasCardIdAlignmentExtra: false };
+    }
+    const req = requiredPacksForRoom(gameMode, disabledPack);
+    const map = installedMap();
+    const missing = req.packs.filter(e => effectiveStatus(e, map) !== "ready");
+    return {
+      packs: missing,
+      hasCardIdAlignmentExtra: req.hasCardIdAlignmentExtra && missing.length > 0,
+    };
+  }
+
+  // 创建/修改 LunarLTK 房间时，自动禁用本地缺失或未加载的服务器武将/卡牌扩展及其子包
+  function collectMissingDisabledPacksForLunarLtk() {
+    if (!Config.serverPackSyncSupported) return [];
+    const cat = Config.serverPackCatalog || [];
+    const map = installedMap();
+    const out = [];
+    const seen = {};
+
+    function add(name) {
+      if (name && !seen[name]) {
+        seen[name] = true;
+        out.push(name);
+      }
+    }
+
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e || !e.name || e.required) continue;
+      if (effectiveStatus(e, map) === "ready") continue;
+
+      const pkgs = Array.isArray(e.packages) ? e.packages : [];
+      let hasLtkContent = false;
+      for (let j = 0; j < pkgs.length; j++) {
+        const sp = pkgs[j];
+        if (sp && (sp.type === "general" || sp.type === "card")) {
+          hasLtkContent = true;
+          add(sp.name);
+        }
+      }
+      if (hasLtkContent || pkgs.length === 0) {
+        add(e.name);
+      }
+    }
+    return out;
+  }
+
+  // 列出服务器有但当前未安装的模式（供 GameModeSelectPage 展示）
+  function missingModes(loadedModeSet) {
+    if (!Config.serverPackSyncSupported) return [];
+    const cat = Config.serverPackCatalog || [];
+    const map = installedMap();
+    const out = [];
+    const seen = {};
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e || !e.name) continue;
+      const modes = Array.isArray(e.modes) ? e.modes : [];
+      for (let j = 0; j < modes.length; j++) {
+        const m = modes[j];
+        if (!m || !m.name || seen[m.name]) continue;
+        if (loadedModeSet && loadedModeSet[m.name]) continue;
+        if (!loadedModeSet && effectiveStatus(e, map) === "ready") continue;
+        seen[m.name] = true;
+        const bgName = m.gameName || "lunarltk";
+        out.push({
+          id: m.name,
+          title: localizedLabel(m),
+          gameName: bgName,
+          isBoardGame: bgName !== "lunarltk",
+          minPlayer: m.minPlayer || 1,
+          maxPlayer: m.maxPlayer || 10,
+          playerNums: Array.isArray(m.playerNums) && m.playerNums.length > 0 ? m.playerNums : null,
+          extName: e.name,
+          extTitle: localizedLabel(e),
+          entry: e,
+        });
+      }
+    }
+    return out;
+  }
+
+  function missingGeneralExtensions() {
+    if (!Config.serverPackSyncSupported) return [];
+    const cat = Config.serverPackCatalog || [];
+    const map = installedMap();
+    const hidden = Config.serverHiddenPacks || [];
+    const out = [];
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e || !e.name || hidden.includes(e.name)) continue;
+      if (effectiveStatus(e, map) === "ready") continue;
+      const pkgs = Array.isArray(e.packages) ? e.packages : [];
+      const genPkgs = pkgs.filter(sp => sp && sp.type === "general" && !hidden.includes(sp.name));
+      if (genPkgs.length > 0) {
+        let total = 0;
+        for (let sp of genPkgs) total += (sp.generalCount || 0);
+        out.push({
+          entry: e,
+          name: e.name,
+          title: localizedLabel(e),
+          status: effectiveStatus(e, map),
+          subPacks: genPkgs.map(sp => localizedLabel(sp)),
+          count: total,
+        });
+      }
+    }
+    return out;
+  }
+
+  function missingCardExtensions() {
+    if (!Config.serverPackSyncSupported) return [];
+    const cat = Config.serverPackCatalog || [];
+    const map = installedMap();
+    const hidden = Config.serverHiddenPacks || [];
+    const out = [];
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e || !e.name || hidden.includes(e.name)) continue;
+      if (effectiveStatus(e, map) === "ready") continue;
+      const pkgs = Array.isArray(e.packages) ? e.packages : [];
+      const cardPkgs = pkgs.filter(sp => sp && sp.type === "card" && !hidden.includes(sp.name));
+      if (cardPkgs.length > 0) {
+        let total = 0;
+        for (let sp of cardPkgs) total += (sp.cardCount || 0);
+        out.push({
+          entry: e,
+          name: e.name,
+          title: localizedLabel(e),
+          status: effectiveStatus(e, map),
+          subPacks: cardPkgs.map(sp => localizedLabel(sp)),
+          count: total,
+        });
+      }
+    }
+    return out;
+  }
+
+  function promptMissingPacks(info) {
+    if (!info) return;
+    const rawPacks = normalizeData(info.packs || []);
+    const expanded = expandWithDeps(Array.isArray(rawPacks) ? rawPacks : []);
+    if (expanded.length === 0) return;
+    missingPacksPromptRequested({
+      roomId: info.roomId || 0,
+      gameMode: info.gameMode || "",
+      reason: info.reason || "",
+      hasCardIdAlignmentExtra: !!info.hasCardIdAlignmentExtra,
+      packs: expanded,
+    });
+  }
+
+  function _recomputeCounts() {
+    let done = 0;
+    let err = 0;
+    for (let i = 0; i < tasks.length; i++) {
+      if (tasks[i].status === "done") done++;
+      else if (tasks[i].status === "error") err++;
+    }
+    completedCount = done;
+    errorCount = err;
+  }
+
+  function _classifyError(msg) {
+    const s = String(msg || "");
+    if (/Workspace is dirty/i.test(s)) {
+      return { msg: "工作区有未保存修改，可清理后重新下载", canRemove: true };
+    }
+    if (/exists and is not an empty directory/i.test(s)) {
+      return { msg: "目标目录非空，请清理后重试", canRemove: true };
+    }
+    if (/no such file or directory/i.test(s)) {
+      return { msg: "本地目录异常，可清理后重新下载", canRemove: true };
+    }
+    if (/authentication required/i.test(s) || /authentiation required/i.test(s)) {
+      return { msg: "仓库地址不可访问", canRemove: false };
+    }
+    if (/no match for id/i.test(s)) {
+      return { msg: "未找到服务器指定的提交版本", canRemove: false };
+    }
+    if (/http/i.test(s) || /failed to resolve/i.test(s) || /timed out/i.test(s)) {
+      return { msg: "网络连接失败，请稍后重试", canRemove: false };
+    }
+    return { msg: "", canRemove: false };
+  }
+
+  // 加入后台增量下载队列（不打断大厅/房间操作）
+  function enqueueDownload(packList, opts) {
+    opts = opts || {};
+    const expanded = expandWithDeps(packList || []);
+    if (expanded.length === 0) return;
+
+    const map = installedMap();
+    const toDownload = [];
+    let enabledOnlyCount = 0;
+
+    for (let i = 0; i < expanded.length; i++) {
+      const e = expanded[i];
+      if (!e || !e.name) continue;
+      const disk = packStatus(e, map);
+      if (!opts.force && disk === "ready") {
+        // 磁盘上已完整但本会话尚未加载
+        if (downloadedNames[e.name]) pendingReconnect = true;
+        continue;
+      }
+      if (!opts.force && disk === "disabled") {
+        // 本地已有且 hash 一致，只需启用
+        Pacman.enablePack(e.name);
+        const nextDn = Object.assign({}, downloadedNames);
+        nextDn[e.name] = true;
+        downloadedNames = nextDn;
+        pendingReconnect = true;
+        barDismissed = false;
+        enabledOnlyCount++;
+        continue;
+      }
+      // 跳过已在队列/下载中的重复项
+      const alreadyActive = tasks.some(t => t.name === e.name && (t.status === "queued" || t.status === "downloading"));
+      if (alreadyActive) continue;
+      toDownload.push(e);
+    }
+
+    if (enabledOnlyCount > 0) {
+      Mediator.notify(null, "RefreshPackageList", "");
+    }
+
+    if (toDownload.length === 0) {
+      if (enabledOnlyCount > 0 && !opts.silent) {
+        App.showToast(Lua.tr("PackSyncEnabledToast"));
+      }
+      revision++;
+      return;
+    }
+
+    // 清理同一包之前的错误任务条目，替换为新排队项
+    const nextTasks = tasks.filter(t => !(t.status === "error" && toDownload.some(e => e.name === t.name)));
+    for (let i = 0; i < toDownload.length; i++) {
+      const e = toDownload[i];
+      const local = map[e.name];
+      nextTasks.push({
+        name: e.name,
+        url: e.url || "",
+        hash: e.hash || "",
+        title: localizedLabel(e),
+        summary: formatContentSummary(e, false),
+        oldHash: local ? (local.hash || "") : "",
+        status: "queued",
+        progressText: "",
+        errorMsg: "",
+        repairMsg: "",
+        canRemoveRepair: false,
+      });
+    }
+    tasks = nextTasks;
+    barDismissed = false;
+    _recomputeCounts();
+    revision++;
+
+    if (!opts.silent) {
+      App.showToast(Lua.tr("PackSyncQueuedToast").arg(toDownload.length));
+    }
+
+    if (downloading) {
+      const merged = _pendingBatch.slice();
+      for (let e of toDownload) {
+        if (!merged.some(x => x.name === e.name)) merged.push(e);
+      }
+      _pendingBatch = merged;
+    } else {
+      _startBatch(toDownload);
+    }
+  }
+
+  function _startBatch(batchEntries) {
+    if (!batchEntries || batchEntries.length === 0) {
+      downloading = false;
+      currentIndex = -1;
+      activePackName = "";
+      activePackTitle = "";
+      activeProgressText = "";
+      revision++;
+      return;
+    }
+
+    downloading = true;
+    _activeBatchNames = batchEntries.map(e => e.name);
+    activeProgressText = "";
+
+    const supportsSelective = (typeof Pacman !== "undefined" && Pacman && Pacman.supportsSelectiveSync === true);
+    if (supportsSelective) {
+      _usingLegacyQueue = false;
+      // 找到首个任务索引作为默认当前项
+      const firstName = batchEntries[0].name;
+      for (let i = tasks.length - 1; i >= 0; i--) {
+        if (tasks[i].name === firstName && tasks[i].status !== "done") {
+          currentIndex = i;
+          activePackName = tasks[i].name;
+          activePackTitle = tasks[i].title;
+          break;
+        }
+      }
+      const payload = batchEntries.map(e => ({
+        name: e.name,
+        url: e.url || "",
+        hash: e.hash || "",
+      }));
+      Pacman.loadSummary(JSON.stringify(payload), true, false);
+    } else {
+      // 旧客户端降级路径：绝不对子集调用 2 参 loadSummary（否则会禁用其它已装包）
+      _usingLegacyQueue = true;
+      _legacyQueue = batchEntries.slice();
+      _legacyIndex = 0;
+      _runNextLegacyDownload();
+    }
+    revision++;
+  }
+
+  function _runNextLegacyDownload() {
+    if (_legacyIndex >= _legacyQueue.length) {
+      _finishCurrentBatch();
+      return;
+    }
+    const entry = _legacyQueue[_legacyIndex];
+    let idx = -1;
+    for (let i = tasks.length - 1; i >= 0; i--) {
+      if (tasks[i].name === entry.name && tasks[i].status !== "done") {
+        idx = i;
+        break;
+      }
+    }
+    currentIndex = idx;
+    activePackName = entry.name;
+    activePackTitle = localizedLabel(entry);
+    activeProgressText = "";
+
+    if (idx >= 0) {
+      const next = tasks.slice();
+      next[idx] = Object.assign({}, next[idx], { status: "downloading", errorMsg: "" });
+      tasks = next;
+      revision++;
+    }
+
+    const map = installedMap();
+    const local = map[entry.name];
+    if (local) {
+      Pacman.enablePack(entry.name);
+      if (entry.hash && local.hash !== entry.hash && typeof Pacman.upgradePack === "function") {
+        Pacman.upgradePack(entry.name);
+      }
+      Qt.callLater(() => handleDownloadComplete());
+    } else if (entry.url) {
+      Pacman.downloadNewPack(entry.url, true);
+    } else {
+      handleDownloadError("Error: Empty package URL.");
+      Qt.callLater(() => {
+        _legacyIndex++;
+        _runNextLegacyDownload();
+      });
+    }
+  }
+
+  function handleDownloadingPackage(name) {
+    if (!downloading || blockingPageActive) return;
+
+    const next = tasks.slice();
+    // 结束上一个处于 downloading 状态且无报错的包
+    if (currentIndex >= 0 && currentIndex < next.length && next[currentIndex].status === "downloading") {
+      const prev = next[currentIndex];
+      next[currentIndex] = Object.assign({}, prev, { status: "done", progressText: "" });
+      const nextDn = Object.assign({}, downloadedNames);
+      nextDn[prev.name] = true;
+      downloadedNames = nextDn;
+      pendingReconnect = true;
+      if (prev.name === "freekill-core" && prev.oldHash !== prev.hash) {
+        coreChanged = true;
+      }
+    }
+
+    let found = -1;
+    for (let i = next.length - 1; i >= 0; i--) {
+      if (next[i].name === name && next[i].status !== "done") {
+        found = i;
+        break;
+      }
+    }
+    if (found >= 0) {
+      currentIndex = found;
+      next[found] = Object.assign({}, next[found], { status: "downloading", errorMsg: "", progressText: "" });
+      activePackName = next[found].name;
+      activePackTitle = next[found].title;
+      activeProgressText = "";
+    }
+    tasks = next;
+    _recomputeCounts();
+    revision++;
+  }
+
+  function handleTransferProgress(rawData) {
+    if (!downloading || blockingPageActive) return;
+    const data = normalizeData(rawData) || {};
+    let msg = "";
+    if (data.total_objects > 0 && data.received_objects === data.total_objects) {
+      msg = ("Resolving deltas %1/%2")
+        .arg(data.indexed_deltas || 0)
+        .arg(data.total_deltas || 0);
+    } else if (data.total_objects > 0) {
+      const kib = Math.round((data.received_bytes || 0) / 1024);
+      msg = ("%1/%2 (%3 KiB)")
+        .arg(data.received_objects || 0)
+        .arg(data.total_objects || 0)
+        .arg(kib);
+    }
+    activeProgressText = msg;
+  }
+
+  function handleDownloadError(rawMsg) {
+    if (!downloading || blockingPageActive) return;
+    const msg = String(rawMsg || "Download failed");
+    const info = _classifyError(msg);
+    if (currentIndex >= 0 && currentIndex < tasks.length) {
+      const next = tasks.slice();
+      const t = next[currentIndex];
+      next[currentIndex] = Object.assign({}, t, {
+        status: "error",
+        errorMsg: msg,
+        repairMsg: info.msg,
+        canRemoveRepair: info.canRemove && t.name !== "freekill-core",
+      });
+      tasks = next;
+      _recomputeCounts();
+      revision++;
+    }
+  }
+
+  function _finishCurrentBatch() {
+    Mediator.notify(null, "RefreshPackageList", "");
+    _usingLegacyQueue = false;
+    _legacyQueue = [];
+    _legacyIndex = 0;
+    _activeBatchNames = [];
+    activeProgressText = "";
+
+    if (_pendingBatch.length > 0) {
+      const nextBatch = _pendingBatch.slice();
+      _pendingBatch = [];
+      _startBatch(nextBatch);
+      return;
+    }
+
+    downloading = false;
+    currentIndex = -1;
+    activePackName = "";
+    activePackTitle = "";
+    _recomputeCounts();
+    revision++;
+  }
+
+  function handleDownloadComplete() {
+    if (!downloading || blockingPageActive) return;
+    const map = installedMap();
+
+    if (_usingLegacyQueue) {
+      if (currentIndex >= 0 && currentIndex < tasks.length) {
+        const next = tasks.slice();
+        const t = next[currentIndex];
+        const local = map[t.name];
+        if (local && isEntryEnabled(local)) {
+          next[currentIndex] = Object.assign({}, t, { status: "done", progressText: "" });
+          const nextDn = Object.assign({}, downloadedNames);
+          nextDn[t.name] = true;
+          downloadedNames = nextDn;
+          pendingReconnect = true;
+          if (t.name === "freekill-core" && t.oldHash !== local.hash) coreChanged = true;
+        } else if (t.status !== "error") {
+          next[currentIndex] = Object.assign({}, t, {
+            status: "error",
+            errorMsg: "Download failed or repository unavailable.",
+          });
+        }
+        tasks = next;
+        _recomputeCounts();
+        revision++;
+      }
+      Mediator.notify(null, "RefreshPackageList", "");
+      _legacyIndex++;
+      _runNextLegacyDownload();
+      return;
+    }
+
+    // loadSummary 批次完成：按磁盘实际结果收尾本批每个任务
+    const next = tasks.slice();
+    const nextDn = Object.assign({}, downloadedNames);
+    for (let i = 0; i < next.length; i++) {
+      const t = next[i];
+      if (!_activeBatchNames.includes(t.name)) continue;
+      if (t.status === "error") continue;
+      const local = map[t.name];
+      const okOnDisk = !!local && isEntryEnabled(local) && (!t.hash || local.hash === t.hash);
+      if (okOnDisk || t.status === "downloading") {
+        if (okOnDisk) {
+          next[i] = Object.assign({}, t, { status: "done", progressText: "" });
+          nextDn[t.name] = true;
+          pendingReconnect = true;
+          if (t.name === "freekill-core" && t.oldHash !== (local ? local.hash : t.hash)) {
+            coreChanged = true;
+          }
+        } else {
+          next[i] = Object.assign({}, t, {
+            status: "error",
+            errorMsg: t.errorMsg || "Package verification failed after download.",
+          });
+        }
+      }
+    }
+    downloadedNames = nextDn;
+    tasks = next;
+    _finishCurrentBatch();
+  }
+
+  function retryFailed() {
+    if (downloading) return;
+    const failed = [];
+    for (let i = 0; i < tasks.length; i++) {
+      if (tasks[i].status === "error") {
+        failed.push(enrichPack(tasks[i]));
+      }
+    }
+    if (failed.length === 0) return;
+    enqueueDownload(failed, { force: true });
+  }
+
+  function repairTask(packName) {
+    if (downloading || !packName || packName === "freekill-core") return;
+    Pacman.removePack(packName);
+    Mediator.notify(null, "RefreshPackageList", "");
+    const entry = catalogByName(packName) || tasks.find(t => t.name === packName);
+    if (entry) {
+      enqueueDownload([entry], { force: true });
+    }
+  }
+
+  function dismissBar() {
+    barDismissed = true;
+    if (!downloading && !pendingReconnect) {
+      tasks = [];
+      completedCount = 0;
+      errorCount = 0;
+    }
+  }
+
+  // 一键生效：普通扩展包通过轻量重连重载 Lua VM；core 更新则退出重启
+  function applyDownloadedPacks() {
+    if (downloading) return;
+    if (coreChanged) {
+      Config.saveConf();
+      Qt.quit();
+      return;
+    }
+    if (inStartedGame) {
+      App.showToast(Lua.tr("PackSyncWaitGameOver"));
+      return;
+    }
+
+    Config.saveConf();
+    pendingReconnect = false;
+    barDismissed = false;
+    justReconnected = true;
+    tasks = [];
+    completedCount = 0;
+    errorCount = 0;
+    App.showToast(Lua.tr("PackSyncReconnecting"));
+    App.setBusy(true);
+    Cpp.quitLobby();
+    App.backToStart(false);
+    reconnectTimer.restart();
+  }
+}

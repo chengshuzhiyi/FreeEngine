@@ -99,6 +99,19 @@ local removeObserver = function(params)
   return false, "internal_error", "Player not found"
 end
 
+local getPackMetadata = function()
+  if not Fk or not Fk.getPackMetadata then
+    return true, "{}"
+  end
+  local ok, ret = pcall(function()
+    return json.encode(Fk:getPackMetadata())
+  end)
+  if not ok then
+    return false, "internal_error", tostring(ret)
+  end
+  return true, ret
+end
+
 ---@type table<string, fun(...): boolean, ...>
 return {
   ping = ping,
@@ -110,4 +123,5 @@ return {
   SetPlayerState = setPlayerState,
   AddObserver = addObserver,
   RemoveObserver = removeObserver,
+  GetPackMetadata = getPackMetadata,
 }
