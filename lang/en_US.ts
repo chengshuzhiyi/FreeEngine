@@ -66,6 +66,12 @@
         A game restart is required for the changes to take effect.
         Please click the button below to close the game, and then manually reopen it.</translation>
   </message>
+  <message>
+    <source>PackChanged</source>
+    <translation>&lt;br>&lt;br>Expansion packs have been updated.
+        A game restart is required for the changes to take effect.
+        Please click the button below to close the game, and then manually reopen it.</translation>
+  </message>
 </context>
 
 <context>

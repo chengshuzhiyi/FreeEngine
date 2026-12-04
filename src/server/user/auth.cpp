@@ -165,6 +165,11 @@ bool AuthManager::checkIfUuidNotBanned() {
 
 bool AuthManager::checkMd5() {
   auto md5_str = p_ptr->md5;
+  // 新客户端把 md5 字段编码为 "FKPKG1:<全局md5>:<包清单>"，这里取出全局 md5 保持兼容
+  if (md5_str.startsWith("FKPKG1:")) {
+    int sep = md5_str.indexOf(':', 7);
+    if (sep > 7) md5_str = md5_str.mid(7, sep - 7);
+  }
   auto server = ServerInstance;
   if (server->getMd5() != md5_str) {
     server->sendEarlyPacket(p_ptr->client, "ErrorMsg", "MD5 check failed!");

@@ -98,8 +98,16 @@ void Client::sendSetupPacket(const QString &pubkey) {
   auto cipherText = pubEncrypt(pubkey.toUtf8(), password.toUtf8());
   auto md5 = calcFileMD5();
 
+  // 新协议：md5 字段编码为 "FKPKG1:<全局md5>:<本地扩展包清单>"
+  // 旧服务器会把这个整体当作 md5 不匹配，从而走原来的全量同步流程；
+  // 未使用新核心包界面时（例如首次安装）仍发纯 md5，避免旧界面处理不了新协议。
+  QString packField = md5;
+  if (Pacman->shouldUseCore()) {
+    packField = QString("FKPKG1:%1:%2").arg(md5, Pacman->getPackManifest());
+  }
+
   QCborArray arr;
-  arr << screenName << cipherText << md5 << FK_VERSION << GetDeviceUuid();
+  arr << screenName << cipherText << packField << FK_VERSION << GetDeviceUuid();
   // notifyServer("Setup", arr.toCborValue().toCbor());
   int type =
       Router::TYPE_NOTIFICATION | Router::SRC_CLIENT | Router::DEST_SERVER;

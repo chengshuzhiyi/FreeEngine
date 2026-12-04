@@ -590,6 +590,10 @@
     <translation>&lt;br>&lt;br>游戏核心包freekill-core发生更新，必须重启游戏才能生效，请点击按钮关闭游戏后手动重新打开。</translation>
   </message>
   <message>
+    <source>PackChanged</source>
+    <translation>&lt;br>&lt;br>扩展包有更新，必须重启游戏才能生效，请点击按钮关闭游戏后手动重新打开。</translation>
+  </message>
+  <message>
     <source>Done. Click to exit.</source>
     <translation>已完成，点击关闭游戏</translation>
   </message>

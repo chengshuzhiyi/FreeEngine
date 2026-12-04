@@ -16,7 +16,9 @@ public:
 
   Q_INVOKABLE QString getPackSummary();
   Q_INVOKABLE QStringList getDisabledPacks();
-  Q_INVOKABLE void loadSummary(const QString &, bool useThread = false);
+  Q_INVOKABLE void loadSummary(const QString &, bool useThread = false, bool disableUnlisted = true);
+  // 当前已启用的本地扩展包清单：[{name, hash}]，登录时上报给服务器
+  QString getPackManifest();
   Q_INVOKABLE int downloadNewPack(const QString &url, bool useThread = false);
   Q_INVOKABLE void enablePack(const QString &pack);
   Q_INVOKABLE void disablePack(const QString &pack);

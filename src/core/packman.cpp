@@ -59,11 +59,29 @@ QString PackMan::getPackSummary() {
   return db->selectJson("SELECT name, url, hash FROM packages WHERE enabled = 1;");
 }
 
-void PackMan::loadSummary(const QString &jsonData, bool useThread) {
+QString PackMan::getPackManifest() {
+  auto json = db->selectJson("SELECT name, hash FROM packages WHERE enabled = 1;");
+  auto arr = QJsonDocument::fromJson(json.toUtf8()).array();
+
+  QJsonArray ret;
+  for (const auto &v : arr) {
+    auto obj = v.toObject();
+    // 数据库里可能残留目录已被删除的条目，避免误报
+    if (QDir(QString("packages/%1").arg(obj["name"].toString())).exists()) {
+      ret.append(obj);
+    }
+  }
+  return QString::fromUtf8(QJsonDocument(ret).toJson(QJsonDocument::Compact));
+}
+
+void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableUnlisted) {
   auto f = [=, this] {
-    // First, disable all packages
-    for (auto e : db->select("SELECT name FROM packages;")) {
-      disablePack(e["name"]);
+    // 全量同步模式下先禁用所有包，再按服务器清单重新启用；
+    // 按需同步模式下只处理清单里的包，保留玩家自己的其它扩展包。
+    if (disableUnlisted) {
+      for (auto e : db->select("SELECT name FROM packages;")) {
+        disablePack(e["name"]);
+      }
     }
 
     // Then read conf from string
