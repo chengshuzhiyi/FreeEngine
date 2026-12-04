@@ -14,7 +14,6 @@ local extension = require(prefix .. "standard.pkg") ---@type Package
 -- 覆盖安装的话会有个aux_skills.lua被优先加载，修复这个sb bug
 extension:loadSkillSkels(require(prefix .. "standard.aux_skills_dir"))
 
---[[
 -- 武将一览和卡牌一览解耦？
 -- 注：这里name是因为已经有对应翻译了。实际并不建议把页面name写成这样
 -- 注：注册新页面的写法有待商讨。
@@ -45,6 +44,5 @@ extension.customPages = {
     }
   }
 }
---]]
 
 return extension

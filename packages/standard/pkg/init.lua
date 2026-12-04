@@ -7,10 +7,36 @@ local path = "./packages/standard/pkg/skills"
 if UsingNewCore then
   path = "./packages/freekill-core/standard/pkg/skills"
 end
+extension:loadSkillSkelsByPath(path)
 
-General:new(extension, "caocao", "wei", 4)
-General:new(extension, "liubei", "shu", 4)
-General:new(extension, "guanyu", "shu", 4)
+General:new(extension, "caocao", "wei", 4):addSkills { "jianxiong", "hujia" }
+General:new(extension, "simayi", "wei", 3):addSkills { "guicai", "fankui" }
+General:new(extension, "xiahoudun", "wei", 4):addSkills { "ganglie" }
+General:new(extension, "zhangliao", "wei", 4):addSkills { "tuxi" }
+General:new(extension, "xuchu", "wei", 4):addSkills { "luoyi" }
+General:new(extension, "guojia", "wei", 3):addSkills { "tiandu", "yiji" }
+General:new(extension, "zhenji", "wei", 3, 3, General.Female):addSkills { "luoshen", "qingguo" }
+
+General:new(extension, "liubei", "shu", 4):addSkills { "rende", "jijiang" }
+General:new(extension, "guanyu", "shu", 4):addSkills { "wusheng" }
+General:new(extension, "zhangfei", "shu", 4):addSkills { "paoxiao" }
+General:new(extension, "zhugeliang", "shu", 3):addSkills { "guanxing", "kongcheng" }
+General:new(extension, "zhaoyun", "shu", 4):addSkills { "longdan" }
+General:new(extension, "machao", "shu", 4):addSkills { "mashu", "tieqi" }
+General:new(extension, "huangyueying", "shu", 3, 3, General.Female):addSkills { "jizhi", "qicai" }
+
+General:new(extension, "sunquan", "wu", 4):addSkills { "zhiheng", "jiuyuan" }
+General:new(extension, "ganning", "wu", 4):addSkills { "qixi" }
+General:new(extension, "lvmeng", "wu", 4):addSkills { "keji" }
+General:new(extension, "huanggai", "wu", 4):addSkills { "kurou" }
+General:new(extension, "zhouyu", "wu", 3):addSkills { "yingzi", "fanjian" }
+General:new(extension, "daqiao", "wu", 3, 3, General.Female):addSkills { "guose", "liuli" }
+General:new(extension, "luxun", "wu", 3):addSkills { "qianxun", "lianying" }
+General:new(extension, "sunshangxiang", "wu", 3, 3, General.Female):addSkills { "xiaoji", "jieyin" }
+
+General:new(extension, "huatuo", "qun", 3):addSkills { "qingnang", "jijiu" }
+General:new(extension, "lvbu", "qun", 4):addSkills { "wushuang" }
+General:new(extension, "diaochan", "qun", 3, 3, General.Female):addSkills { "lijian", "biyue" }
 
 local role_getlogic = function()
   local role_logic = GameLogic:subclass("role_logic")
@@ -369,7 +395,7 @@ role_mode.ui_settings = {
   },
 }
 
--- extension:addGameMode(role_mode)
+extension:addGameMode(role_mode)
 Fk:loadTranslationTable{
   ["time limitation: 5 min"] = "游戏时长达到5分钟",
   ["left you alive"] = "你的阵营仅剩你存活且其他阵营仅剩一方",
@@ -418,8 +444,5 @@ Fk:loadTranslationTable{
   ["anjiang"] = "暗将",
 }
 
-for _, g in ipairs(extension.generals) do
-  g.total_hidden = true
-end
 
 return extension
