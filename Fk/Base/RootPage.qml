@@ -335,15 +335,12 @@ W.PageBase {
       disableUnlisted = raw.mode !== "required";
     }
 
-    mainStack.push(Qt.createComponent("Fk.Pages.Common", "PackageDownload"));
-    const downloadPage = mainStack.currentItem;
-    downloadPage.syncMode = true;
-    downloadPage.setPackages(packs);
-    // 旧版客户端没有 supportsSelectiveSync，退化为原来的全量同步
-    if (!disableUnlisted && Pacman.supportsSelectiveSync === true)
-      Pacman.loadSummary(JSON.stringify(packs), true, false);
-    else
-      Pacman.loadSummary(JSON.stringify(packs), true);
+    mainStack.push(Qt.createComponent("Fk.Pages.Common", "PackageDownload"),
+                   {
+                     pendingSummary: packs,
+                     syncMode: true,
+                     disableUnlisted: disableUnlisted
+                   });
   }
 
   function chat(sender, data) {

@@ -16,9 +16,11 @@ W.PageBase {
   property int urlDownloadIndex: 0
   // true 时表示按服务器清单同步（克隆/更新/启用），而不是只按 URL 安装新包
   property bool syncMode: false
+  // 同步时是否禁用清单外的包；旧服务端的全量同步需要禁用
+  property bool disableUnlisted: false
 
   function setPackages(summary) {
-    const all = JSON.parse(Pacman.listPackages());
+    const all = Config.installedPacks();
     packageModel.clear();
     hasHandlerModel = [];
 
@@ -41,14 +43,14 @@ W.PageBase {
 
   function downloadComplete(sender, data) {
     const item = packageRepeater.itemAt(root.currentPackageIndex);
-    if (!item.hasError) {
+    if (item && !item.hasError) {
       item.subTitle = "<font color='lime'>✓</font> Download Complete.";
     }
 
     let coreItem, coreModel;
     for (let i = 0; i < packageRepeater.count; i++) {
       const it = packageRepeater.itemAt(i);
-      if (it.myName === "freekill-core") {
+      if (it && it.myName === "freekill-core") {
         coreItem = it;
         coreModel = packageModel.get(i);
         break;
@@ -86,7 +88,7 @@ W.PageBase {
     let item = null;
     for (let i = 0; i < packageRepeater.count; i++) {
       const it = packageRepeater.itemAt(i);
-      if (it.myName === entry.name) {
+      if (it && it.myName === entry.name) {
         item = it;
         root.currentPackageIndex = i;
         packagePage.contentY = i * it.height;
@@ -121,9 +123,9 @@ W.PageBase {
   function setDownloadingPackage(sender, name) {
     for (let i = 0; i < packageRepeater.count; i++) {
       const item = packageRepeater.itemAt(i);
-      if (item.myName === name) {
+      if (item && item.myName === name) {
         const oldItem = packageRepeater.itemAt(root.currentPackageIndex);
-        if (!oldItem.hasError) {
+        if (oldItem && !oldItem.hasError) {
           oldItem.subTitle = "<font color='lime'>✓</font> Download Complete.";
         }
 
@@ -136,12 +138,14 @@ W.PageBase {
 
   function setDownloadError(sender, msg) {
     const item = packageRepeater.itemAt(root.currentPackageIndex);
-    item.hasError = true;
-    item.subTitle = "<font color='red'>✗</font> " + msg;
-    if (item.myName !== "freekill-core") {
-      [item.errorMsg, item.errorHandler] = fastRepair(msg);
-      if (item.errorHandler !== null) {
-        root.hasHandlerModel.push(root.currentPackageIndex);
+    if (item) {
+      item.hasError = true;
+      item.subTitle = "<font color='red'>✗</font> " + msg;
+      if (item.myName !== "freekill-core") {
+        [item.errorMsg, item.errorHandler] = fastRepair(msg);
+        if (item.errorHandler !== null) {
+          root.hasHandlerModel.push(root.currentPackageIndex);
+        }
       }
     }
 
@@ -170,7 +174,8 @@ W.PageBase {
                      .arg(data.indexed_objects)
                      .arg(data.received_bytes / 1024);
     }
-    item.subTitle = "<font color='blue'>↓</font> " + msg;
+    if (item)
+      item.subTitle = "<font color='blue'>↓</font> " + msg;
   }
 
   W.PreferencePage {
@@ -199,7 +204,7 @@ W.PageBase {
 
           title: {
             const old = oldHash === "(nil)" ? oldHash : oldHash.substring(0, 8);
-            const now = hash.substring(0, 8);
+            const now = (hash || "").substring(0, 8);
             let ret = `<b>${name}</b> `;
             if (old === now) {
               ret += "（无变化）"; //(Nothing to do)
@@ -288,7 +293,7 @@ W.PageBase {
       onClicked: {
         for (let idx of root.hasHandlerModel) {
           const it = packageRepeater.itemAt(idx);
-          it.errorHandler(it.myName, idx);
+          if (it && it.errorHandler) it.errorHandler(it.myName, idx);
         }
         App.quitPage();
       }
@@ -306,7 +311,7 @@ W.PageBase {
       if (syncMode) {
         // 交给 C++ 统一处理克隆、检出到指定 hash、启用
         if (Pacman.supportsSelectiveSync === true)
-          Pacman.loadSummary(JSON.stringify(pendingSummary), true, false);
+          Pacman.loadSummary(JSON.stringify(pendingSummary), true, disableUnlisted);
         else
           Pacman.loadSummary(JSON.stringify(pendingSummary), true);
       } else {
