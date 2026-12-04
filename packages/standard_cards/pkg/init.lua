@@ -5,7 +5,7 @@ local extension = Package:new("standard_cards", Package.CardPack)
 local prefix = "packages."
 if UsingNewCore then prefix = "packages.freekill-core." end
 
---[[ extension:loadSkillSkels(require(prefix .. "standard_cards.pkg.skills"))
+extension:loadSkillSkels(require(prefix .. "standard_cards.pkg.skills"))
 
 local slash = fk.CreateCard{
   name = "slash",
@@ -381,7 +381,6 @@ extension:addCardSpec("zhuahuangfeidian", Card.Heart, 13)
 extension:addCardSpec("chitu", Card.Heart, 5)
 extension:addCardSpec("dayuan", Card.Spade, 13)
 extension:addCardSpec("zixing", Card.Diamond, 13)
---]]
 
 local pkgprefix = "packages/"
 if UsingNewCore then pkgprefix = "packages/freekill-core/" end

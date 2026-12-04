@@ -10,8 +10,17 @@ extension:loadSkillSkelsByPath(prefix .. "test/skills")
 
 local test2 = General(extension, "mouxusheng", "wu", 4, 4, General.Female)
 test2.shield = 3
-test2.total_hidden = true
+test2.hidden = true
 test2.endnote = "mouxusheng_endnote"
+test2:addSkills {
+  "test_rende",
+  "cheat",
+  "control",
+  "damage_maker",
+  "test_zhenggong",
+  "change_hero",
+  "test_zhijian",
+}
 
 Fk:loadTranslationTable{
   ["test_p_0"] = "测试",
@@ -22,7 +31,7 @@ Fk:loadTranslationTable{
 }
 
 local shibing = General(extension, "blank_shibing", "qun", 5)
-shibing.total_hidden = true
+shibing.hidden = true
 Fk:loadTranslationTable{
   ["blank_shibing"] = "男士兵",
 }
@@ -31,7 +40,7 @@ local nvshibing = General(extension, "blank_nvshibing", "qun", 5, 5, General.Fem
 Fk:loadTranslationTable{
   ["blank_nvshibing"] = "女士兵",
 }
-nvshibing.total_hidden = true
+nvshibing.hidden = true
 
 Fk:loadTranslationTable({
   ["test_kansha"] = "Khán Sát",
