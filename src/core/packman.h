@@ -14,6 +14,10 @@ public:
   PackMan(QObject *parent = nullptr);
   ~PackMan();
 
+  // 是否支持“只同步清单内的包、不禁用其它包”。旧版客户端没有这个属性，QML 会退化为全量同步。
+  Q_PROPERTY(bool supportsSelectiveSync READ supportsSelectiveSync CONSTANT)
+  bool supportsSelectiveSync() const { return true; }
+
   Q_INVOKABLE QString getPackSummary();
   Q_INVOKABLE QStringList getDisabledPacks();
   Q_INVOKABLE void loadSummary(const QString &, bool useThread = false, bool disableUnlisted = true);

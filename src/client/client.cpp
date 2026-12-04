@@ -14,7 +14,16 @@
 #include <openssl/aes.h>
 #include <openssl/pem.h>
 
+#include <QFile>
+
 Client *ClientInstance = nullptr;
+
+// 旧版核心包不认识 FKPKG1 清单和 MissingPacks，只有新版核心才启用新协议
+static bool coreSupportsPackSync() {
+  QFile f("packages/freekill-core/Fk/Base/command.mjs");
+  if (!f.open(QIODevice::ReadOnly)) return false;
+  return f.readAll().contains("MissingPacks");
+}
 
 struct ClientPrivate {
   RSA *rsa;
@@ -102,7 +111,7 @@ void Client::sendSetupPacket(const QString &pubkey) {
   // 旧服务器会把这个整体当作 md5 不匹配，从而走原来的全量同步流程；
   // 未使用新核心包界面时（例如首次安装）仍发纯 md5，避免旧界面处理不了新协议。
   QString packField = md5;
-  if (Pacman->shouldUseCore()) {
+  if (Pacman->shouldUseCore() && coreSupportsPackSync()) {
     packField = QString("FKPKG1:%1:%2").arg(md5, Pacman->getPackManifest());
   }
 
