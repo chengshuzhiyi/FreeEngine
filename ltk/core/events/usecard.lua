@@ -18,10 +18,16 @@ RespondCardData = TriggerData:subclass("RespondCardData")
 ---@field data RespondCardData
 local RespondCardEvent = TriggerEvent:subclass("RespondCardEvent")
 
+--- 打出牌前
 ---@class fk.PreCardRespond: RespondCardEvent
 fk.PreCardRespond = RespondCardEvent:subclass("fk.PreCardRespond")
+--- 声明打出牌后
+---@class fk.CardResponding: RespondCardEvent
+fk.AfterCardRespondDeclared = RespondCardEvent:subclass("fk.AfterCardRespondDeclared")
+--- 打出牌时（规则集“牌被打出时”）
 ---@class fk.CardResponding: RespondCardEvent
 fk.CardResponding = RespondCardEvent:subclass("fk.CardResponding")
+--- 打出结算结束后
 ---@class fk.CardRespondFinished: RespondCardEvent
 fk.CardRespondFinished = RespondCardEvent:subclass("fk.CardRespondFinished")
 
@@ -130,7 +136,7 @@ function UseCardData:setDisresponsive(target)
   table.insertTableIfNeed(self.disresponsiveList, target)
 end
 
---- （无效果，用于在before_use中偷懒）
+--- （无实际效果）
 ---@param target? ServerPlayer|ServerPlayer[] 不可响应此牌的角色（表），不填则所有角色不可响应
 function RespondCardData:setDisresponsive(target)
 end
@@ -145,7 +151,7 @@ function UseCardData:setUnoffsetable(target)
   table.insertTableIfNeed(self.unoffsetableList, target)
 end
 
---- （无效果，用于在before_use中偷懒）
+--- （无实际效果）
 ---@param target? ServerPlayer|ServerPlayer[] 不可响应此牌的角色（表），不填则所有角色不可响应
 function RespondCardData:setUnoffsetable(target)
 end

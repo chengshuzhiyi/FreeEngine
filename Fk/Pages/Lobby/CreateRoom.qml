@@ -51,6 +51,11 @@ Item {
     }
     GameModeSelectPage {
       id: gameModeSelectPage
+      onRequestDownload: (packs) => {
+        root.finish();
+        App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"),
+                         { pendingSummary: packs, syncMode: true });
+      }
       onGameModeChanged: {
         roomGeneralSettings.refreshGameMode(gameMode);
         const getUIData = Lua.fn("GetUIDataOfSettings");
@@ -166,11 +171,32 @@ Item {
             if (Config.curScheme.banPkg[k].length === 0)
             disabledPack.push(k);
           }
-          Config.serverHiddenPacks.forEach(p => {
-            if (!disabledPack.includes(p)) {
-              disabledPack.push(p);
+          const extToPacks = Ltk.getPackagesByExtension();
+          const disableExtension = (ext) => {
+            if (!disabledPack.includes(ext)) disabledPack.push(ext);
+            const subs = extToPacks[ext];
+            if (subs) {
+              for (const s of subs) {
+                if (!disabledPack.includes(s)) disabledPack.push(s);
+              }
             }
-          });
+          };
+
+          Config.serverHiddenPacks.forEach(disableExtension);
+
+          // 本地缺失、未启用或版本与服务器不一致的扩展包，其下属包全部禁用，
+          // 避免房间抽到本机无法展示的武将/卡牌
+          if (Config.serverPackSyncSupported) {
+            const installed = {};
+            for (const e of Config.installedPacks()) installed[e.name] = e;
+            Config.serverPackCatalog.forEach(p => {
+              const local = installed[p.name];
+              const enabled = local && (local.enabled === 1
+                || local.enabled === "1" || local.enabled === true);
+              if (!enabled || (p.hash && local.hash && local.hash !== p.hash))
+                disableExtension(p.name);
+            });
+          }
 
           const gameMode = Config.preferedMode;
           // 验证游戏模式是否存在，防止创建不存在的游戏模式
@@ -201,8 +227,7 @@ Item {
               password: roomGeneralSettings.roomPassword,
               _game: boardgameConf,
               _mode: gameModeConf,
-              // FIXME 暂且拿他俩没办法
-              disabledPack: boardgameName === "lunarltk" ? disabledPack : [],
+              disabledPack: disabledPack,
               disabledGenerals: boardgameName === "lunarltk" ? disabledGenerals : [],
             }
           ]);

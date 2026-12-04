@@ -88,12 +88,14 @@ Item {
   function refreshGameMode(gameMode) {
     const data = Lua.fn(`function(mode)
       local m = Fk.game_modes[mode]
+      if not m then return nil end
       return {
         minPlayer = m.minPlayer,
         maxPlayer = m.maxPlayer,
         playerNums = m.playerNums,
       }
     end`)(gameMode);
+    if (!data) return;
     if (data.playerNums !== undefined) {
       playerNum.items = data.playerNums;
     } else {

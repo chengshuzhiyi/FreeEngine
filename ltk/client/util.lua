@@ -171,6 +171,11 @@ function M:getGeneralPackExtensionName(pkg_name)
   return pkg and pkg.extensionName or pkg_name
 end
 
+--- 返回 mod 目录名到其包含的扩展包名的映射
+function M:getPackagesByExtension()
+  return Fk.extensions or {}
+end
+
 function M:getAllProperties()
   local kingdoms = { "wei", "shu", "wu", "qun" }
   local maxHps, hps = {}, {}

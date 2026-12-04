@@ -14,7 +14,6 @@ W.PageBase {
   property int marvelSelectedCount: 0
 
   readonly property var marvelPacks: [
-    { display: "核心包（必装）", url: "https://cnb.cool/chenshuzhiyi/freekill-core" },
     { display: "漫威群英传", url: "https://cnb.cool/chenshuzhiyi/dr-marvel" },
     { display: "红骷髅的崛起", url: "https://cnb.cool/chenshuzhiyi/dr-marvel-the_rise_of_redskull" },
     { display: "银河头号通缉犯", url: "https://cnb.cool/DRkamu.rmq/dr-marvel-the_galaxys_most_wanted" },
@@ -99,6 +98,14 @@ W.PageBase {
           MenuItem {
             text: qsTr("Install Marvel Packs")
             onTriggered: Qt.callLater(() => marvelPackDialog.open())
+          }
+          MenuItem {
+            text: qsTr("Download Server Packs")
+            visible: Config.serverPackSyncSupported
+            onTriggered: {
+              refreshServerPackList();
+              serverPackDialog.open();
+            }
           }
         }
       }
@@ -477,6 +484,121 @@ W.PageBase {
             marvelPackDialog.close();
             if (packs.length)
               App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"), { pendingSummary: packs });
+          }
+        }
+      }
+    }
+  }
+
+  ListModel {
+    id: serverPackModel
+  }
+
+  // 用服务器下发的扩展包目录填充列表；已安装且 hash 一致的不再显示
+  function refreshServerPackList() {
+    const installed = {};
+    for (const e of Config.installedPacks()) installed[e.name] = e;
+    serverPackModel.clear();
+    if (!Config.serverPackSyncSupported) return;
+    for (let p of Config.serverPackCatalog) {
+      const local = installed[p.name];
+      if (local && (!p.hash || !local.hash || local.hash === p.hash))
+        continue;
+      serverPackModel.append({
+        packName: p.name,
+        url: p.url,
+        hash: p.hash,
+        selected: true,
+        outdated: !!local
+      });
+    }
+  }
+
+  Popup {
+    id: serverPackDialog
+    parent: Overlay.overlay
+    width: Math.min(parent ? parent.width * 0.9 : 400, 400)
+    height: Math.min(parent ? parent.height * 0.9 : 480, 480)
+    x: parent ? (parent.width - width) / 2 : 0
+    y: parent ? (parent.height - height) / 2 : 0
+    modal: true
+    padding: 8
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+    background: Rectangle {
+      color: "#FAFAFB"
+      radius: 5
+      border.color: "#E7E7E8"
+      border.width: 1
+    }
+
+    contentItem: ColumnLayout {
+      width: serverPackDialog.availableWidth
+      height: serverPackDialog.availableHeight
+      spacing: 4
+
+      Label {
+        Layout.fillWidth: true
+        text: qsTr("Server packs available for download") + " (" + serverPackModel.count + ")"
+        font.pixelSize: 14
+        font.bold: true
+        wrapMode: Text.WordWrap
+      }
+
+      ListView {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        clip: true
+        spacing: 0
+        model: serverPackModel
+
+        ScrollBar.vertical: ScrollBar {
+          policy: ScrollBar.AlwaysOn
+        }
+
+        delegate: CheckBox {
+          id: serverPackCb
+          width: parent.width
+          height: 30
+          verticalPadding: 5
+          text: model.packName + (model.outdated ? " (" + qsTr("Update") + ")" : "")
+          font.pixelSize: 13
+          onToggled: serverPackModel.setProperty(index, "selected", checked)
+          Binding { target: serverPackCb; property: "checked"; value: model.selected }
+        }
+      }
+
+      Label {
+        Layout.fillWidth: true
+        visible: serverPackModel.count === 0
+        text: qsTr("No server pack to download. Please connect to a server first.")
+        wrapMode: Text.WordWrap
+        font.pixelSize: 13
+      }
+
+      RowLayout {
+        Layout.fillWidth: true
+        Item { Layout.fillWidth: true }
+        Button {
+          text: qsTr("Cancel")
+          font.pixelSize: 13
+          onClicked: serverPackDialog.close()
+        }
+        Button {
+          text: qsTr("Download")
+          font.pixelSize: 13
+          enabled: serverPackModel.count > 0
+          onClicked: {
+            const packs = [];
+            for (let i = 0; i < serverPackModel.count; i++) {
+              const m = serverPackModel.get(i);
+              if (m.selected)
+                packs.push({ name: m.packName, url: m.url, hash: m.hash });
+            }
+            serverPackDialog.close();
+            if (packs.length)
+              App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"),
+                               { pendingSummary: packs, syncMode: true });
           }
         }
       }

@@ -8,20 +8,33 @@ W.PageBase {
 
 
   property bool needRestart: false
+  property bool coreChanged: false
   property var hasHandlerModel: []
 
   property var pendingSummary: null
   property var urlDownloadList: []
   property int urlDownloadIndex: 0
+  // true 时表示按服务器清单同步（克隆/更新/启用），而不是只按 URL 安装新包
+  property bool syncMode: false
 
   function setPackages(summary) {
-    const localSummary = JSON.parse(Pacman.getPackSummary());
+    const all = JSON.parse(Pacman.listPackages());
     packageModel.clear();
     hasHandlerModel = [];
+
+    let willChange = false;
     for (let data of summary) {
-      data.oldHash = localSummary.find(d => d.name === data.name)?.hash ?? "(nil)";
+      const local = all.find(d => d.name === data.name);
+      data.oldHash = local?.hash ?? "(nil)";
+      data.oldEnabled = !!local && (local.enabled === "1" || local.enabled === 1);
+      if (!local || local.hash !== data.hash || !data.oldEnabled)
+        willChange = true;
       packageModel.append(data);
     }
+
+    // 只要启用了之前没启用的包、或下载/更新了包，都必须重启才能加载
+    if (syncMode && willChange)
+      root.needRestart = true;
   }
 
   property int currentPackageIndex: 0
@@ -43,6 +56,7 @@ W.PageBase {
     }
     if (coreItem && coreModel) {
       if (coreModel.oldHash !== coreModel.hash && coreItem.hasError === false) {
+        root.coreChanged = true;
         root.needRestart = true;
       }
     }
@@ -80,6 +94,19 @@ W.PageBase {
       }
     }
     urlDownloadIndex++;
+
+    if (entry.oldHash && entry.oldHash !== "(nil)") {
+      if (item) {
+        item.subTitle = "扩展包已存在，跳过。";
+      }
+      Mediator.notify(root, "RefreshPackageList", "");
+      if (urlDownloadIndex < urlDownloadList.length) {
+        downloadNextUrl();
+      } else {
+        finishUrlDownload();
+      }
+      return;
+    }
 
     Pacman.downloadNewPack(entry.url, true);
   }
@@ -227,7 +254,7 @@ W.PageBase {
       font.pixelSize: 20
       wrapMode: Text.WrapAnywhere
 
-      text: qsTr("DownloadMsg") + (root.needRestart ? qsTr("CoreChanged") : "")
+      text: qsTr("DownloadMsg") + (root.needRestart ? qsTr(root.coreChanged ? "CoreChanged" : "PackChanged") : "")
     }
 
     W.ButtonContent {
@@ -276,9 +303,17 @@ W.PageBase {
 
     if (pendingSummary) {
       setPackages(pendingSummary);
-      urlDownloadList = pendingSummary.slice();
-      urlDownloadIndex = 0;
-      downloadNextUrl();
+      if (syncMode) {
+        // 交给 C++ 统一处理克隆、检出到指定 hash、启用
+        if (Pacman.supportsSelectiveSync === true)
+          Pacman.loadSummary(JSON.stringify(pendingSummary), true, false);
+        else
+          Pacman.loadSummary(JSON.stringify(pendingSummary), true);
+      } else {
+        urlDownloadList = pendingSummary.slice();
+        urlDownloadIndex = 0;
+        downloadNextUrl();
+      }
     }
   }
 

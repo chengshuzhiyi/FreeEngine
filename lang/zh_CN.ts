@@ -125,7 +125,7 @@
   <name>QmlBackend</name>
   <message>
     <source>FreeKill</source>
-    <translation>新月杀</translation>
+    <translation>新月引擎</translation>
   </message>
   <message>
     <source>help: others logged in again with this name</source>
@@ -169,7 +169,7 @@
   <name>Init</name>
   <message>
     <source>FreeKill</source>
-    <translation>新月杀</translation>
+    <translation>新月引擎</translation>
   </message>
   <message>
     <source>Join Server</source>
@@ -328,7 +328,7 @@
   <name>main</name>
   <message>
     <source>FreeKill</source>
-    <translation>新月杀</translation>
+    <translation>新月引擎</translation>
   </message>
   <message>
     <source>Are you sure to exit?</source>
@@ -340,7 +340,7 @@
   <name>Splash</name>
   <message>
     <source>FreeKill</source>
-    <translation>新月杀</translation>
+    <translation>新月引擎</translation>
   </message>
   <message>
     <source>Free</source>
@@ -364,7 +364,7 @@
   <name>Logic</name>
   <message>
     <source>Detected Server %1</source>
-    <translation>检测到新月杀服务器 - %1</translation>
+    <translation>检测到新月引擎服务器 - %1</translation>
   </message>
   <message>
     <source>MD5 check failed!</source>
@@ -488,7 +488,7 @@
   </message>
   <message>
     <source>Package Manager</source>
-    <translation>新月杀拓展包管理器</translation>
+    <translation>新月引擎拓展包管理器</translation>
   </message>
   <message>
     <source>Enable All</source>
@@ -536,7 +536,7 @@
   <name>ResourcePackManage</name>
   <message>
     <source>Resource Package Manager</source>
-    <translation>新月杀资源包管理器</translation>
+    <translation>新月引擎资源包管理器</translation>
   </message>
   <message>
     <source>Search Resource Packs</source>
@@ -639,7 +639,7 @@
   <name>ModInit</name>
   <message>
     <source>ModMaker</source>
-    <translation>新月杀Mod制作器 - 首页</translation>
+    <translation>新月引擎Mod制作器 - 首页</translation>
   </message>
   <message>
     <source>Delete</source>
@@ -713,20 +713,20 @@
   <name>Tutorial</name>
   <message>
     <source>tutor_msg_1</source>
-    <translation>欢迎来到新月杀！&lt;br>
+    <translation>欢迎来到新月引擎！&lt;br>
         由于是第一次运行，先来看看说明吧。&lt;br>
         跳过了也没关系，只要点击主界面的“&lt;font color="blue">&lt;u>常见疑问&lt;/u>&lt;/font>”，就能随时查看。</translation>
   </message>
   <message>
     <source>tutor_msg_2</source>
-    <translation>新月杀是一款免费三国杀类型游戏，&lt;br>
+    <translation>新月引擎是一款以新月杀为基础的软件，&lt;br>
         使用GPLv3协议进行开源！&lt;br>
         有关项目的详细信息可以在进入大厅后，&lt;br>
         点击右下角“关于”按钮查看。</translation>
   </message>
   <message>
     <source>tutor_msg_3</source>
-    <translation>新月杀本身默认只含标准包！&lt;br>
+    <translation>新月引擎本身默认只含三国杀标准包！&lt;br>
         想要体验更多武将，就要通过联机获取！&lt;br>
     在主界面点击“加入服务器” -> 进入公共服务器或添加新服务器。</translation>
   </message>

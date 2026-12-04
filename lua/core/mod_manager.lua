@@ -102,6 +102,14 @@ function ModManager:loadPackages()
     end
   end
 
+  -- 小包名 -> 所属 mod 目录名
+  self.pkg2ext = {}
+  for ext, packs in pairs(self.extensions) do
+    for _, p in ipairs(packs) do
+      self.pkg2ext[p] = ext
+    end
+  end
+
   local completeLog
   if #self.extension_names > 0 then
     completeLog = string.format("[ModManager] Loaded %d extension(s):", #self.extension_names) ..
@@ -160,6 +168,13 @@ function ModManager:getBoardGame(name)
       name = "Room",
     }
   }
+end
+
+--- 返回小包所属的 mod 目录名
+---@param pkg_name string
+---@return string
+function ModManager:getExtensionName(pkg_name)
+  return (self.pkg2ext and self.pkg2ext[pkg_name]) or pkg_name
 end
 
 local TaskDef = require "core.task_def"

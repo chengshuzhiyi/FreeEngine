@@ -335,13 +335,25 @@ function Engine:canChain(nature)
   return ret and ret[2]
 end
 
+--- 判断一个小包（或它所属的 mod）是否被本房间禁用。
+---@param pkg_name string
+---@return boolean
+function Engine:isPackDisabled(pkg_name)
+  local r = self:currentRoom()
+  if not r then return false end
+  local disabled = r.disabled_packs or {}
+  if table.contains(disabled, pkg_name) then return true end
+  local ext = self.getExtensionName and self:getExtensionName(pkg_name) or pkg_name
+  return table.contains(disabled, ext)
+end
+
 --- 判断一个武将是否在本房间可用。
 ---@param g string @ 武将名
 function Engine:canUseGeneral(g)
   local r = self:currentRoom()
   local general = self.generals[g]
   if not general then return false end
-  return not table.contains(r.disabled_packs, general.package.name) and
+  return not self:isPackDisabled(general.package.name) and
     not table.contains(r.disabled_generals, g) and not general.hidden and not general.total_hidden
 end
 
@@ -659,7 +671,7 @@ function Engine:getAllCardIds(except)
   local result = {}
   for _, card in ipairs(self.cards) do
     if card.package and not (except and table.contains(except, card.id)) then
-      if not table.contains(self:currentRoom().disabled_packs, card.package.name) then
+      if not self:isPackDisabled(card.package.name) then
         table.insert(result, card.id)
       end
     end
@@ -677,7 +689,7 @@ function Engine:getAllCardNames(card_type, true_name, is_derived)
   local all_names = {}
   local basic, equip, normal_trick, delayed_trick = {}, {}, {}, {}
   for _, card in ipairs(self.cards) do
-    if not table.contains(self:currentRoom().disabled_packs, card.package.name) and (not card.is_derived or is_derived) then
+    if not self:isPackDisabled(card.package.name) and (not card.is_derived or is_derived) then
       if card.type == Card.TypeBasic then
         table.insertIfNeed(basic, true_name and card.trueName or card.name)
       elseif card.type == Card.TypeEquip then

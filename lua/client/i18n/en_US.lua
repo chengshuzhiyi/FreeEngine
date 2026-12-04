@@ -572,3 +572,25 @@ Fk:loadTranslationTable({
   ["##PindianCard"] = "%from point fights",
   ["##RecastCard"] = "%from recasts",
 }, "en_US")
+
+Fk:loadTranslationTable({
+  ["lunarltk"] = "LunarLTK",
+  ["Board Games"] = "Board Games",
+  ["LunarLTK Modes"] = "LunarLTK Modes",
+  ["Favorites"] = "Favorites",
+  ["Search mode or board game..."] = "Search modes or board games...",
+  ["Players"] = "Players",
+  ["Any players"] = "Any",
+  ["ModePlayersExact"] = "%1P",
+  ["ModePlayersRange"] = "%1–%2P",
+  ["ModePlayersPlus"] = "%1+P",
+  ["ModeSelected"] = "Selected",
+  ["Current Selection"] = "Selected",
+  ["View Rules"] = "Rules",
+  ["Mode Rules"] = "Rules",
+  ["No AI"] = "No AI",
+  ["No matching game modes"] = "No matching game modes",
+  ["No favorite game modes yet"] = "No favorite game modes yet",
+  ["Click the star on any card to pin your favorites"] = "Click the star on any card to pin your favorites",
+  ["Reset Filters"] = "Reset Filters",
+}, "en_US")

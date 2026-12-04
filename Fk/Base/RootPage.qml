@@ -124,6 +124,51 @@ W.PageBase {
     }
   }
 
+  Popup {
+    id: missingPackDialog
+    property var packs: []
+    modal: true
+    anchors.centerIn: parent
+    width: Math.min(460, Config.winWidth * 0.9)
+    height: Math.min(missingPackColumn.implicitHeight + 24, Config.winHeight * 0.9)
+    padding: 12
+    closePolicy: Popup.CloseOnEscape
+
+    contentItem: Column {
+      id: missingPackColumn
+      spacing: 8
+
+      Text {
+        width: missingPackDialog.width - 24
+        wrapMode: Text.WordWrap
+        text: qsTr("该房间需要以下扩展包，下载完成后需要重启客户端才能生效：")
+      }
+
+      Repeater {
+        model: missingPackDialog.packs
+        Text {
+          width: missingPackDialog.width - 24
+          elide: Text.ElideRight
+          text: "· " + modelData.name
+        }
+      }
+
+      Row {
+        spacing: 12
+
+        Button {
+          text: qsTr("取消")
+          onClicked: missingPackDialog.close()
+        }
+
+        Button {
+          text: qsTr("下载")
+          onClicked: root.downloadMissingPacks()
+        }
+      }
+    }
+  }
+
   ToastManager {
     id: toast
     anchors.fill: parent
@@ -246,6 +291,8 @@ W.PageBase {
       App.quitPage();
     }
 
+    Config.serverPackCatalog = [];
+    Config.serverPackSyncSupported = false;
     tryUpdatePackage();
   }
 
@@ -253,14 +300,50 @@ W.PageBase {
     sheduledDownload = data;
   }
 
+  function setPackCatalog(sender, data) {
+    Config.serverPackCatalog = data || [];
+    Config.serverPackSyncSupported = true;
+  }
+
+  function missingPacks(sender, data) {
+    const packs = (data && data.packs) || [];
+    if (packs.length === 0) return;
+    missingPackDialog.packs = packs;
+    missingPackDialog.open();
+  }
+
+  function downloadMissingPacks() {
+    const packs = missingPackDialog.packs.slice();
+    missingPackDialog.close();
+    if (packs.length === 0) return;
+    App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"),
+                     { pendingSummary: packs, syncMode: true });
+  }
+
   function tryUpdatePackage() {
-    if (sheduledDownload) {
-      mainStack.push(Qt.createComponent("Fk.Pages.Common", "PackageDownload"));
-      const downloadPage = mainStack.currentItem;
-      downloadPage.setPackages(sheduledDownload);
-      Pacman.loadSummary(JSON.stringify(sheduledDownload), true);
-      sheduledDownload = null;
+    if (!sheduledDownload) return;
+
+    const raw = sheduledDownload;
+    sheduledDownload = null;
+
+    // 兼容旧服务端的纯数组；新服务端为 { mode, packs }
+    let packs = raw;
+    let disableUnlisted = true;
+    if (!Array.isArray(raw)) {
+      packs = raw.packs || [];
+      // required 模式下只同步缺失的必需包，不要禁用玩家自己的其它扩展包
+      disableUnlisted = raw.mode !== "required";
     }
+
+    mainStack.push(Qt.createComponent("Fk.Pages.Common", "PackageDownload"));
+    const downloadPage = mainStack.currentItem;
+    downloadPage.syncMode = true;
+    downloadPage.setPackages(packs);
+    // 旧版客户端没有 supportsSelectiveSync，退化为原来的全量同步
+    if (!disableUnlisted && Pacman.supportsSelectiveSync === true)
+      Pacman.loadSummary(JSON.stringify(packs), true, false);
+    else
+      Pacman.loadSummary(JSON.stringify(packs), true);
   }
 
   function chat(sender, data) {
@@ -321,6 +404,8 @@ W.PageBase {
     addCallback(Command.AddTotalGameTime, addTotalGameTime);
 
     addCallback(Command.UpdatePackage, setDownloadData);
+    addCallback(Command.PackCatalog, setPackCatalog);
+    addCallback(Command.MissingPacks, missingPacks);
     addCallback(Command.BackToStart, backToStart);
 
     // FIXME: 放进一个Lobby和Room的共同基类内

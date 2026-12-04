@@ -11,3 +11,4 @@ MetroButton 1.0 MetroButton.qml
 Danmu 1.0 Danmu.qml
 TileButton 1.0 TileButton.qml
 GlowText 1.0 GlowText.qml
+ServerPackSettings 1.0 ServerPackSettings.qml

@@ -52,7 +52,7 @@ Fk:loadTranslationTable {
   ["UI settings"] = "UI设置",
   ["No available UI package"] = "无可用UI",
   ["Game UI settings"] = "游戏UI设置",
-  ["lunarltk"] = "新月杀",
+  ["lunarltk"] = "新月引擎",
   ["default"] = "默认",
   ["UI packages select"] = "设置UI",
 
@@ -286,24 +286,7 @@ Fk:loadTranslationTable {
   ["Note"] = "备注",
   ["About"] = "关于",
   ["about_freekill_description"] = [[
-# 关于新月杀
-
-以便于DIY为首要目的的开源三国杀游戏。
-
-项目链接： https://github.com/Notify-ctrl/FreeKill
-
-使用手册： https://fkbook-all-in-one.readthedocs.io
-
----
-
-作者： Notify Ho-spair
-
-开发者：聆听 RalphR Nyutanislavsky xxyheaven 妖梦厨 喑黒毀灭емо公主 木易流离 水天一色
-
-贡献者： 假象 deepskybird 板蓝根 s1134s 影月
-
-鸣谢： Mogara sumneko
-
+# 关于
   ]],
   ["about_qt_description"] = [[
 # 关于Qt
@@ -953,4 +936,35 @@ Fk:loadTranslationTable {
   ["##JudgeCard"] = "%arg判定",
   ["##PindianCard"] = "%from拼点",
   ["##RecastCard"] = "%from重铸",
+}
+
+-- package manager
+Fk:loadTranslationTable {
+  ["Search package..."] = "搜索扩展包…",
+  ["Select packs to install"] = "选择要安装的扩展包",
+  ["Install Marvel Packs"] = "安装漫威群英传",
+  ["Select All"] = "全选",
+  ["Installed"] = "已安装",
+  ["Install"] = "安装",
+}
+
+Fk:loadTranslationTable {
+  ["Board Games"] = "桌游",
+  ["LunarLTK Modes"] = "三国杀",
+  ["Favorites"] = "收藏",
+  ["Search mode or board game..."] = "搜索模式或桌游…",
+  ["Players"] = "人数",
+  ["Any players"] = "不限人数",
+  ["ModePlayersExact"] = "%1人",
+  ["ModePlayersRange"] = "%1–%2人",
+  ["ModePlayersPlus"] = "%1人+",
+  ["ModeSelected"] = "已选",
+  ["Current Selection"] = "当前已选",
+  ["View Rules"] = "查看规则",
+  ["Mode Rules"] = "规则说明",
+  ["No AI"] = "不支持人机",
+  ["No matching game modes"] = "没有找到匹配的游戏模式",
+  ["No favorite game modes yet"] = "暂无收藏的游戏模式",
+  ["Click the star on any card to pin your favorites"] = "点击卡片右上角星标即可收藏常用模式",
+  ["Reset Filters"] = "重置筛选",
 }

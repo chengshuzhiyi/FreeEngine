@@ -352,6 +352,21 @@ function SmartAI:handleAskForCardChosen(data)
   end
 end
 
+function SmartAI:handleAskForPoxi(data)
+  local poxi_type, poxi_data, extra_data, cancelable = data.type, data.data, data.extra_data, data.cancelable
+  local ai = self:findStrategyOfSkill(AI.PoxiStrategy, poxi_type)
+  if ai then
+    if self._debug then
+      verbose(1, "正在询问技能：%s, poxi_type：%s", ai.skill_name, poxi_type)
+    end
+    local ret, real_val = ai:makeReply(self)
+    if self._debug then
+      verbose(1, "%s: 思考结果是%s, 收益是%s", ai.skill_name, json.encode(ret), real_val)
+    end
+    return ret
+  end
+end
+
 function SmartAI:handleAskForSkillInvoke(data)
   local skillName, prompt = data[1], data[2]
   local ai = self:findStrategyOfSkill(AI.InvokeStrategy, skillName)
@@ -383,6 +398,21 @@ function SmartAI:handleAskForChoice(data)
     return ret or choices[1]
   else
     return choices[1]
+  end
+end
+
+function SmartAI:handleAskForChoices(data)
+  local choices, allChoices, minNum, maxNum, skillName, prompt = data[1], data[2], data[3][1], data[3][2], data[5], data[6]
+  local ai = self:findStrategyOfSkill(AI.ChoicesStrategy, skillName)
+  if ai then
+    if self._debug then
+      verbose(1, "正在询问技能：%s, 可选选项列表：%s, 最小选项数%s, 最大选项数%s", ai.skill_name, table.concat(choices, "+"), minNum, maxNum)
+    end
+    local ret, real_val = ai:makeReply(self)
+    if self._debug then
+      verbose(1, "%s: 思考结果是%s, 收益是%s", ai.skill_name, json.encode(ret), real_val)
+    end
+    return ret
   end
 end
 
@@ -525,7 +555,7 @@ function SmartAI:sortPlayers(tab, key, reverse)
 end
 
 ---@param card integer|Card
----@param key "keep_value"|"use_value"|nil
+---@param key "keep_value"|"use_value"|"use_priority"|nil
 ---@return number
 function SmartAI:getCardValue(card, key)
   if type(card) == "number" then
@@ -537,7 +567,13 @@ function SmartAI:getCardValue(card, key)
   local ret = 0
   if strategy then
     -- TODO: 可能可以是function
-    ret = strategy.keep_value
+    if key == "use_priority" then
+      ret = strategy.use_priority
+    elseif key == "use_value" then
+      ret = strategy.use_value
+    else
+      ret = strategy.keep_value
+    end
   end
 
   -- TODO: 可能可以类似状态技一样给Room挂点状态技性质策略
@@ -555,7 +591,7 @@ function SmartAI:sortCards(ids, key, reverse)
   -- 太阳神卡慢的点之一就是没有提前计算出结果
   local value_tab = {}
   for _, id in ipairs(ids) do
-    value_tab[id] = self:getCardValue(id)
+    value_tab[id] = self:getCardValue(id, key)
   end
 
   table.sort(ids, function(a, b)

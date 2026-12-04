@@ -86,9 +86,9 @@ QtObject {
   function searchAudioResourceByPath(path) {
     if (typeof Config !== "undefined" && Config.enabledResourcePacks) {
       for (const packName of Config.enabledResourcePacks) {
-        const resPath = `${Cpp.path}/resource_pak/${packName}${path}`;
+        const resPath = `${Cpp.path}/resource_pak/${packName}/${path.replace(/^\.?\//, "/")}`;
         if (Fs.exists(resPath)) {
-          return `./resource_pak/${packName}${path}`;
+          return `./resource_pak/${packName}/${path.replace(/^\.?\//, "/")}`;
         }
       }
     }

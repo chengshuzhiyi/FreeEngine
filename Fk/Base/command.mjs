@@ -29,6 +29,8 @@ export const UpdatePlayerNum = "UpdatePlayerNum";
 export const EnterRoom = "EnterRoom";
 
 // Package 包加载
+export const PackCatalog = "PackCatalog";
+export const MissingPacks = "MissingPacks";
 export const UpdatePackage = "UpdatePackage";
 export const UpdateBusyText = "UpdateBusyText";
 export const DownloadComplete = "DownloadComplete";

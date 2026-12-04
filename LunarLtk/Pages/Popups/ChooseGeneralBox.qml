@@ -123,7 +123,7 @@ GraphicsBox {
 
               Text {
                 anchors.centerIn: parent
-                text: String(root.dataModel.extraData.seatNumbers[index]) + "号位"
+                text: String(root.dataModel.extraData?.seatNumbers?.[index] ?? "") + "号位"
                 color: "#222222"
                 font.pixelSize: 14
                 font.bold: true

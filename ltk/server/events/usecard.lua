@@ -199,29 +199,6 @@ function UseCard:main()
     useCardData.card.skill:onUse(room, useCardData)
   end
 
-  if useCardData.card.type == Card.TypeEquip then
-    local targets = useCardData.tos
-    if #targets == 1 then
-      local target = targets[1]
-      local subType = useCardData.card.sub_type
-      local equipsExist = target:getEquipments(subType)
-
-      if useCardData.toPutSlot == nil and #equipsExist > 0 and not target:hasEmptyEquipSlot(subType) then
-        local choices = table.map(equipsExist, function(id, index)
-          return "#EquipmentChoice:" .. index .. "::" .. Fk:translate(Fk:getCardById(id).name)
-        end)
-        if target:hasEmptyEquipSlot(subType) then
-          table.insert(choices, target:getAvailableEquipSlots(subType)[1])
-        end
-        useCardData.toPutSlot = room:askToChoice(target, {
-          choices = choices,
-          skill_name = "replace_equip",
-          prompt = "#GameRuleReplaceEquipment",
-        })
-      end
-    end
-  end
-
   if logic:trigger(fk.PreCardUse, useCardData.from, useCardData) or useCardData.nullified then
     logic:breakEvent()
   end
@@ -370,6 +347,7 @@ function RespondCard:main()
     room:showVirtualCard(respondCardData.card, respondCardData.from, footnote, self.id)
   end
 
+  logic:trigger(fk.AfterCardRespondDeclared, from, respondCardData)
   logic:trigger(fk.CardResponding, from, respondCardData)
 end
 
@@ -835,9 +813,6 @@ end
 ---@param responseCardData RespondCardDataSpec
 function UseCardEventWrappers:responseCard(responseCardData)
   local new_data = RespondCardData:new(responseCardData)
-  -- if type(new_data.from) == "number" then
-  --   new_data:loadLegacy(responseCardData)
-  -- end
   return exec(RespondCard, new_data)
 end
 

@@ -67,17 +67,89 @@ function ClientBase:initialize(_client)
   self:addCallback("GameOver", self.gameOver)
 end
 
+--- 防御性清理传给 C++ Client::notifyUI (Lua::readValue) 的 Lua 表：
+--- FreeKill C++ Lua::readValue 在 #t == 0 时通过 lua_next 遍历并直接对键调用 lua_tolstring，
+--- 若表中存在数字键（例如稀疏数组经 CBOR 编解码变成 { [2] = ... }，或 0/负索引表），
+--- 会原地篡改栈上键类型，导致下一次 lua_next 抛出 "invalid key to 'next'" 崩溃。
+--- 仅在检测到危险的数字键或空洞数组时才分配清理后的浅拷贝，正常表零拷贝直通。
+local function sanitizeForNotifyUI(val, seen)
+  if type(val) ~= "table" then
+    return val
+  end
+  if getmetatable(val) ~= nil then
+    return val
+  end
+  seen = seen or {}
+  local cached = seen[val]
+  if cached ~= nil then
+    return cached
+  end
+
+  local len = #val
+  if len == 0 then
+    local needsCopy = false
+    for k, v in pairs(val) do
+      if type(k) == "number" then
+        needsCopy = true
+        break
+      end
+      if type(v) == "table" and getmetatable(v) == nil then
+        seen[val] = val
+        local nv = sanitizeForNotifyUI(v, seen)
+        if nv ~= v then
+          needsCopy = true
+          break
+        end
+      end
+    end
+    if not needsCopy then
+      seen[val] = val
+      return val
+    end
+    local out = {}
+    seen[val] = out
+    for k, v in pairs(val) do
+      local nk = type(k) == "number" and tostring(k) or k
+      out[nk] = sanitizeForNotifyUI(v, seen)
+    end
+    return out
+  else
+    local needsCopy = false
+    for i = 1, len do
+      local v = val[i]
+      if type(v) == "table" and getmetatable(v) == nil then
+        seen[val] = val
+        local nv = sanitizeForNotifyUI(v, seen)
+        if nv ~= v then
+          needsCopy = true
+          break
+        end
+      end
+    end
+    if not needsCopy then
+      seen[val] = val
+      return val
+    end
+    local out = {}
+    seen[val] = out
+    for i = 1, len do
+      out[i] = sanitizeForNotifyUI(val[i], seen)
+    end
+    return out
+  end
+end
+
 ---@param func fun(self, data)
 ---@param ui_func boolean?
 function ClientBase:addCallback(command, func, ui_func)
   self.callbacks[command] = ui_func and function(s, data)
     func(s, data)
-    self.client:notifyUI(command, data)
+    self.client:notifyUI(command, sanitizeForNotifyUI(data))
   end or func
 end
 
 function ClientBase:notifyUI(command, data)
-  self.client:notifyUI(command, data)
+  self.client:notifyUI(command, sanitizeForNotifyUI(data))
 end
 
 function ClientBase:startRecording()

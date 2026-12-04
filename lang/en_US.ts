@@ -78,7 +78,7 @@
   <name>ModInit</name>
   <message>
     <source>ModMaker</source>
-    <translation>新月杀Mod制作器 - 首页</translation>
+    <translation>新月引擎Mod制作器 - 首页</translation>
   </message>
   <message>
     <source>Delete</source>

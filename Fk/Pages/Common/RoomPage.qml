@@ -540,6 +540,8 @@ Item {
         model: ListModel {
           ListElement { name: "Audio Settings" }
           ListElement { name: "Control Settings" }
+          ListElement { name: "扩展包" }
+          Component.onCompleted: if (!Config.serverPackSyncSupported) remove(2)
         }
       }
 
@@ -552,6 +554,9 @@ Item {
         clip: true
         L.AudioSetting {}
         L.ControlSetting {}
+        ServerPackSettings {
+          onAboutToDownload: settingsDialog.close()
+        }
       }
     }
   }
