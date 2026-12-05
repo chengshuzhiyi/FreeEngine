@@ -157,6 +157,8 @@ QtObject {
   // 服务器可用的扩展包目录：[{ name, url, hash, label, labelEn, packages, modes, boardGames, deps, ... }]
   property var serverPackCatalog: []
   property bool serverPackSyncSupported: false
+  // 被服务器目录自动停用（非玩家手动禁用）的本地扩展，服务器重新提供时自动恢复启用
+  property list<string> autoDisabledPacks: []
 
   function installedPacks() {
     try {
@@ -293,6 +295,7 @@ QtObject {
     enabledResourcePacks = conf.enabledResourcePacks ?? [];
     enabledUIPackages = conf.enabledUIPackages ?? {};
     enabledSkins = conf.enabledSkins ?? {};
+    autoDisabledPacks = conf.autoDisabledPacks ?? [];
   }
 
   function saveConf() {
@@ -346,6 +349,7 @@ QtObject {
     conf.enabledResourcePacks = enabledResourcePacks;
     conf.enabledUIPackages = enabledUIPackages;
     conf.enabledSkins = enabledSkins;
+    conf.autoDisabledPacks = autoDisabledPacks;
 
     Cpp.saveConf(JSON.stringify(conf, undefined, 2));
   }

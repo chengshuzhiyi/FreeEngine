@@ -103,7 +103,8 @@ QtObject {
     revision++;
   }
 
-  // 沿旧版全量同步的做法：服务器没有的本地扩展在下次启动时不再加载
+  // 沿旧版全量同步的做法：服务器没有的本地扩展在下次启动时不再加载。
+  // 只记录由这里自动停用的包；服务器之后重新提供时自动恢复，避免连带影响其它服务器与单机。
   function disableUnlistedLocalPacks() {
     const cat = Config.serverPackCatalog || [];
     if (cat.length === 0) return;
@@ -127,16 +128,68 @@ QtObject {
     } catch (e) {
       return;
     }
+    const enabled = {};
+    for (let i = 0; i < list.length; i++) {
+      const name = list[i] && String(list[i].name || "");
+      if (name) enabled[name] = true;
+    }
+
+    // 之前被本机制停用、现在服务器又提供的扩展：恢复启用（玩家手动禁用的不会进这个列表）
+    const auto = Config.autoDisabledPacks || [];
+    const stillAuto = [];
+    let reEnabled = 0;
+    if (auto.length > 0) {
+      const installed = installedMap();
+      for (let i = 0; i < auto.length; i++) {
+        const name = String(auto[i] || "");
+        if (!name) continue;
+        if (allowed[name]) {
+          if (!enabled[name] && installed[name]) {
+            Pacman.enablePack(name);
+            reEnabled++;
+          }
+        } else {
+          stillAuto.push(name);
+        }
+      }
+    }
+
     const extra = [];
     for (let i = 0; i < list.length; i++) {
       const name = list[i] && String(list[i].name || "");
       if (name && !allowed[name]) extra.push(name);
     }
-    if (extra.length === 0) return;
 
-    for (let i = 0; i < extra.length; i++) Pacman.disablePack(extra[i]);
-    console.warn("[PackSync] disabled local packs not provided by server:", extra.join(","));
-    App.showToast(tr("PackSyncUnlistedDisabled").arg(extra.length));
+    if (extra.length > 0) {
+      for (let i = 0; i < extra.length; i++) Pacman.disablePack(extra[i]);
+      console.warn("[PackSync] disabled local packs not provided by server:", extra.join(","));
+      App.showToast(tr("PackSyncUnlistedDisabled").arg(extra.length));
+    }
+    if (reEnabled > 0) {
+      console.warn("[PackSync] re-enabled local packs provided by server again:", reEnabled);
+      App.showToast(tr("PackSyncUnlistedReenabled").arg(reEnabled));
+    }
+
+    if (extra.length === 0 && reEnabled === 0 && auto.length === stillAuto.length) return;
+
+    const seen = {};
+    const merged = [];
+    for (let i = 0; i < stillAuto.length; i++) {
+      if (!seen[stillAuto[i]]) {
+        seen[stillAuto[i]] = true;
+        merged.push(stillAuto[i]);
+      }
+    }
+    for (let i = 0; i < extra.length; i++) {
+      if (!seen[extra[i]]) {
+        seen[extra[i]] = true;
+        merged.push(extra[i]);
+      }
+    }
+    Config.autoDisabledPacks = merged;
+    try {
+      Config.saveConf();
+    } catch (e) {}
   }
 
   function resetSession() {
@@ -208,6 +261,9 @@ QtObject {
     "PackSyncDonePill": "%1 个扩展包已下载就绪",
     "PackSyncCoreChangedPill": "核心包已更新，需退出游戏重连",
     "PackSyncUnlistedDisabled": "已停用服务器未提供的本地扩展（%1 个），退出游戏重连后生效",
+    "PackSyncUnlistedReenabled": "已重新启用服务器提供的本地扩展（%1 个），退出游戏重连后生效",
+    "PackSyncUnlistedCardRestart": "本机加载了服务器未提供的卡牌扩展，卡牌编号可能错乱，请退出游戏重连后再开始游戏",
+    "PackSyncUnlistedCardRestartBanner": "本机加载了服务器未提供的卡牌扩展（%1 个），卡牌编号可能错乱，请退出游戏重连后再准备或开始游戏",
     "PackSyncErrorPill": "%1 个扩展包下载失败，点击查看",
     "PackSyncQuitGame": "退出游戏重连",
     "PackSyncWaitGameOver": "对局结束后可退出游戏重连生效",
@@ -294,6 +350,9 @@ QtObject {
     "PackSyncDonePill": "%1 pack(s) ready",
     "PackSyncCoreChangedPill": "Core updated; quit and reconnect",
     "PackSyncUnlistedDisabled": "Disabled %1 local pack(s) not provided by this server; quit and reconnect to apply",
+    "PackSyncUnlistedReenabled": "Re-enabled %1 local pack(s) now provided by this server; quit and reconnect to apply",
+    "PackSyncUnlistedCardRestart": "Local card packs not provided by this server are loaded. Quit the game and reconnect before starting to avoid card ID mismatches.",
+    "PackSyncUnlistedCardRestartBanner": "%1 local card pack(s) not provided by this server are loaded. Quit the game and reconnect before readying or starting to avoid card ID mismatches.",
     "PackSyncErrorPill": "%1 pack(s) failed — click for details",
     "PackSyncQuitGame": "Quit & Reconnect",
     "PackSyncWaitGameOver": "Quit and reconnect after this match ends",
@@ -735,7 +794,8 @@ QtObject {
   //   optional  —— 房间会启用、但本机缺失时自动加入禁用表（桌游 DLC、三国杀额外扩展）
   function requiredPacksForRoom(gameMode, disabledPack) {
     if (!Config.serverPackSyncSupported) {
-      return { mandatory: [], optional: [], required: [], hasCardIdAlignmentExtra: false };
+      return { mandatory: [], optional: [], required: [], hasCardIdAlignmentExtra: false,
+               maxCardOrder: -1, boardGameName: null };
     }
     const cat = Config.serverPackCatalog || [];
     const disabledSet = {};
@@ -899,6 +959,8 @@ QtObject {
       optional: optionalList,
       required: expandWithDeps(requiredList),
       hasCardIdAlignmentExtra: hasCardIdAlignmentExtra,
+      maxCardOrder: maxCardOrder,
+      boardGameName: bgName,
     };
   }
 
@@ -916,6 +978,69 @@ QtObject {
       packs: missing,
       hasCardIdAlignmentExtra: req.hasCardIdAlignmentExtra && missing.length > 0,
     };
+  }
+
+  // 开局闸门只看强制项：服务端 requiredPacks、模式所属扩展及其硬依赖。
+  // 房间 disabledPack（含禁将方案）不代表包本身缺失/需要卸载，不能用来反推启用集合，
+  // 否则会把房主/玩家本地明明装了的扩展误判为未安装而拦住开局。
+  function missingMandatoryPacks(gameMode) {
+    if (!Config.serverPackSyncSupported) return [];
+    const plan = requiredPacksForRoom(gameMode, []);
+    const map = installedMap();
+    return plan.mandatory.filter(e => effectiveStatus(e, map) !== "ready");
+  }
+
+  // 本次会话已加载、但服务器目录未提供的非内置卡牌扩展。
+  // card.id 在加载期连续分配，多余的卡牌包会让之后加载的卡牌包 id 整体后移，
+  // 与服务端不一致；需要退出游戏重连（届时停用已生效）后再开局。
+  function loadedUnlistedCardPacks() {
+    if (!Config.serverPackSyncSupported) return [];
+    if (typeof Lua === "undefined" || typeof Lua.fn !== "function") return [];
+    const catalogExts = [];
+    const cat = Config.serverPackCatalog || [];
+    for (let i = 0; i < cat.length; i++) {
+      if (cat[i] && cat[i].name) catalogExts.push(String(cat[i].name));
+    }
+    const hidden = (Config.serverHiddenPacks || []).map(String).join(",");
+    try {
+      const csv = Lua.fn(`function(catalogCsv, hiddenCsv)
+        local builtinExts = { "standard", "standard_cards", "maneuvering", "test", "freekill-core" }
+        local allowedExt, allowedPkg = {}, {}
+        for _, e in ipairs(builtinExts) do
+          allowedExt[e] = true
+          for _, pk in ipairs(Fk.extensions[e] or {}) do allowedPkg[pk] = true end
+        end
+        for n in string.gmatch(catalogCsv, "[^,]+") do allowedExt[n] = true end
+        for n in string.gmatch(hiddenCsv, "[^,]+") do allowedExt[n] = true end
+        local out = {}
+        for _, pk in ipairs(Fk.package_names or {}) do
+          local p = Fk.packages and Fk.packages[pk]
+          if p and p.type == 2 and p.cards and #p.cards > 0 and not allowedPkg[pk] then
+            local ext = (Fk.pkg2ext and Fk.pkg2ext[pk]) or pk
+            if not allowedExt[ext] then out[#out + 1] = pk end
+          end
+        end
+        return table.concat(out, ",")
+      end`)(catalogExts.join(","), hidden);
+      if (typeof csv !== "string" || csv === "") return [];
+      return csv.split(",").filter(n => n.length > 0);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // 房间会用到扩展卡牌包，而本机本次会话多加载了服务器没有的卡牌包时，卡牌编号可能错位。
+  function hasUnlistedCardPackRisk(gameMode, disabledPack) {
+    if (!Config.serverPackSyncSupported) return false;
+    const plan = requiredPacksForRoom(gameMode, Array.isArray(disabledPack) ? disabledPack : []);
+    if (!plan) return false;
+    const usesCardPack =
+      (typeof plan.maxCardOrder === "number" && plan.maxCardOrder >= 0)
+      || (plan.boardGameName && plan.boardGameName !== "lunarltk"
+          && Array.isArray(plan.required)
+          && plan.required.some(e => e && e.hasCardPack === true));
+    if (!usesCardPack) return false;
+    return loadedUnlistedCardPacks().length > 0;
   }
 
   // 创建/修改房间时自动加入禁用表的扩展包：

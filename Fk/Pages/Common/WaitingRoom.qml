@@ -27,12 +27,16 @@ W.PageBase {
   property bool playersAltered: false // 有人加入或离开房间
   property var roomMissingPacks: []
   property bool roomHasCardIdExtra: false
+  property bool roomUnlistedCardRisk: false
+  property int roomUnlistedCardCount: 0
   property string currentGameMode: ""
 
   function refreshRoomMissingPacks() {
     if (!Config.serverPackSyncSupported) {
       roomMissingPacks = [];
       roomHasCardIdExtra = false;
+      roomUnlistedCardRisk = false;
+      roomUnlistedCardCount = 0;
       return;
     }
     const data = (PackSync.roomSettings && PackSync.roomSettings.gameMode)
@@ -41,6 +45,8 @@ W.PageBase {
     if (!data || !data.gameMode) {
       roomMissingPacks = [];
       roomHasCardIdExtra = false;
+      roomUnlistedCardRisk = false;
+      roomUnlistedCardCount = 0;
       return;
     }
     currentGameMode = data.gameMode;
@@ -48,6 +54,8 @@ W.PageBase {
     const check = PackSync.missingPacksForRoom(data.gameMode, disabledPack);
     roomMissingPacks = check.packs;
     roomHasCardIdExtra = check.hasCardIdAlignmentExtra;
+    roomUnlistedCardCount = PackSync.loadedUnlistedCardPacks().length;
+    roomUnlistedCardRisk = PackSync.hasUnlistedCardPackRisk(data.gameMode, disabledPack);
     if (check.packs.length > 0) {
       // 便于排查：若这里 disabled 数量为 0，说明服务端回显的房间设置里丢失了禁用表
       console.log("[PackSync] room missing packs:", data.gameMode,
@@ -476,7 +484,8 @@ W.PageBase {
 
   Rectangle {
     id: missingPacksBanner
-    visible: Config.serverPackSyncSupported && roomScene.roomMissingPacks.length > 0
+    visible: Config.serverPackSyncSupported
+      && (roomScene.roomMissingPacks.length > 0 || roomScene.roomUnlistedCardRisk)
     z: 18
     anchors.left: roomArea.left
     anchors.right: roomArea.right
@@ -499,7 +508,9 @@ W.PageBase {
 
       Text {
         Layout.fillWidth: true
-        text: PackSync.tr("PackSyncWaitingBanner").arg(roomScene.roomMissingPacks.length)
+        text: roomScene.roomUnlistedCardRisk
+          ? PackSync.tr("PackSyncUnlistedCardRestartBanner").arg(roomScene.roomUnlistedCardCount)
+          : PackSync.tr("PackSyncWaitingBanner").arg(roomScene.roomMissingPacks.length)
         font.pixelSize: 13
         font.bold: true
         color: "#92400E"
@@ -507,6 +518,7 @@ W.PageBase {
       }
 
       PackActionButton {
+        visible: !roomScene.roomUnlistedCardRisk
         compact: true
         primary: true
         accentColor: "#D97706"
@@ -643,8 +655,12 @@ W.PageBase {
       W.ButtonContent {
         text: isReady ? Lua.tr("Cancel Ready") : Lua.tr("Ready")
         visible: !isOwner && !roomScene.isRoomObserver
-        enabled: !opTimer.running
+        enabled: !opTimer.running && !roomScene.roomUnlistedCardRisk
         onClicked: {
+          if (roomScene.roomUnlistedCardRisk) {
+            App.showToast(PackSync.tr("PackSyncUnlistedCardRestart"));
+            return;
+          }
           opTimer.start();
           Cpp.notifyServer("Ready", "");
         }
@@ -668,8 +684,12 @@ W.PageBase {
       W.ButtonContent {
         text: Lua.tr("Start Game")
         visible: isOwner && isFull && !Config.observing
-        enabled: isAllReady
+        enabled: isAllReady && !roomScene.roomUnlistedCardRisk
         onClicked: {
+          if (roomScene.roomUnlistedCardRisk) {
+            App.showToast(PackSync.tr("PackSyncUnlistedCardRestart"));
+            return;
+          }
           Cpp.notifyServer("StartGame", "");
         }
       }
@@ -771,7 +791,8 @@ W.PageBase {
     }
     roomScene.isAllReady = allReady;
 
-    if (roomScene.isAllReady && roomScene.isOwner && !isRoomObserver && Cpp.quickStartMode) {
+    if (roomScene.isAllReady && roomScene.isOwner && !isRoomObserver
+        && Cpp.quickStartMode && !roomScene.roomUnlistedCardRisk) {
       Cpp.notifyServer("StartGame", "");
     }
   }
@@ -929,7 +950,7 @@ W.PageBase {
     for (const d of datalist) {
       if (d.id === Self.id) {
         roomScene.isOwner = d.isOwner;
-        if (!d.isOwner && !d.ready && !Config.observing) {
+        if (!d.isOwner && !d.ready && !Config.observing && !roomScene.roomUnlistedCardRisk) {
           Cpp.notifyServer("Ready", "");
         }
       } else {
@@ -973,17 +994,22 @@ W.PageBase {
     if (!Config.serverPackSyncSupported) {
       console.log("[PackSync] startGame: server pack catalog unavailable, pack check skipped");
     } else if (settings) {
-      const missing = PackSync.missingPacksForRoom(
-        settings.gameMode, PackSync.normalizeDisabledPack(settings.disabledPack));
-      if (missing.packs.length > 0) {
+      const missing = PackSync.missingMandatoryPacks(settings.gameMode);
+      if (missing.length > 0) {
         console.log("[PackSync] startGame blocked, missing:",
-                    missing.packs.map(e => e.name).join(","));
+                    missing.map(e => e.name).join(","));
         PackSync.promptMissingPacks({
           gameMode: settings.gameMode,
           reason: "start_game",
-          packs: missing.packs,
-          hasCardIdAlignmentExtra: missing.hasCardIdAlignmentExtra,
+          packs: missing,
+          hasCardIdAlignmentExtra: false,
         });
+        Cpp.notifyServer("QuitRoom", "");
+        return;
+      }
+      if (PackSync.hasUnlistedCardPackRisk(settings.gameMode,
+            PackSync.normalizeDisabledPack(settings.disabledPack))) {
+        App.showToast(PackSync.tr("PackSyncUnlistedCardRestart"));
         Cpp.notifyServer("QuitRoom", "");
         return;
       }

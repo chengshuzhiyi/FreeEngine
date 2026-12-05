@@ -20,27 +20,6 @@ ClientPlayer = require "ltk.client.clientplayer"
 local ClientBase = Fk.Base.ClientBase
 Client:include(ClientBase)
 
-local unknown_skill_logged = {}
-local function reportUnknownSkill(skill_name)
-  if not skill_name or unknown_skill_logged[skill_name] then return end
-  unknown_skill_logged[skill_name] = true
-  if fk and fk.qInfo then
-    fk.qInfo(("[Skill] 客户端缺少技能 '%s' 的定义：扩展包缺失或版本不一致")
-      :format(tostring(skill_name)))
-  end
-end
-
--- 只加载本房间实际启用的扩展包的技能
-local function isSkillPackDisabled(skill)
-  local pkg = skill and skill.package
-  if not pkg then return false end
-  local disabled = ClientInstance and ClientInstance.disabled_packs
-  if type(disabled) ~= "table" then return false end
-  if table.contains(disabled, pkg.name) then return true end
-  local ext = (Fk.pkg2ext and Fk.pkg2ext[pkg.name]) or pkg.extensionName
-  return ext ~= nil and table.contains(disabled, ext)
-end
-
 function Client:initialize(_client)
   AbstractRoom.initialize(self)
   ClientBase.initialize(self, _client)
@@ -681,7 +660,7 @@ end
 ---@param pid integer @ 技能拥有角色id
 ---@param skill Skill @ 要更新的技能
 function Client:updateLimitSkill(pid, skill)
-  if not skill or not skill.visible then return end
+  if not skill.visible then return end
   local player = ClientInstance:getPlayerById(pid)
   local times = -2
   local skill_name = skill:getSkeleton().name
@@ -714,10 +693,6 @@ function Client:loseSkill(data)
   local id, skill_name, fake = data[1], data[2], data[3]
   local target = self:getPlayerById(id)
   local skill = Fk.skills[skill_name]
-  if not skill or not target then
-    reportUnknownSkill(skill_name)
-    return
-  end
 
   if fake then
     target:loseFakeSkill(skill)
@@ -773,11 +748,6 @@ function Client:addSkill(data)
   local id, skill_name, fake = data[1], data[2], data[3]
   local target = self:getPlayerById(id)
   local skill = Fk.skills[skill_name]
-  if not skill or not target then
-    reportUnknownSkill(skill_name)
-    return
-  end
-  if isSkillPackDisabled(skill) then return end
 
   if fake then
     target:addFakeSkill(skill)
@@ -839,19 +809,16 @@ function Client:prelightSkill(data)
 
   local skill_name, isPrelight = data[1], data[2]
   local skill = Fk.skills[skill_name]
-  if skill and isSkillPackDisabled(skill) then return end
-  if skill then
-    Self.prelighted_skills = Self.prelighted_skills or {}
-    if isPrelight then
-      table.insertIfNeed(Self.prelighted_skills, skill)
-      for _, s in ipairs(skill.related_skills) do
-        table.insertIfNeed(Self.prelighted_skills, s)
-      end
-    else
-      table.removeOne(Self.prelighted_skills, skill)
-      for _, s in ipairs(skill.related_skills) do
-        table.removeOne(Self.prelighted_skills, s)
-      end
+  Self.prelighted_skills = Self.prelighted_skills or {}
+  if isPrelight then
+    table.insertIfNeed(Self.prelighted_skills, skill)
+    for _, s in ipairs(skill.related_skills) do
+      table.insertIfNeed(Self.prelighted_skills, s)
+    end
+  else
+    table.removeOne(Self.prelighted_skills, skill)
+    for _, s in ipairs(skill.related_skills) do
+      table.removeOne(Self.prelighted_skills, s)
     end
   end
   self:notifyUI("PrelightSkill", data)
@@ -861,11 +828,6 @@ function Client:addStatusSkill(data)
   -- jsonData: [ string skill_name ]
   local skill_name = data[1]
   local skill = Fk.skills[skill_name]
-  if not skill then
-    reportUnknownSkill(skill_name)
-    return
-  end
-  if isSkillPackDisabled(skill) then return end
   self.status_skills[skill.class] = self.status_skills[skill.class] or {}
   table.insertIfNeed(self.status_skills[skill.class], skill)
 end
@@ -880,17 +842,8 @@ end
 
 function Client:askForUseActiveSkill(data)
   -- jsonData: [ string skill_name, string prompt, bool cancelable. json extra_data ]
-  local skill = Fk.skills[data[1]]
-  if not skill then
-    reportUnknownSkill(data[1])
-    self:notifyUI("ReplyToServer", "__cancel")
-    return
-  end
-  if isSkillPackDisabled(skill) then
-    self:notifyUI("ReplyToServer", "__cancel")
-    return
-  end
   local extra_data = data[4]
+  local skill = Fk.skills[data[1]]
   skill._extra_data = extra_data
   Fk.currentResponseReason = extra_data.skillName
 
