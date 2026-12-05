@@ -99,7 +99,44 @@ QtObject {
     const normalized = normalizeData(rawData);
     Config.serverPackCatalog = Array.isArray(normalized) ? normalized : [];
     Config.serverPackSyncSupported = true;
+    disableUnlistedLocalPacks();
     revision++;
+  }
+
+  // 沿旧版全量同步的做法：服务器没有的本地扩展在下次启动时不再加载
+  function disableUnlistedLocalPacks() {
+    const cat = Config.serverPackCatalog || [];
+    if (cat.length === 0) return;
+
+    const allowed = {
+      "freekill-core": true,
+      "standard": true,
+      "standard_cards": true,
+      "maneuvering": true,
+      "test": true,
+    };
+    for (let i = 0; i < cat.length; i++) {
+      if (cat[i] && cat[i].name) allowed[String(cat[i].name)] = true;
+    }
+    const hidden = Config.serverHiddenPacks || [];
+    for (let i = 0; i < hidden.length; i++) allowed[String(hidden[i])] = true;
+
+    let list = [];
+    try {
+      list = JSON.parse(Pacman.getPackSummary() || "[]");
+    } catch (e) {
+      return;
+    }
+    const extra = [];
+    for (let i = 0; i < list.length; i++) {
+      const name = list[i] && String(list[i].name || "");
+      if (name && !allowed[name]) extra.push(name);
+    }
+    if (extra.length === 0) return;
+
+    for (let i = 0; i < extra.length; i++) Pacman.disablePack(extra[i]);
+    console.warn("[PackSync] disabled local packs not provided by server:", extra.join(","));
+    App.showToast(tr("PackSyncUnlistedDisabled").arg(extra.length));
   }
 
   function resetSession() {
@@ -170,6 +207,7 @@ QtObject {
     "PackSyncDownloadingPill": "下载扩展包 (%1/%2)：%3",
     "PackSyncDonePill": "%1 个扩展包已下载就绪",
     "PackSyncCoreChangedPill": "核心包已更新，需退出游戏重连",
+    "PackSyncUnlistedDisabled": "已停用服务器未提供的本地扩展（%1 个），退出游戏重连后生效",
     "PackSyncErrorPill": "%1 个扩展包下载失败，点击查看",
     "PackSyncQuitGame": "退出游戏重连",
     "PackSyncWaitGameOver": "对局结束后可退出游戏重连生效",
@@ -255,6 +293,7 @@ QtObject {
     "PackSyncDownloadingPill": "Downloading (%1/%2): %3",
     "PackSyncDonePill": "%1 pack(s) ready",
     "PackSyncCoreChangedPill": "Core updated; quit and reconnect",
+    "PackSyncUnlistedDisabled": "Disabled %1 local pack(s) not provided by this server; quit and reconnect to apply",
     "PackSyncErrorPill": "%1 pack(s) failed — click for details",
     "PackSyncQuitGame": "Quit & Reconnect",
     "PackSyncWaitGameOver": "Quit and reconnect after this match ends",
@@ -323,9 +362,44 @@ QtObject {
   function installedMap() {
     const map = {};
     const list = Config.installedPacks();
+    // 数据库中 enabled=1 但目录已被删除的残留记录不算已安装
+    let alive = null;
+    if (typeof Lua !== "undefined" && Lua.fn) {
+      const names = [];
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i];
+        if (it && it.name && isEntryEnabled(it)) names.push(String(it.name));
+      }
+      if (names.length > 0) {
+        try {
+          const joined = Lua.fn(`function(csv)
+            local out = {}
+            for n in string.gmatch(csv, "[^,]+") do
+              if FileIO.isDir("packages/" .. n) and FileIO.exists("packages/" .. n .. "/init.lua") then
+                out[#out + 1] = n
+              end
+            end
+            return table.concat(out, ",")
+          end`)(names.join(","));
+          if (typeof joined === "string") {
+            alive = {};
+            const parts = joined.split(",");
+            for (let i = 0; i < parts.length; i++) {
+              if (parts[i]) alive[parts[i]] = true;
+            }
+          }
+        } catch (e) {
+          alive = null;
+        }
+      }
+    }
     for (let i = 0; i < list.length; i++) {
       const it = list[i];
       if (it && it.name) {
+        const n = String(it.name);
+        const bundled = n === "freekill-core" || n === "standard"
+                        || n === "standard_cards" || n === "maneuvering" || n === "test";
+        if (alive && !bundled && isEntryEnabled(it) && !alive[n]) continue;
         map[it.name] = it;
       }
     }
@@ -676,15 +750,21 @@ QtObject {
     }
 
     const modeInfo = findModeCatalogInfo(gameMode);
-    let bgName = "lunarltk";
+    let bgName = null;
     if (modeInfo) {
       mandatory[modeInfo.entry.name] = true;
       bgName = modeInfo.mode.gameName || "lunarltk";
     } else if (gameMode && typeof Lua !== "undefined" && Lua.fn) {
       try {
         const localBg = Lua.fn(`function(m)
+          local gm = Fk.game_modes and Fk.game_modes[m]
+          if gm then
+            if gm.game_name and gm.game_name ~= "" then return gm.game_name end
+            return "lunarltk"
+          end
           local bg = Fk:getBoardGame(m)
-          return bg and bg.name or "lunarltk"
+          if bg and bg.name and bg.name ~= "lunarltk" then return bg.name end
+          return nil
         end`)(gameMode);
         if (localBg) bgName = localBg;
       } catch (e) {}
@@ -693,7 +773,10 @@ QtObject {
     const optional = {};
     let maxCardOrder = -1;
 
-    if (bgName !== "lunarltk") {
+    if (bgName === null) {
+      // 无法判定桌游（模式不在服务器目录、本地也没有）时只要求默认必需包与模式所属扩展，
+      // 不能按三国杀全集兜底，否则会把独立桌游误报成缺一堆三国杀包
+    } else if (bgName !== "lunarltk") {
       // 独立桌游：模式所属扩展 + 依赖是强制项；其余 DLC 全部可选，缺失自动禁用
       const bgList = boardGameExts(bgName);
       for (let i = 0; i < bgList.length; i++) {

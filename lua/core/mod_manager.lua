@@ -132,6 +132,8 @@ function ModManager:loadPackages()
   end
 
   local origRequire = require
+  local origPcall, origXpcall = pcall, xpcall
+  local unpackRet = table.unpack or unpack
 
   for _, dir in ipairs(directories) do
     if (not string.find(dir, ".disabled")) and not table.contains(_disable_packs, dir)
@@ -150,8 +152,9 @@ function ModManager:loadPackages()
       local prevMini = countTableKeys(self.mini_games)
 
       local deps = {}
-      require = function(modname)
-        if type(modname) == "string" then
+      local softRequire = false
+      local function depsRequire(modname)
+        if type(modname) == "string" and not softRequire then
           local dep = modname:match("^packages%.([^%.]+)") or modname:match("^packages/([^/]+)")
           if dep and dep ~= dir and not builtinExts[dep] then
             table.insertIfNeed(deps, dep)
@@ -159,9 +162,30 @@ function ModManager:loadPackages()
         end
         return origRequire(modname)
       end
+      require = depsRequire
+      pcall = function(f, ...)
+        if f == depsRequire then
+          softRequire = true
+          local ret = { origPcall(f, ...) }
+          softRequire = false
+          return unpackRet(ret)
+        end
+        return origPcall(f, ...)
+      end
+      xpcall = function(f, handler, ...)
+        if f == depsRequire then
+          softRequire = true
+          local ret = { origXpcall(f, handler, ...) }
+          softRequire = false
+          return unpackRet(ret)
+        end
+        return origXpcall(f, handler, ...)
+      end
 
       local pack = Pcall(origRequire, string.format("packages.%s", dir))
       require = origRequire
+      pcall = origPcall
+      xpcall = origXpcall
 
       -- Note that instance of Package is a table too
       -- so dont use type(pack) == "table" here
@@ -380,7 +404,7 @@ function ModManager:getPackMetadata()
             if not seenModes[gm.name] then
               seenModes[gm.name] = true
               local bg = self:getBoardGame(gm.name)
-              local gameName = (bg and bg.name) or gm.game_name or "lunarltk"
+              local gameName = (gm.game_name and gm.game_name ~= "") and gm.game_name or (bg and bg.name) or "lunarltk"
               table.insert(modes, {
                 name = gm.name,
                 label = trExact(gm.name, "zh_CN"),
@@ -401,7 +425,7 @@ function ModManager:getPackMetadata()
         if gm and not seenModes[modeName] then
           seenModes[modeName] = true
           local bg = self:getBoardGame(gm.name)
-          local gameName = (bg and bg.name) or gm.game_name or "lunarltk"
+          local gameName = (gm.game_name and gm.game_name ~= "") and gm.game_name or (bg and bg.name) or "lunarltk"
           table.insert(modes, {
             name = gm.name,
             label = trExact(gm.name, "zh_CN"),
@@ -458,7 +482,7 @@ function ModManager:getPackMetadata()
   local modeDisabled = {}
   for modeName, gm in pairs(self.game_modes or {}) do
     local bg = self:getBoardGame(modeName)
-    local bgName = (bg and bg.name) or gm.game_name or "lunarltk"
+    local bgName = (gm.game_name and gm.game_name ~= "") and gm.game_name or (bg and bg.name) or "lunarltk"
     modeToBoardGame[modeName] = bgName
     modeToExt[modeName] = (self.mode2ext and self.mode2ext[modeName]) or "freekill-core"
 
