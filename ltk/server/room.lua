@@ -1292,7 +1292,7 @@ function Room:askToChooseGeneral(player, params)
   local defaultChoice = rule.default_choice(generals, extra_data)
 
   local req = Request:new(player, command)
-  req.timeout = self:getSettings('generalTimeout')
+  req.timeout = self:getSettings("generalTimeout")
   local data = {
     generals,
     n,
@@ -1305,6 +1305,12 @@ function Room:askToChooseGeneral(player, params)
   req:setData(player, data)
   req:setDefaultReply(player, defaultChoice)
   local choices = req:getResult(player)
+  if not self:getSettings("enableFreeAssign") and
+    table.find(choices, function (choice)
+      return not Fk:canUseGeneral(choice)
+    end) then
+    choices = defaultChoice
+  end
   if #choices == 1 then return choices[1] end
   return choices
 end
@@ -1355,6 +1361,7 @@ function Room:askToChooseIniticalGeneral(player, params)
   local generalNum = params.isLord and (#targets * (params.num + params.lordNum) * double) or (#targets * params.num * double)
   local generals = params.generals or self:getNGenerals(generalNum)
   local req = Request:new(targets, "CustomDialog")
+  local defaultReply = {}
   for i, pl in ipairs(targets) do
     local arg
     if params.generals then
@@ -1418,12 +1425,14 @@ function Room:askToChooseIniticalGeneral(player, params)
     req.focus_text = "AskForGeneral"
     req.timeout = self:getSettings('generalTimeout')
     req:setData(pl, dat)
-    req:setDefaultReply(pl, {table.concat(self:tableRandomPick(arg, double), ","), "kingdom,"})
+    defaultReply[pl] = { table.concat(self:tableRandomPick(arg, double), ","), "kingdom," }
+    req:setDefaultReply(pl, defaultReply[pl])
     if params.isHeg then
       for _, g in ipairs(arg) do
         if table.find(arg, function (g2)
           if Fk:canMatchInHegemony(g, g2, params.enabledKingdoms) then
-            req:setDefaultReply(pl, {table.concat({g, g2}, ","), "kingdom,"})
+            defaultReply[pl] = { table.concat({ g, g2 }, ","), "kingdom," }
+            req:setDefaultReply(pl, defaultReply[pl])
             return true
           end
         end) then
@@ -1439,6 +1448,12 @@ function Room:askToChooseIniticalGeneral(player, params)
   for _, pl in ipairs(targets) do
     local result = req:getResult(pl)
     local g_data = string.split(result[1], ",")
+    if not self:getSettings("enableFreeAssign") and
+      table.find(g_data, function (g)
+        return not Fk:canUseGeneral(g)
+      end) then
+      g_data = string.split(defaultReply[pl][1], ",")
+    end
     local extra_data = string.split(result[2], ",")
     local ava_kingdoms = Fk:getKingdomsNeedToChoose(g_data[1])
     if params.isHeg then ava_kingdoms = Fk:getKingdomInHegemony(g_data[1], g_data[2], params.enabledKingdoms) end

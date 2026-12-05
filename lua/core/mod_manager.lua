@@ -64,6 +64,18 @@ function ModManager:loadPackages()
     FileIO.cd("../..")
   end
   local directories = FileIO.ls("packages")
+  -- 固定包加载顺序，避免目录遍历顺序和 locale 差异导致两端卡牌 id 错位。
+  local function byte_lt(a, b)
+    local n = math.min(#a, #b)
+    for i = 1, n do
+      local ca, cb = a:byte(i), b:byte(i)
+      if ca ~= cb then
+        return ca < cb
+      end
+    end
+    return #a < #b
+  end
+  table.sort(directories, byte_lt)
 
   -- load standard & standard_cards first
   if UsingNewCore then
