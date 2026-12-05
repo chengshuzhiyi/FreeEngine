@@ -196,18 +196,24 @@ Item {
             }
           });
 
-          // 按需同步模式下，创建三国杀房间时将本地缺失的服务器武将/卡牌扩展及其子包自动加入禁用表
-          if (Config.serverPackSyncSupported && boardgameName === "lunarltk") {
-            PackSync.collectMissingDisabledPacksForLunarLtk().forEach(p => {
-              if (!disabledPack.includes(p)) {
-                disabledPack.push(p);
-              }
-            });
-          }
+          // 玩家自己的禁将/禁包方案只对三国杀生效，独立桌游沿用其自身设置
+          const manualDisabledPack = boardgameName === "lunarltk" ? disabledPack.slice() : [];
 
-          const finalDisabledPack = boardgameName === "lunarltk" ? disabledPack : [];
+          // 按需同步模式：服务器有而本机缺失的“可选”扩展（桌游 DLC / 三国杀额外扩展）
+          // 自动加入禁用表；强制项（模式所属扩展、依赖、requiredPacks）缺失时才提示下载。
+          // 这样只装了基础包的玩家也能开房，不必下载服务器上的全部扩展。
+          const autoDisabled = Config.serverPackSyncSupported
+            ? PackSync.collectAutoDisabledPacks(gameMode, manualDisabledPack)
+            : [];
 
-          // 创建/修改房间前校验所需扩展包完整性（含桌游依赖/DLC 及扩展卡包 ID 对齐校验）
+          const finalDisabledPack = manualDisabledPack.slice();
+          autoDisabled.forEach(p => {
+            if (!finalDisabledPack.includes(p)) {
+              finalDisabledPack.push(p);
+            }
+          });
+
+          // 创建/修改房间前校验强制扩展包完整性（模式所属扩展、依赖与 requiredPacks）
           if (Config.serverPackSyncSupported) {
             const check = PackSync.missingPacksForRoom(gameMode, finalDisabledPack);
             if (check.packs.length > 0) {

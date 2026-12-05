@@ -148,9 +148,9 @@ QtObject {
     "PackSyncDonePill": "%1 个扩展包已下载就绪",
     "PackSyncCoreChangedPill": "核心包已更新，需重启客户端",
     "PackSyncErrorPill": "%1 个扩展包下载失败，点击查看",
-    "PackSyncReconnectApply": "重连生效",
+    "PackSyncReconnectApply": "退出游戏重连生效",
     "PackSyncRestartApply": "重启生效",
-    "PackSyncWaitGameOver": "对局结束后可重连生效",
+    "PackSyncWaitGameOver": "对局结束后可退出游戏重连生效",
     "PackSyncReconnecting": "正在重新连接以加载扩展包…",
     "PackSyncAppliedToast": "扩展包已加载完成",
     "PackSyncQueuedToast": "已加入后台下载队列（%1 个扩展包）",
@@ -624,11 +624,8 @@ QtObject {
     const info = findModeCatalogInfo(modeId);
     if (info) {
       base.push(info.entry);
-      const bgName = info.mode.gameName || "lunarltk";
-      if (bgName !== "lunarltk") {
-        const bgList = boardGameExts(bgName);
-        for (let i = 0; i < bgList.length; i++) base.push(bgList[i]);
-      }
+      // 独立桌游只需要模式所属扩展及其依赖（即基础包），
+      // 不再连带要求该桌游的全部 DLC / 补充包，避免下载全家桶。
     }
     return expandWithDeps(base);
   }
@@ -640,10 +637,12 @@ QtObject {
     return req.filter(e => effectiveStatus(e, map) !== "ready");
   }
 
-  // 与服务端 PackMan::requiredPacksForRoom 保持一致的房间资源校验（含卡牌 ID 顺序对齐检查）
+  // 与服务端 PackMan::packPlanForRoom 保持一致的房间资源计划：
+  //   mandatory —— 缺了就开不了局（服务器 requiredPacks、模式所属扩展及其依赖）
+  //   optional  —— 房间会启用、但本机缺失时自动加入禁用表（桌游 DLC、三国杀额外扩展）
   function requiredPacksForRoom(gameMode, disabledPack) {
     if (!Config.serverPackSyncSupported) {
-      return { packs: [], hasCardIdAlignmentExtra: false };
+      return { mandatory: [], optional: [], required: [], hasCardIdAlignmentExtra: false };
     }
     const cat = Config.serverPackCatalog || [];
     const disabledSet = {};
@@ -652,15 +651,15 @@ QtObject {
     const hidden = Config.serverHiddenPacks || [];
     for (let i = 0; i < hidden.length; i++) disabledSet[hidden[i]] = true;
 
-    const needed = {};
+    const mandatory = {};
     for (let i = 0; i < cat.length; i++) {
-      if (cat[i] && cat[i].required) needed[cat[i].name] = true;
+      if (cat[i] && cat[i].required) mandatory[cat[i].name] = true;
     }
 
     const modeInfo = findModeCatalogInfo(gameMode);
     let bgName = "lunarltk";
     if (modeInfo) {
-      needed[modeInfo.entry.name] = true;
+      mandatory[modeInfo.entry.name] = true;
       bgName = modeInfo.mode.gameName || "lunarltk";
     } else if (gameMode && typeof Lua !== "undefined" && Lua.fn) {
       try {
@@ -672,15 +671,20 @@ QtObject {
       } catch (e) {}
     }
 
-    let hasCardIdAlignmentExtra = false;
+    const optional = {};
+    let maxCardOrder = -1;
 
     if (bgName !== "lunarltk") {
+      // 独立桌游：模式所属扩展 + 依赖是强制项；其余 DLC 全部可选，缺失自动禁用
       const bgList = boardGameExts(bgName);
       for (let i = 0; i < bgList.length; i++) {
-        needed[bgList[i].name] = true;
+        const e = bgList[i];
+        if (!e || !e.name) continue;
+        if (disabledSet[e.name] || mandatory[e.name]) continue;
+        optional[e.name] = true;
       }
     } else {
-      // 收集所有非 lunarltk 独立桌游及其 DLC，避免在三国杀房间误判为必需
+      // 三国杀：除其它独立桌游外的扩展全部可选，缺失时自动禁用，只装基础包也能进房
       const otherBgNames = {};
       for (let i = 0; i < cat.length; i++) {
         const e = cat[i];
@@ -700,7 +704,6 @@ QtObject {
         for (let x of exts) otherBgExts[x.name] = true;
       }
 
-      let maxCardOrder = -1;
       for (let i = 0; i < cat.length; i++) {
         const e = cat[i];
         if (!e || !e.name) continue;
@@ -725,55 +728,99 @@ QtObject {
         }
 
         if (hasEnabledGeneral || hasEnabledCard) {
-          needed[e.name] = true;
-          if (hasEnabledCard && e.hasCardPack && typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0) {
+          optional[e.name] = true;
+          if (hasEnabledCard && e.hasCardPack
+              && typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0) {
             if (e.cardPackOrder > maxCardOrder) maxCardOrder = e.cardPackOrder;
           }
         } else if (e.hasGlobalSkills && !(hasAnySubPkg && allSubDisabled)) {
-          needed[e.name] = true;
-        }
-      }
-
-      // LunarLTK 卡牌编号顺序对齐：启用顺序为 K 的扩展卡牌包时，前置 0..K 的卡牌扩展包也必须存在
-      if (maxCardOrder >= 0) {
-        for (let i = 0; i < cat.length; i++) {
-          const e = cat[i];
-          if (!e || !e.name || !e.hasCardPack) continue;
-          if (typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0 && e.cardPackOrder <= maxCardOrder) {
-            if (!needed[e.name]) {
-              needed[e.name] = true;
-              hasCardIdAlignmentExtra = true;
-            }
-          }
+          optional[e.name] = true;
         }
       }
     }
 
-    const baseList = [];
+    const mandatoryList = [];
     for (let i = 0; i < cat.length; i++) {
-      if (cat[i] && needed[cat[i].name]) baseList.push(cat[i]);
+      if (cat[i] && mandatory[cat[i].name]) mandatoryList.push(cat[i]);
     }
+    // 强制项的依赖同样是强制项
+    const mandatoryExpanded = expandWithDeps(mandatoryList);
+    const mandatoryNames = {};
+    for (let i = 0; i < mandatoryExpanded.length; i++) {
+      if (mandatoryExpanded[i] && mandatoryExpanded[i].name) {
+        mandatoryNames[mandatoryExpanded[i].name] = true;
+      }
+    }
+
+    const optionalList = [];
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e || !e.name) continue;
+      if (!optional[e.name] || mandatoryNames[e.name]) continue;
+      optionalList.push(e);
+    }
+
+    // required：与服务端 PackMan::requiredPacksForRoom 完全一致的“房间必需集合”，
+    // 房内所有人都必须具备。房主建房的自动禁用已经体现在 disabledPack 里；
+    // 非房主/旁观者则要按房间实际启用的集合去补齐，所以这里必须包含可选项。
+    const requiredNames = {};
+    for (let i = 0; i < mandatoryExpanded.length; i++) {
+      if (mandatoryExpanded[i] && mandatoryExpanded[i].name) requiredNames[mandatoryExpanded[i].name] = true;
+    }
+    for (let i = 0; i < optionalList.length; i++) {
+      if (optionalList[i] && optionalList[i].name) requiredNames[optionalList[i].name] = true;
+    }
+
+    // LunarLTK 卡牌编号对齐：房间启用了序号 K 的卡牌扩展时，0..K 的卡牌扩展也必须存在
+    let hasCardIdAlignmentExtra = false;
+    if (maxCardOrder >= 0) {
+      for (let i = 0; i < cat.length; i++) {
+        const e = cat[i];
+        if (!e || !e.name || !e.hasCardPack) continue;
+        if (typeof e.cardPackOrder !== "number" || e.cardPackOrder < 0) continue;
+        if (e.cardPackOrder > maxCardOrder) continue;
+        if (disabledSet[e.name]) continue;
+        if (!requiredNames[e.name]) {
+          requiredNames[e.name] = true;
+          hasCardIdAlignmentExtra = true;
+        }
+      }
+    }
+
+    const requiredList = [];
+    for (let i = 0; i < cat.length; i++) {
+      if (cat[i] && requiredNames[cat[i].name]) requiredList.push(cat[i]);
+    }
+
     return {
-      packs: expandWithDeps(baseList),
+      mandatory: mandatoryExpanded,
+      optional: optionalList,
+      required: expandWithDeps(requiredList),
       hasCardIdAlignmentExtra: hasCardIdAlignmentExtra,
     };
   }
 
+  // 房间必需集合中本机缺失的部分。
+  // 房主建房时已把缺失的可选扩展写进 disabledPack，因此这里通常只剩强制项；
+  // 非房主与旁观者则要按房间实际启用的集合补齐，缺什么就显示什么。
   function missingPacksForRoom(gameMode, disabledPack) {
     if (!Config.serverPackSyncSupported) {
       return { packs: [], hasCardIdAlignmentExtra: false };
     }
     const req = requiredPacksForRoom(gameMode, disabledPack);
     const map = installedMap();
-    const missing = req.packs.filter(e => effectiveStatus(e, map) !== "ready");
+    const missing = req.required.filter(e => effectiveStatus(e, map) !== "ready");
     return {
       packs: missing,
       hasCardIdAlignmentExtra: req.hasCardIdAlignmentExtra && missing.length > 0,
     };
   }
 
-  // 创建/修改 LunarLTK 房间时，自动禁用本地缺失或未加载的服务器武将/卡牌扩展及其子包
-  function collectMissingDisabledPacksForLunarLtk() {
+  // 创建/修改房间时自动加入禁用表的扩展包：
+  // 服务器有、但本机缺失的“可选”扩展（桌游 DLC / 三国杀额外扩展）及其子包。
+  // 强制项（模式所属扩展、依赖、requiredPacks）不在此列，缺失时改为提示下载。
+  // existingDisabled：玩家自己的禁包方案 + 服务器隐藏包，用于卡牌编号对齐判断。
+  function collectAutoDisabledPacks(gameMode, existingDisabled) {
     if (!Config.serverPackSyncSupported) return [];
     const cat = Config.serverPackCatalog || [];
     const map = installedMap();
@@ -787,25 +834,83 @@ QtObject {
       }
     }
 
-    for (let i = 0; i < cat.length; i++) {
-      const e = cat[i];
-      if (!e || !e.name || e.required) continue;
-      if (effectiveStatus(e, map) === "ready") continue;
+    const preDisabled = {};
+    const ed = Array.isArray(existingDisabled) ? existingDisabled : [];
+    for (let i = 0; i < ed.length; i++) {
+      if (ed[i]) preDisabled[ed[i]] = true;
+    }
+    const hidden = Config.serverHiddenPacks || [];
+    for (let i = 0; i < hidden.length; i++) {
+      if (hidden[i]) preDisabled[hidden[i]] = true;
+    }
 
+    const plan = requiredPacksForRoom(gameMode, []);
+    const mandatoryNames = {};
+    for (let i = 0; i < plan.mandatory.length; i++) {
+      const e = plan.mandatory[i];
+      if (e && e.name) mandatoryNames[e.name] = true;
+    }
+
+    // 1) 缺失的可选扩展：禁用扩展本身及其全部子包
+    const disabledExts = {};
+    function isExtDisabled(e) {
+      if (!e || !e.name) return true;
+      if (disabledExts[e.name] || preDisabled[e.name]) return true;
       const pkgs = Array.isArray(e.packages) ? e.packages : [];
-      let hasLtkContent = false;
       for (let j = 0; j < pkgs.length; j++) {
-        const sp = pkgs[j];
-        if (sp && (sp.type === "general" || sp.type === "card")) {
-          hasLtkContent = true;
-          add(sp.name);
-        }
+        if (pkgs[j] && preDisabled[pkgs[j].name]) return true;
       }
-      if (hasLtkContent || pkgs.length === 0) {
-        add(e.name);
+      return false;
+    }
+    function disableExt(e) {
+      if (!e || !e.name || disabledExts[e.name]) return;
+      disabledExts[e.name] = true;
+      add(e.name);
+      const pkgs = Array.isArray(e.packages) ? e.packages : [];
+      for (let j = 0; j < pkgs.length; j++) {
+        if (pkgs[j] && pkgs[j].name) add(pkgs[j].name);
       }
     }
+
+    for (let i = 0; i < plan.optional.length; i++) {
+      const e = plan.optional[i];
+      if (!e || !e.name || mandatoryNames[e.name]) continue;
+      if (effectiveStatus(e, map) === "ready") continue;
+      disableExt(e);
+    }
+
+    // 2) LunarLTK 卡牌编号对齐：只要有前置卡牌包被禁用，
+    //    序号更大的卡牌包必须一并禁用，否则 card.id 会与服务端错位。
+    const ordered = [];
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e || !e.name || !e.hasCardPack) continue;
+      if (typeof e.cardPackOrder !== "number" || e.cardPackOrder < 0) continue;
+      const bgs = Array.isArray(e.boardGames) ? e.boardGames : [];
+      if (bgs.some(b => b && b !== "lunarltk")) continue;
+      const modes = Array.isArray(e.modes) ? e.modes : [];
+      if (modes.some(m => m && m.gameName && m.gameName !== "lunarltk")) continue;
+      ordered.push({ order: e.cardPackOrder, entry: e });
+    }
+    ordered.sort((a, b) => a.order - b.order);
+
+    let maxKeptOrder = -1;
+    for (let i = 0; i < ordered.length; i++) {
+      if (isExtDisabled(ordered[i].entry)) break;
+      maxKeptOrder = ordered[i].order;
+    }
+    for (let i = 0; i < ordered.length; i++) {
+      if (ordered[i].order <= maxKeptOrder) continue;
+      if (isExtDisabled(ordered[i].entry)) continue;
+      disableExt(ordered[i].entry);
+    }
+
     return out;
+  }
+
+  // 兼容旧调用点：三国杀房间的自动禁用表
+  function collectMissingDisabledPacksForLunarLtk() {
+    return collectAutoDisabledPacks(null);
   }
 
   // 列出服务器有但当前未安装的模式（供 GameModeSelectPage 展示）

@@ -723,10 +723,22 @@ W.PageBase {
   }
 
   function checkCanAddRobot() {
-    if (Config.serverFeatures.includes("AddRobot")) {
-      const num = Lua.getCompNum();
-      canAddRobot = num.maxComp > num.curComp;
+    if (!Config.serverFeatures.includes("AddRobot")) {
+      canAddRobot = false;
+      return;
     }
+    let num = null;
+    try {
+      num = Lua.getCompNum();
+    } catch (e) {
+      console.warn("GetCompNum failed: " + e);
+    }
+    if (!num || typeof num.maxComp !== "number" || typeof num.curComp !== "number") {
+      // 拿不到模式的人机上限时不阻断房主添加 AI，避免按钮永久置灰
+      canAddRobot = !isFull;
+      return;
+    }
+    canAddRobot = num.maxComp > num.curComp;
   }
 
   function addInitComputers() {

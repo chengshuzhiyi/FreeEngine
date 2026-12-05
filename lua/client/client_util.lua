@@ -116,13 +116,25 @@ end
 
 function GetCompNum()
   local c = ClientInstance
-  local mode = Fk.game_modes[c:getSettings('gameMode')] or Fk.game_modes["aaa_role_mode"]
-  local min, max = mode.minComp, mode.maxComp
-  local capacity = c.capacity
+  if not c then return { minComp = 0, maxComp = 0, curComp = 0 } end
+  -- 房间设置可能尚未就绪（刚进房/重连中），取不到模式时不能让函数抛错，
+  -- 否则 WaitingRoom 的 checkCanAddRobot 会中断，canAddRobot 永远为 false，导致无法添加 AI。
+  local ok, modeName = pcall(function() return c:getSettings('gameMode') end)
+  if not ok then modeName = nil end
+
+  local mode = Fk.game_modes[modeName] or Fk.game_modes["aaa_role_mode"]
+  local capacity = c.capacity or 0
+  local min, max
+  if mode then
+    min, max = mode.minComp, mode.maxComp
+  end
+  if type(min) ~= "number" then min = 0 end
+  if type(max) ~= "number" then max = -1 end
   if min < 0 then min = capacity + min end
   if max < 0 then max = capacity + max end
   min = math.min(min, max) -- 最小值大于最大值时，取较小的
-  local compNum = #table.filter(c.players, function(pl) return pl.id < -1 end)
+  local players = c.players or {}
+  local compNum = #table.filter(players, function(pl) return pl.id < -1 end)
   return { minComp = min, maxComp = max, curComp = compNum }
 end
 
