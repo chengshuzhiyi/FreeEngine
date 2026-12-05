@@ -271,6 +271,11 @@ W.PageBase {
     }
 
     roomScene.showPopup(component, prop);
+    if (roomScene.popupItem === null) {
+      console.warn("popup component unavailable, cancel request:", command);
+      dataModel.replyToServer("");
+      return;
+    }
     if (needLoadData) roomScene.popupItem.loadData(needLoadData); // 兼容旧版
 
     if (roomScene.popupItem.timeout) {
@@ -546,7 +551,9 @@ W.PageBase {
 
   function showAG() {
     const component = Qt.createComponent("LunarLtk.Pages.Popups", "AG");
+    if (!component || component.status !== Component.Ready) return;
     const item = component.createObject(roomScene, { dataModel: dataModel.agModel });
+    if (!item) return;
     item.z = 1000;
     agItem = item;
 
@@ -566,7 +573,9 @@ W.PageBase {
   }
 
   function showPopup(component, prop) {
+    if (!component) return;
     const item = component.createObject(roomScene, prop);
+    if (!item) return;
     item.z = 1000;
     if (popupItem) {
       popupItem?.finished();

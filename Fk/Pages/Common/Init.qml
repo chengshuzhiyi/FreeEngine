@@ -300,6 +300,44 @@ W.PageBase {
         }
       });
 
+      // 禁将方案默认启用所有包；本机不存在的包、服务器有而本机缺失的可选扩展
+      // 以及子包全部被禁用的扩展都要禁用，避免快速开局时提示错误的缺失包。
+      if (boardgameName === "lunarltk") {
+        const localGeneral = Ltk.getAllGeneralPack();
+        const localCard = Ltk.getAllCardPack();
+        const known = {};
+        for (const p in Config.curScheme.banPkg) known[p] = true;
+        for (const p in Config.curScheme.normalPkg) known[p] = true;
+        for (const p of Config.curScheme.banCardPkg) known[p] = true;
+        for (const p in known) {
+          if (!localGeneral.includes(p) && !localCard.includes(p)
+              && !disabledPack.includes(p))
+            disabledPack.push(p);
+        }
+
+        if (Config.serverPackSyncSupported) {
+          PackSync.collectMissingDisabledPacksForLunarLtk().forEach(p => {
+            if (!disabledPack.includes(p)) {
+              disabledPack.push(p);
+            }
+          });
+
+          const loaded = {};
+          for (const p of localGeneral) loaded[p] = true;
+          for (const p of localCard) loaded[p] = true;
+          for (const e of Config.serverPackCatalog) {
+            const sps = Array.isArray(e.packages) ? e.packages : [];
+            for (const sp of sps) {
+              if (sp && sp.name && !loaded[sp.name]
+                  && !disabledPack.includes(sp.name))
+                disabledPack.push(sp.name);
+            }
+          }
+
+          disabledPack = PackSync.expandFullyDisabledExtensions(disabledPack);
+        }
+      }
+
       const data = Cpp.quickStartConfig;
       let playerNum = data["playerNum"] ?? 2;
 

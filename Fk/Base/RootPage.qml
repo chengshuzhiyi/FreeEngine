@@ -355,10 +355,8 @@ W.PageBase {
               visible: missingPackDialog.allReadyOnDisk
               enabled: !PackSync.downloading && (PackSync.coreChanged || !PackSync.inStartedGame)
               primary: true
-              accentColor: PackSync.coreChanged ? "#D97706" : "#0D9488"
-              text: PackSync.coreChanged
-                ? PackSync.tr("PackSyncRestartApply")
-                : PackSync.tr("PackSyncReconnectApply")
+              accentColor: "#0D9488"
+              text: PackSync.tr("PackSyncQuitGame")
               Layout.preferredWidth: implicitWidth
               Layout.minimumWidth: implicitWidth
               Layout.preferredHeight: implicitHeight

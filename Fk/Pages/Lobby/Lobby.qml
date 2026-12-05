@@ -491,6 +491,7 @@ W.PageBase {
     Config.roomCapacity = data[0];
     Config.roomTimeout = data[1] - 1;
     const roomSettings = data[2];
+    PackSync.setRoomSettings(roomSettings);
     Config.heg = String(roomSettings.gameMode || "").includes('heg_mode');
 
     let displayName = roomSettings.roomName;

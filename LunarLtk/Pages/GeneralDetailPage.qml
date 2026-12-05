@@ -321,6 +321,20 @@ Item {
             disabledPack.push(p);
           }
         });
+        // 禁将方案可能记录了本机已卸载的包，这些包不能继续启用
+        {
+          const localGeneral = Ltk.getAllGeneralPack();
+          const localCard = Ltk.getAllCardPack();
+          const known = {};
+          for (const p in Config.curScheme.banPkg) known[p] = true;
+          for (const p in Config.curScheme.normalPkg) known[p] = true;
+          for (const p of Config.curScheme.banCardPkg) known[p] = true;
+          for (const p in known) {
+            if (!localGeneral.includes(p) && !localCard.includes(p)
+                && !disabledPack.includes(p))
+              disabledPack.push(p);
+          }
+        }
         // 按需同步模式下，将本地缺失的服务器武将/卡牌扩展及其子包加入禁用表
         if (Config.serverPackSyncSupported) {
           PackSync.collectMissingDisabledPacksForLunarLtk().forEach(p => {
@@ -328,6 +342,21 @@ Item {
               disabledPack.push(p);
             }
           });
+
+          // 禁将方案默认启用所有包；服务器目录里本机未加载的子包一律禁用
+          const loaded = {};
+          for (const p of Ltk.getAllGeneralPack()) loaded[p] = true;
+          for (const p of Ltk.getAllCardPack()) loaded[p] = true;
+          for (const e of Config.serverPackCatalog) {
+            const sps = Array.isArray(e.packages) ? e.packages : [];
+            for (const sp of sps) {
+              if (sp && sp.name && !loaded[sp.name]
+                  && !disabledPack.includes(sp.name))
+                disabledPack.push(sp.name);
+            }
+          }
+
+          disabledPack = PackSync.expandFullyDisabledExtensions(disabledPack);
 
           const check = PackSync.missingPacksForRoom(gameMode, disabledPack);
           if (check.packs.length > 0) {

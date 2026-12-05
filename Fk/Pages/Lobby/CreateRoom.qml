@@ -196,6 +196,21 @@ Item {
             }
           });
 
+          // 禁将方案可能记录了本机已卸载的包，这些包不能继续启用
+          if (boardgameName === "lunarltk") {
+            const localGeneral = Ltk.getAllGeneralPack();
+            const localCard = Ltk.getAllCardPack();
+            const known = {};
+            for (const p in Config.curScheme.banPkg) known[p] = true;
+            for (const p in Config.curScheme.normalPkg) known[p] = true;
+            for (const p of Config.curScheme.banCardPkg) known[p] = true;
+            for (const p in known) {
+              if (!localGeneral.includes(p) && !localCard.includes(p)
+                  && !disabledPack.includes(p))
+                disabledPack.push(p);
+            }
+          }
+
           // 玩家自己的禁将/禁包方案只对三国杀生效，独立桌游沿用其自身设置
           const manualDisabledPack = boardgameName === "lunarltk" ? disabledPack.slice() : [];
 
@@ -206,12 +221,31 @@ Item {
             ? PackSync.collectAutoDisabledPacks(gameMode, manualDisabledPack)
             : [];
 
-          const finalDisabledPack = manualDisabledPack.slice();
+          let finalDisabledPack = manualDisabledPack.slice();
           autoDisabled.forEach(p => {
             if (!finalDisabledPack.includes(p)) {
               finalDisabledPack.push(p);
             }
           });
+
+          // 禁将方案默认启用所有包；服务器目录里本机未加载的子包一律禁用，
+          // 否则房间会启用本机并不存在的武将/卡牌，缺失提示也会误报。
+          if (Config.serverPackSyncSupported) {
+            const loaded = {};
+            for (const p of Ltk.getAllGeneralPack()) loaded[p] = true;
+            for (const p of Ltk.getAllCardPack()) loaded[p] = true;
+            for (const e of Config.serverPackCatalog) {
+              const sps = Array.isArray(e.packages) ? e.packages : [];
+              for (const sp of sps) {
+                if (sp && sp.name && !loaded[sp.name]
+                    && !finalDisabledPack.includes(sp.name))
+                  finalDisabledPack.push(sp.name);
+              }
+            }
+          }
+
+          // 子包全部被禁用的扩展，也把扩展名加入禁用表
+          finalDisabledPack = PackSync.expandFullyDisabledExtensions(finalDisabledPack);
 
           // 创建/修改房间前校验强制扩展包完整性（模式所属扩展、依赖与 requiredPacks）
           if (Config.serverPackSyncSupported) {

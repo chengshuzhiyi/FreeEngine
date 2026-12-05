@@ -36,6 +36,10 @@ QtObject {
   property int lastRoomId: 0
   property string lastRoomPassword: ""
 
+  // 最近一次 EnterRoom/ChangeRoom 时服务端回显的完整房间设置（QML 侧已转为普通 JS 对象）。
+  // 缺失包横幅优先使用它，避免 Lua 代理表读取差异导致 disabledPack 丢失而误报全部可选包。
+  property var roomSettings: null
+
   // 内部批处理状态（支持新客户端 loadSummary 选择性同步，以及旧客户端队列降级）
   property var _activeBatchNames: []
   property var _pendingBatch: []
@@ -46,24 +50,6 @@ QtObject {
   // 触发 RootPage 统一缺失包弹窗
   signal missingPacksPromptRequested(var info)
 
-  property Timer reconnectTimer: Timer {
-    interval: 180
-    repeat: false
-    onTriggered: {
-      if (Config.serverAddr && Config.serverPort) {
-        if (typeof Backend !== "undefined" && Backend && typeof Backend.clearQmlCache === "function") {
-          Backend.clearQmlCache();
-        }
-        App.setBusy(true);
-        Backend.joinServer(Config.serverAddr, Config.serverPort);
-        ClientInstance.setLoginInfo(Config.screenName, Config.password);
-      } else {
-        root.justReconnected = false;
-        App.setBusy(false);
-      }
-    }
-  }
-
   function normalizeData(raw) {
     if (raw === null || raw === undefined) return raw;
     try {
@@ -71,6 +57,42 @@ QtObject {
     } catch (e) {
       return raw;
     }
+  }
+
+  // 服务端回显的房间设置统一在这里落地，供房内缺失包横幅使用
+  function setRoomSettings(settings) {
+    roomSettings = normalizeData(settings) || null;
+    revision++;
+  }
+
+  // disabledPack 经 Lua/QML 传递后可能是数组、JSON 字符串或数字键对象，统一还原为字符串数组
+  function normalizeDisabledPack(raw) {
+    if (Array.isArray(raw)) {
+      const out = [];
+      for (let i = 0; i < raw.length; i++) {
+        if (typeof raw[i] === "string") out.push(raw[i]);
+      }
+      return out;
+    }
+    if (typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter(v => typeof v === "string") : [];
+      } catch (e) {
+        return [];
+      }
+    }
+    if (raw && typeof raw === "object") {
+      const keys = Object.keys(raw).filter(k => /^\d+$/.test(k));
+      keys.sort((a, b) => Number(a) - Number(b));
+      const out = [];
+      for (let i = 0; i < keys.length; i++) {
+        const v = raw[keys[i]];
+        if (typeof v === "string") out.push(v);
+      }
+      return out;
+    }
+    return [];
   }
 
   function applyCatalog(rawData) {
@@ -87,6 +109,7 @@ QtObject {
     downloadedNames = ({});
     lastRoomId = 0;
     lastRoomPassword = "";
+    roomSettings = null;
     if (!downloading) {
       pendingReconnect = false;
     }
@@ -146,19 +169,17 @@ QtObject {
     "PackSyncDetails": "详情",
     "PackSyncDownloadingPill": "下载扩展包 (%1/%2)：%3",
     "PackSyncDonePill": "%1 个扩展包已下载就绪",
-    "PackSyncCoreChangedPill": "核心包已更新，需重启客户端",
+    "PackSyncCoreChangedPill": "核心包已更新，需退出游戏重连",
     "PackSyncErrorPill": "%1 个扩展包下载失败，点击查看",
-    "PackSyncReconnectApply": "退出游戏重连生效",
-    "PackSyncRestartApply": "重启生效",
+    "PackSyncQuitGame": "退出游戏重连",
     "PackSyncWaitGameOver": "对局结束后可退出游戏重连生效",
-    "PackSyncReconnecting": "正在重新连接以加载扩展包…",
     "PackSyncAppliedToast": "扩展包已加载完成",
     "PackSyncQueuedToast": "已加入后台下载队列（%1 个扩展包）",
-    "PackSyncEnabledToast": "已启用本地扩展包，重连后生效",
+    "PackSyncEnabledToast": "已启用本地扩展包，退出游戏重连后生效",
     "PackSyncRoomMissingTitle": "当前房间缺少所需扩展包",
-    "PackSyncReadyMissingDesc": "本房间（%1）需要以下扩展包，下载并重连后即可准备开始游戏：",
+    "PackSyncReadyMissingDesc": "本房间（%1）需要以下扩展包，下载并退出游戏重连后即可准备开始游戏：",
     "PackSyncStartMissingDesc": "无法开始游戏：你缺少本房间（%1）所需的以下扩展包：",
-    "PackSyncObserveMissingDesc": "旁观本房间（%1）需要以下扩展包，下载并重连后即可观战：",
+    "PackSyncObserveMissingDesc": "旁观本房间（%1）需要以下扩展包，下载并退出游戏重连后即可观战：",
     "PackSyncRoomChangedDesc": "房主修改了房间配置（%1），需要以下扩展包才能继续游戏：",
     "PackSyncCreateMissingDesc": "创建「%1」房间需要以下扩展包（含必要依赖），是否立即后台下载？",
     "PackSyncModeMissingDesc": "游玩「%1」模式需要先下载以下扩展包：",
@@ -191,8 +212,8 @@ QtObject {
     "Cancel": "取消",
     "Invalid game mode": "无效的游戏模式",
     "Some players are missing expansion packs!": "有玩家缺少当前房间所需的扩展包，无法开始游戏！",
-    "Missing required expansion packs. Please download them and reconnect.": "缺少服务器必需扩展包，请下载完成后重新连接。",
-    "PackChangedFallback": "<br><br>扩展包有更新，需要重启客户端后生效。",
+    "Missing required expansion packs. Please download them and quit the game and reconnect.": "缺少服务器必需扩展包，请下载完成后退出游戏重连。",
+    "PackChangedFallback": "<br><br>扩展包有更新，需要退出游戏重连后生效。",
   })
 
   readonly property var _fallbackEn: ({
@@ -233,19 +254,17 @@ QtObject {
     "PackSyncDetails": "Details",
     "PackSyncDownloadingPill": "Downloading (%1/%2): %3",
     "PackSyncDonePill": "%1 pack(s) ready",
-    "PackSyncCoreChangedPill": "Core updated; restart required",
+    "PackSyncCoreChangedPill": "Core updated; quit and reconnect",
     "PackSyncErrorPill": "%1 pack(s) failed — click for details",
-    "PackSyncReconnectApply": "Reconnect to Apply",
-    "PackSyncRestartApply": "Restart to Apply",
-    "PackSyncWaitGameOver": "Reconnect after game ends",
-    "PackSyncReconnecting": "Reconnecting to load downloaded packs...",
+    "PackSyncQuitGame": "Quit & Reconnect",
+    "PackSyncWaitGameOver": "Quit and reconnect after this match ends",
     "PackSyncAppliedToast": "Expansion packs loaded",
     "PackSyncQueuedToast": "Added %1 pack(s) to background download queue",
-    "PackSyncEnabledToast": "Enabled local pack(s); reconnect to apply",
+    "PackSyncEnabledToast": "Enabled local pack(s); quit and reconnect to apply",
     "PackSyncRoomMissingTitle": "Missing Required Expansion Packs",
-    "PackSyncReadyMissingDesc": "This room (%1) requires the following packs. Download and reconnect to ready up:",
+    "PackSyncReadyMissingDesc": "This room (%1) requires the following packs. Download, then quit and reconnect to ready up:",
     "PackSyncStartMissingDesc": "Cannot start game: you are missing packs required by this room (%1):",
-    "PackSyncObserveMissingDesc": "Observing this room (%1) requires the following packs:",
+    "PackSyncObserveMissingDesc": "Observing this room (%1) requires the following packs. Download, then quit and reconnect to observe:",
     "PackSyncRoomChangedDesc": "Room settings changed (%1). The following packs are required:",
     "PackSyncCreateMissingDesc": "Creating a \"%1\" room requires the following packs (including dependencies). Download in background?",
     "PackSyncModeMissingDesc": "Playing \"%1\" requires downloading the following packs first:",
@@ -278,8 +297,8 @@ QtObject {
     "Cancel": "Cancel",
     "Invalid game mode": "Invalid game mode",
     "Some players are missing expansion packs!": "Some players are missing expansion packs required by this room!",
-    "Missing required expansion packs. Please download them and reconnect.": "Missing required expansion packs. Please download them and reconnect.",
-    "PackChangedFallback": "<br><br>Expansion packs have been updated. Please restart the client to apply.",
+    "Missing required expansion packs. Please download them and quit the game and reconnect.": "Missing required expansion packs. Please download them, then quit the game and reconnect.",
+    "PackChangedFallback": "<br><br>Expansion packs have been updated. Please quit the game and reconnect to apply.",
   })
 
   function tr(key) {
@@ -879,7 +898,18 @@ QtObject {
       disableExt(e);
     }
 
-    // 2) LunarLTK 卡牌编号对齐：只要有前置卡牌包被禁用，
+    // 2) 兜底：禁将方案默认启用所有已知包，服务器有但本机未就绪、又不是强制项的扩展
+    //    一律禁用。否则房间会要求本机并不存在的武将/卡牌，缺失提示也会把这些可选包误报为必需。
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e || !e.name) continue;
+      if (mandatoryNames[e.name]) continue;
+      if (preDisabled[e.name]) continue;
+      if (effectiveStatus(e, map) === "ready") continue;
+      disableExt(e);
+    }
+
+    // 3) LunarLTK 卡牌编号对齐：只要有前置卡牌包被禁用，
     //    序号更大的卡牌包必须一并禁用，否则 card.id 会与服务端错位。
     const ordered = [];
     for (let i = 0; i < cat.length; i++) {
@@ -911,6 +941,39 @@ QtObject {
   // 兼容旧调用点：三国杀房间的自动禁用表
   function collectMissingDisabledPacksForLunarLtk() {
     return collectAutoDisabledPacks(null);
+  }
+
+  // 扩展的所有子包都被禁用时，把扩展名本身也加入禁用表。
+  // 服务端和缺失提示按扩展名判断，否则会继续要求这个其实用不到的扩展。
+  function expandFullyDisabledExtensions(disabledPack) {
+    const out = Array.isArray(disabledPack) ? disabledPack.slice() : [];
+    if (!Config.serverPackSyncSupported)
+      return out;
+
+    const dp = {};
+    for (let i = 0; i < out.length; i++) dp[out[i]] = true;
+
+    const cat = Config.serverPackCatalog || [];
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e || !e.name || dp[e.name]) continue;
+      const pkgs = Array.isArray(e.packages) ? e.packages : [];
+      if (pkgs.length === 0) continue;
+
+      let anyEnabled = false;
+      for (let j = 0; j < pkgs.length; j++) {
+        const sp = pkgs[j];
+        if (sp && sp.name && !dp[sp.name]) {
+          anyEnabled = true;
+          break;
+        }
+      }
+      if (anyEnabled) continue;
+
+      out.push(e.name);
+      dp[e.name] = true;
+    }
+    return out;
   }
 
   // 列出服务器有但当前未安装的模式（供 GameModeSelectPage 展示）
@@ -1416,30 +1479,15 @@ QtObject {
     }
   }
 
-  // 一键生效：普通扩展包通过轻量重连重载 Lua VM；core 更新则退出重启
+  // 一键生效：保存配置后直接退出游戏，由玩家重新启动客户端加载新扩展包
   function applyDownloadedPacks() {
     if (downloading) return;
-    if (coreChanged) {
-      Config.saveConf();
-      Qt.quit();
-      return;
-    }
     if (inStartedGame) {
       App.showToast(tr("PackSyncWaitGameOver"));
       return;
     }
 
     Config.saveConf();
-    pendingReconnect = false;
-    barDismissed = false;
-    justReconnected = true;
-    tasks = [];
-    completedCount = 0;
-    errorCount = 0;
-    App.showToast(tr("PackSyncReconnecting"));
-    App.setBusy(true);
-    Cpp.quitLobby();
-    App.backToStart(false);
-    reconnectTimer.restart();
+    Qt.quit();
   }
 }

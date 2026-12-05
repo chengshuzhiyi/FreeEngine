@@ -35,16 +35,25 @@ W.PageBase {
       roomHasCardIdExtra = false;
       return;
     }
-    const data = Lua.client ? Lua.client.settings : null;
+    const data = (PackSync.roomSettings && PackSync.roomSettings.gameMode)
+      ? PackSync.roomSettings
+      : (Lua.client ? Lua.client.settings : null);
     if (!data || !data.gameMode) {
       roomMissingPacks = [];
       roomHasCardIdExtra = false;
       return;
     }
     currentGameMode = data.gameMode;
-    const check = PackSync.missingPacksForRoom(data.gameMode, data.disabledPack || []);
+    const disabledPack = PackSync.normalizeDisabledPack(data.disabledPack);
+    const check = PackSync.missingPacksForRoom(data.gameMode, disabledPack);
     roomMissingPacks = check.packs;
     roomHasCardIdExtra = check.hasCardIdAlignmentExtra;
+    if (check.packs.length > 0) {
+      // 便于排查：若这里 disabled 数量为 0，说明服务端回显的房间设置里丢失了禁用表
+      console.log("[PackSync] room missing packs:", data.gameMode,
+        "disabled =", disabledPack.length, "missing =", check.packs.length,
+        "catalog =", (Config.serverPackCatalog || []).length);
+    }
   }
 
   Connections {
@@ -956,8 +965,28 @@ W.PageBase {
       return bg and bg.name or ""
     end)()`);
     if (!boardgame) {
-      App.showToast(PackSync.tr("Missing required expansion packs. Please download them and reconnect."));
+      App.showToast(PackSync.tr("Missing required expansion packs. Please download them and quit the game and reconnect."));
       return;
+    }
+
+    const settings = Lua.client ? Lua.client.settings : null;
+    if (!Config.serverPackSyncSupported) {
+      console.log("[PackSync] startGame: server pack catalog unavailable, pack check skipped");
+    } else if (settings) {
+      const missing = PackSync.missingPacksForRoom(
+        settings.gameMode, PackSync.normalizeDisabledPack(settings.disabledPack));
+      if (missing.packs.length > 0) {
+        console.log("[PackSync] startGame blocked, missing:",
+                    missing.packs.map(e => e.name).join(","));
+        PackSync.promptMissingPacks({
+          gameMode: settings.gameMode,
+          reason: "start_game",
+          packs: missing.packs,
+          hasCardIdAlignmentExtra: missing.hasCardIdAlignmentExtra,
+        });
+        Cpp.notifyServer("QuitRoom", "");
+        return;
+      }
     }
 
     Backend.playSound("./audio/system/gamestart");
@@ -984,6 +1013,7 @@ W.PageBase {
     Config.roomCapacity = data[0];
     Config.roomTimeout = data[1] - 1;
     const roomSettings = data[2];
+    PackSync.setRoomSettings(roomSettings);
     Config.heg = roomSettings.gameMode.includes('heg_mode');
 
     let displayName = roomSettings.roomName;
