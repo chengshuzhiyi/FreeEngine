@@ -20,9 +20,10 @@ $:
         - https://cnb.cool/chenshuzhiyi/secrets/-/blob/main/freekill-release.yml
       env:
         BUILD_ANDROID: "true"
+      docker:
+        image: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:6.10.3
       stages:
         - name: build-android
-          image: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:6.10.3
           if: test "${BUILD_ANDROID:-true}" = "true"
           script: |
             set -eu
@@ -41,7 +42,6 @@ $:
 
         # 无签名凭据时跳过，产物为未签名包
         - name: sign-apk
-          image: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:6.10.3
           if: test -f /root/FreeKill-unsigned.apk && test -n "${FX_KEYSTORE_BASE64:-}"
           script: |
             set -eu
