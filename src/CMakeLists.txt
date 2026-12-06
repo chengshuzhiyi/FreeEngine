@@ -249,7 +249,7 @@ elseif (ANDROID)
   endif ()
   # libgit2 的 so 与头文件可能分处不同下载目录，存在就把头文件带上
   if (EXISTS "${SSL_DIR}/libgit2/include/git2.h")
-    include_directories("${SSL_DIR}/libgit2/include")
+    include_directories(BEFORE "${SSL_DIR}/libgit2/include")
   endif ()
 
   set(LUA_LIB ${PROJECT_SOURCE_DIR}/lib/android/liblua54.so)
