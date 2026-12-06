@@ -249,9 +249,12 @@ Item {
     root.allModes = modes;
     root.lunarltkCount = ltkCnt;
     root.boardgameCount = bgCnt;
-    // 若当前选中的模式不在本服务器可用列表中（如从其它服务器切过来），自动回退到本服有效模式
-    if (modes.length > 0 && !modes.some(m => m.id === root.gameMode)) {
-      const preferred = modes.find(m => m.id === "aaa_role_mode" && !m.notInstalled)
+    // 若当前已选中的模式不在本服务器可用列表中（如切服后残留），回退到本服有效模式。
+    // 注意：Component.onCompleted 首次调用 rebuildAllModes 时 root.gameMode 尚未初始化（仍为空串），
+    // 不能在这里覆写 Config.preferedMode，否则每次打开创建房间都会把上次记住的模式重置回身份模式。
+    if (root.gameMode !== "" && modes.length > 0 && !modes.some(m => m.id === root.gameMode)) {
+      const preferred = modes.find(m => m.id === Config.preferedMode && !m.notInstalled)
+        || modes.find(m => m.id === "aaa_role_mode" && !m.notInstalled)
         || modes.find(m => !m.notInstalled)
         || modes[0];
       if (preferred) {
