@@ -90,8 +90,11 @@ Item {
               if (PackSync.coreChanged) {
                 return PackSync.tr("PackSyncCoreChangedPill");
               }
-              const cnt = Math.max(1, Object.keys(PackSync.downloadedNames || {}).length || PackSync.completedCount);
-              return PackSync.tr("PackSyncDonePill").arg(cnt);
+              const cnt = Object.keys(PackSync.downloadedNames || {}).length || PackSync.completedCount;
+              if (cnt === 0 && (PackSync.unlistedDisabledCount > 0 || PackSync.unlistedReenabledCount > 0)) {
+                return PackSync.tr("PackSyncServerSwitchedPill");
+              }
+              return PackSync.tr("PackSyncDonePill").arg(Math.max(1, cnt));
             }
           }
 

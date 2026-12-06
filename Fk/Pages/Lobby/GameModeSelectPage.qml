@@ -181,7 +181,10 @@ Item {
   }
 
   function rebuildAllModes() {
-    const modes = root.loadedModes.slice();
+    // 按需同步模式下，隐藏本机残留但当前服务器未安装的模式（如跨服切服后其它服的扩展）
+    const modes = Config.serverPackSyncSupported
+      ? root.loadedModes.filter(m => PackSync.isModeAllowedOnServer(m.id))
+      : root.loadedModes.slice();
     const loadedSet = {};
     let ltkCnt = 0;
     let bgCnt = 0;
@@ -246,6 +249,16 @@ Item {
     root.allModes = modes;
     root.lunarltkCount = ltkCnt;
     root.boardgameCount = bgCnt;
+    // 若当前选中的模式不在本服务器可用列表中（如从其它服务器切过来），自动回退到本服有效模式
+    if (modes.length > 0 && !modes.some(m => m.id === root.gameMode)) {
+      const preferred = modes.find(m => m.id === "aaa_role_mode" && !m.notInstalled)
+        || modes.find(m => !m.notInstalled)
+        || modes[0];
+      if (preferred) {
+        root.gameMode = preferred.id;
+        Config.preferedMode = preferred.id;
+      }
+    }
     syncFavorites();
     rebuildSections();
   }
@@ -1734,6 +1747,7 @@ Item {
         id: m.name,
         title: titlePlain,
         pkgName: m.pkgName,
+        extensionName: m.extensionName || m.pkgName,
         pkgTitle: pkgPlain,
         showPkgTag,
         boardgame: m.boardgame,
@@ -1762,16 +1776,22 @@ Item {
     loadedModes = modes;
     rebuildAllModes();
 
-    if (hasPreferred) {
+    const available = root.allModes;
+    const hasValidPreferred = available.some(m => m.id === Config.preferedMode && !m.notInstalled);
+    const hasValidRoleMode = available.some(m => m.id === "aaa_role_mode" && !m.notInstalled);
+    if (hasValidPreferred) {
       gameMode = Config.preferedMode;
-    } else if (hasRoleMode) {
+    } else if (hasValidRoleMode) {
       gameMode = "aaa_role_mode";
       Config.preferedMode = "aaa_role_mode";
-    } else if (modes.length > 0) {
-      gameMode = modes[0].id;
-      Config.preferedMode = modes[0].id;
     } else {
-      gameMode = Config.preferedMode;
+      const firstReady = available.find(m => !m.notInstalled) || available[0];
+      if (firstReady) {
+        gameMode = firstReady.id;
+        Config.preferedMode = firstReady.id;
+      } else {
+        gameMode = Config.preferedMode;
+      }
     }
   }
 }

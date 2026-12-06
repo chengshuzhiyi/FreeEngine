@@ -507,8 +507,9 @@ W.PageBase {
       return;
     }
     const general = photo.general;
-    const extension = Ltk.getGeneralData(general).extension;
-    const path = SkinBank.getAudio(general, extension, "death");
+    const gdat = Ltk.getGeneralData(general);
+    if (!gdat || !gdat.extension) return;
+    const path = SkinBank.getAudio(general, gdat.extension, "death");
     Backend.playSound(path);
   }
 
@@ -1034,7 +1035,12 @@ W.PageBase {
       if (!item)
         continue;
 
-      region = regions[photoModel.get(i).modelData.index];
+      const entry = photoModel.get(i);
+      if (!entry || !entry.modelData)
+        continue;
+      region = regions[entry.modelData.index];
+      if (!region)
+        continue;
       item.x = region.x;
       item.y = region.y;
       item.scale = region.scale;
@@ -1087,6 +1093,8 @@ W.PageBase {
       [0, 1, 2, 3, 4, 5, 6, 7],
     ];
     const seatIndex = regularSeatIndex[playerNum - 1];
+    if (!seatIndex)
+      return;
 
     let item, region, i;
 
@@ -1095,7 +1103,13 @@ W.PageBase {
       if (!item)
         continue;
 
-      region = regions[seatIndex[photoModel.get(i).modelData.index]];
+      const entry = photoModel.get(i);
+      if (!entry || !entry.modelData)
+        continue;
+      const mapped = seatIndex[entry.modelData.index];
+      region = mapped !== undefined ? regions[mapped] : undefined;
+      if (!region)
+        continue;
       item.x = region.x;
       item.y = region.y;
     }
@@ -1165,5 +1179,22 @@ W.PageBase {
 
   Component.onCompleted: {
     initializeRoom()
+  }
+
+  Component.onDestruction: {
+    statusSkillTimer.stop();
+    bgm.stop();
+    if (popupItem) {
+      const p = popupItem;
+      popupItem = null;
+      p.destroy();
+    }
+    if (agItem) {
+      const a = agItem;
+      agItem = null;
+      a.destroy();
+    }
+    if (Ltk.roomScene === this) Ltk.roomScene = null;
+    if (Ltk.roomModel === dataModel) Ltk.roomModel = null;
   }
 }

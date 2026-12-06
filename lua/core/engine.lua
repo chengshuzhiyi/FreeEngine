@@ -78,6 +78,9 @@ end
 function Engine:getSkillName(name, lang, player, with_effectable)
   lang = lang or (Config.language or "zh_CN")
   local skill = self.skills[name]
+  if not skill then
+    return Fk:translate(name, lang)
+  end
   local _name
   if skill.skeleton then -- 新框架
     _name = skill.skeleton:getDynamicName(player, lang)

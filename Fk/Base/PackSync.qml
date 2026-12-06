@@ -28,9 +28,12 @@ QtObject {
   property bool coreChanged: false
   property bool barDismissed: false
   property bool justReconnected: false
+  property int unlistedDisabledCount: 0
+  property int unlistedReenabledCount: 0
 
   // 本次会话内已下载/更新/启用但尚未重连加载到 Lua VM 的包名集合
   property var downloadedNames: ({})
+  property var _loadedExtsCache: null
 
   // 记录最近尝试进入的房间信息（辅助提示）
   property int lastRoomId: 0
@@ -96,11 +99,106 @@ QtObject {
   }
 
   function applyCatalog(rawData) {
+    _loadedExtsCache = null;
     const normalized = normalizeData(rawData);
-    Config.serverPackCatalog = Array.isArray(normalized) ? normalized : [];
+    const list = Array.isArray(normalized) ? normalized : [];
+    Config.serverPackCatalog = list;
     Config.serverPackSyncSupported = true;
+    Config.serverLunarltkSyncAll = list.some(e => e && e.lunarltkBundle === true);
     disableUnlistedLocalPacks();
     revision++;
+  }
+
+  function _builtinExtensionSet() {
+    return {
+      "freekill-core": true,
+      "standard": true,
+      "standard_cards": true,
+      "maneuvering": true,
+      "test": true,
+    };
+  }
+
+  // 判断某个扩展包目录在当前服务器是否可用（按需同步模式下隐藏其它服务器残留的本地扩展）
+  function isExtensionAllowedOnServer(extName) {
+    if (!Config.serverPackSyncSupported) return true;
+    if (!extName) return false;
+    const name = String(extName);
+    const hidden = Config.serverHiddenPacks || [];
+    if (hidden.includes(name)) return false;
+    if (_builtinExtensionSet()[name]) return true;
+    return catalogByName(name) !== null;
+  }
+
+  // 判断某个游戏模式在当前服务器是否真实存在（拦截跨服残留的本地模式，避免选择服务器未安装的模式开房）
+  function isModeAllowedOnServer(modeId) {
+    if (!Config.serverPackSyncSupported) return true;
+    if (!modeId) return false;
+    const modeStr = String(modeId);
+    const catInfo = findModeCatalogInfo(modeStr);
+    if (catInfo) {
+      const hidden = Config.serverHiddenPacks || [];
+      return !hidden.includes(catInfo.entry.name);
+    }
+    // 不在服务器目录里的模式，只有属于内置核心包且未被服务器隐藏时才允许（如标准身份模式）
+    if (typeof Lua !== "undefined" && typeof Lua.fn === "function") {
+      try {
+        const ext = Lua.fn(`function(m)
+          if Fk.mode2ext and Fk.mode2ext[m] then
+            return Fk.mode2ext[m]
+          end
+          for _, pkgName in ipairs(Fk.package_names or {}) do
+            local pkg = Fk.packages and Fk.packages[pkgName]
+            if pkg and pkg.game_modes then
+              for _, gm in ipairs(pkg.game_modes) do
+                if gm.name == m then
+                  return pkg.extensionName or (Fk.pkg2ext and Fk.pkg2ext[pkgName]) or pkgName
+                end
+              end
+            end
+          end
+          return nil
+        end`)(modeStr);
+        if (ext && _builtinExtensionSet()[String(ext)]) {
+          const hidden = Config.serverHiddenPacks || [];
+          return !hidden.includes(String(ext));
+        }
+      } catch (e) {}
+    }
+    return false;
+  }
+
+  function _loadedExtensionSet() {
+    if (_loadedExtsCache !== null) return _loadedExtsCache;
+    if (typeof Lua === "undefined" || typeof Lua.fn !== "function") return null;
+    try {
+      const csv = Lua.fn(`function()
+        if not Fk then return nil end
+        local seen, out = {}, {}
+        local function add(n)
+          if type(n) == "string" and n ~= "" and not seen[n] then
+            seen[n] = true
+            out[#out + 1] = n
+          end
+        end
+        for _, n in ipairs(Fk.extension_names or {}) do add(n) end
+        for n in pairs(Fk.extensions or {}) do add(n) end
+        for n in pairs(Fk.extension_deps or {}) do add(n) end
+        return table.concat(out, ",")
+      end`)();
+      if (typeof csv !== "string") return null;
+      const set = _builtinExtensionSet();
+      if (csv !== "") {
+        const parts = csv.split(",");
+        for (let i = 0; i < parts.length; i++) {
+          if (parts[i]) set[parts[i]] = true;
+        }
+      }
+      _loadedExtsCache = set;
+      return set;
+    } catch (e) {
+      return null;
+    }
   }
 
   // 沿旧版全量同步的做法：服务器没有的本地扩展在下次启动时不再加载。
@@ -109,13 +207,7 @@ QtObject {
     const cat = Config.serverPackCatalog || [];
     if (cat.length === 0) return;
 
-    const allowed = {
-      "freekill-core": true,
-      "standard": true,
-      "standard_cards": true,
-      "maneuvering": true,
-      "test": true,
-    };
+    const allowed = _builtinExtensionSet();
     for (let i = 0; i < cat.length; i++) {
       if (cat[i] && cat[i].name) allowed[String(cat[i].name)] = true;
     }
@@ -134,10 +226,12 @@ QtObject {
       if (name) enabled[name] = true;
     }
 
+    const loadedExts = _loadedExtensionSet() || {};
+
     // 之前被本机制停用、现在服务器又提供的扩展：恢复启用（玩家手动禁用的不会进这个列表）
     const auto = Config.autoDisabledPacks || [];
     const stillAuto = [];
-    let reEnabled = 0;
+    const reEnabledNames = [];
     if (auto.length > 0) {
       const installed = installedMap();
       for (let i = 0; i < auto.length; i++) {
@@ -146,7 +240,7 @@ QtObject {
         if (allowed[name]) {
           if (!enabled[name] && installed[name]) {
             Pacman.enablePack(name);
-            reEnabled++;
+            reEnabledNames.push(name);
           }
         } else {
           stillAuto.push(name);
@@ -163,14 +257,35 @@ QtObject {
     if (extra.length > 0) {
       for (let i = 0; i < extra.length; i++) Pacman.disablePack(extra[i]);
       console.warn("[PackSync] disabled local packs not provided by server:", extra.join(","));
+      unlistedDisabledCount = extra.length;
       App.showToast(tr("PackSyncUnlistedDisabled").arg(extra.length));
+      // 若停用的残留扩展里包含已加载的卡牌包，直接拉起悬浮条方便一键退出重连
+      if (loadedUnlistedCardPacks().length > 0) {
+        pendingReconnect = true;
+        barDismissed = false;
+      }
     }
-    if (reEnabled > 0) {
-      console.warn("[PackSync] re-enabled local packs provided by server again:", reEnabled);
-      App.showToast(tr("PackSyncUnlistedReenabled").arg(reEnabled));
+    if (reEnabledNames.length > 0) {
+      console.warn("[PackSync] re-enabled local packs provided by server again:", reEnabledNames.join(","));
+      unlistedReenabledCount = reEnabledNames.length;
+      const nextDn = Object.assign({}, downloadedNames);
+      let needReconnectForReenabled = false;
+      for (let i = 0; i < reEnabledNames.length; i++) {
+        const n = reEnabledNames[i];
+        if (!loadedExts[n]) {
+          nextDn[n] = true;
+          needReconnectForReenabled = true;
+        }
+      }
+      if (needReconnectForReenabled) {
+        downloadedNames = nextDn;
+        pendingReconnect = true;
+        barDismissed = false;
+      }
+      App.showToast(tr("PackSyncUnlistedReenabled").arg(reEnabledNames.length));
     }
 
-    if (extra.length === 0 && reEnabled === 0 && auto.length === stillAuto.length) return;
+    if (extra.length === 0 && reEnabledNames.length === 0 && auto.length === stillAuto.length) return;
 
     const seen = {};
     const merged = [];
@@ -193,10 +308,14 @@ QtObject {
   }
 
   function resetSession() {
+    _loadedExtsCache = null;
     Config.serverPackCatalog = [];
     Config.serverPackSyncSupported = false;
+    Config.serverLunarltkSyncAll = false;
     inStartedGame = false;
     downloadedNames = ({});
+    unlistedDisabledCount = 0;
+    unlistedReenabledCount = 0;
     lastRoomId = 0;
     lastRoomPassword = "";
     roomSettings = null;
@@ -264,6 +383,8 @@ QtObject {
     "PackSyncUnlistedReenabled": "已重新启用服务器提供的本地扩展（%1 个），退出游戏重连后生效",
     "PackSyncUnlistedCardRestart": "本机加载了服务器未提供的卡牌扩展，卡牌编号可能错乱，请退出游戏重连后再开始游戏",
     "PackSyncUnlistedCardRestartBanner": "本机加载了服务器未提供的卡牌扩展（%1 个），卡牌编号可能错乱，请退出游戏重连后再准备或开始游戏",
+    "PackSyncModeNotOnServer": "当前服务器未安装该游戏模式",
+    "PackSyncServerSwitchedPill": "已同步服务器扩展配置，退出重连后生效",
     "PackSyncErrorPill": "%1 个扩展包下载失败，点击查看",
     "PackSyncQuitGame": "退出游戏重连",
     "PackSyncWaitGameOver": "对局结束后可退出游戏重连生效",
@@ -306,6 +427,7 @@ QtObject {
     "Cancel": "取消",
     "Invalid game mode": "无效的游戏模式",
     "Some players are missing expansion packs!": "有玩家缺少当前房间所需的扩展包，无法开始游戏！",
+    "Missing required expansion packs. Please download them and reconnect.": "缺少服务器必需扩展包，请下载完成后退出游戏重连。",
     "Missing required expansion packs. Please download them and quit the game and reconnect.": "缺少服务器必需扩展包，请下载完成后退出游戏重连。",
     "PackChangedFallback": "<br><br>扩展包有更新，需要退出游戏重连后生效。",
   })
@@ -353,6 +475,8 @@ QtObject {
     "PackSyncUnlistedReenabled": "Re-enabled %1 local pack(s) now provided by this server; quit and reconnect to apply",
     "PackSyncUnlistedCardRestart": "Local card packs not provided by this server are loaded. Quit the game and reconnect before starting to avoid card ID mismatches.",
     "PackSyncUnlistedCardRestartBanner": "%1 local card pack(s) not provided by this server are loaded. Quit the game and reconnect before readying or starting to avoid card ID mismatches.",
+    "PackSyncModeNotOnServer": "This game mode is not installed on the current server.",
+    "PackSyncServerSwitchedPill": "Server pack list synced; quit and reconnect to apply",
     "PackSyncErrorPill": "%1 pack(s) failed — click for details",
     "PackSyncQuitGame": "Quit & Reconnect",
     "PackSyncWaitGameOver": "Quit and reconnect after this match ends",
@@ -395,6 +519,7 @@ QtObject {
     "Cancel": "Cancel",
     "Invalid game mode": "Invalid game mode",
     "Some players are missing expansion packs!": "Some players are missing expansion packs required by this room!",
+    "Missing required expansion packs. Please download them and reconnect.": "Missing required expansion packs. Please download them and reconnect.",
     "Missing required expansion packs. Please download them and quit the game and reconnect.": "Missing required expansion packs. Please download them, then quit the game and reconnect.",
     "PackChangedFallback": "<br><br>Expansion packs have been updated. Please quit the game and reconnect to apply.",
   })
@@ -432,6 +557,7 @@ QtObject {
       if (names.length > 0) {
         try {
           const joined = Lua.fn(`function(csv)
+            if not FileIO or not FileIO.isDir or not FileIO.exists then return nil end
             local out = {}
             for n in string.gmatch(csv, "[^,]+") do
               if FileIO.isDir("packages/" .. n) and FileIO.exists("packages/" .. n .. "/init.lua") then
@@ -513,8 +639,15 @@ QtObject {
       }
     }
     const disk = packStatus(entry, map);
-    if (disk === "ready" && downloadedNames[entry.name]) {
-      return "downloaded";
+    if (disk === "ready") {
+      if (downloadedNames[entry.name]) {
+        return "downloaded";
+      }
+      // 若扩展已在磁盘启用且版本一致，但当前 Lua VM 启动时尚未加载它，则仍需退出重连生效
+      const loaded = _loadedExtensionSet();
+      if (loaded && entry.name !== "freekill-core" && !loaded[entry.name]) {
+        return "downloaded";
+      }
     }
     return disk;
   }
@@ -846,7 +979,10 @@ QtObject {
         optional[e.name] = true;
       }
     } else {
-      // 三国杀：除其它独立桌游外的扩展全部可选，缺失时自动禁用，只装基础包也能进房
+      // 三国杀：
+      // 若服务端开启了 lunarltkSyncAll（所有三国杀包打标 lunarltkBundle=true），则将全部非隐藏、
+      // 非纯 UI/皮肤的三国杀扩展作为强制整包要求，彻底规避三国杀跨包依赖、全局技与卡牌 ID 错位；
+      // 否则沿用按需可选策略，缺失时自动禁用，只装基础包也能进房。
       const otherBgNames = {};
       for (let i = 0; i < cat.length; i++) {
         const e = cat[i];
@@ -866,37 +1002,51 @@ QtObject {
         for (let x of exts) otherBgExts[x.name] = true;
       }
 
-      for (let i = 0; i < cat.length; i++) {
-        const e = cat[i];
-        if (!e || !e.name) continue;
-        if (otherBgExts[e.name]) continue;
-        if (disabledSet[e.name]) continue;
-
-        const pkgs = Array.isArray(e.packages) ? e.packages : [];
-        let hasEnabledGeneral = false;
-        let hasEnabledCard = false;
-        let hasAnySubPkg = pkgs.length > 0;
-        let allSubDisabled = hasAnySubPkg;
-
-        for (let j = 0; j < pkgs.length; j++) {
-          const sp = pkgs[j];
-          if (!sp || !sp.name) continue;
-          const spDisabled = !!disabledSet[sp.name];
-          if (!spDisabled) {
-            allSubDisabled = false;
-            if (sp.type === "general") hasEnabledGeneral = true;
-            else if (sp.type === "card") hasEnabledCard = true;
+      if (Config.serverLunarltkSyncAll) {
+        for (let i = 0; i < cat.length; i++) {
+          const e = cat[i];
+          if (!e || !e.name) continue;
+          if (otherBgExts[e.name]) continue;
+          if (e.lunarltkBundle === true) {
+            mandatory[e.name] = true;
+            if (e.hasCardPack && typeof e.cardPackOrder === "number" && e.cardPackOrder > maxCardOrder) {
+              maxCardOrder = e.cardPackOrder;
+            }
           }
         }
+      } else {
+        for (let i = 0; i < cat.length; i++) {
+          const e = cat[i];
+          if (!e || !e.name) continue;
+          if (otherBgExts[e.name]) continue;
+          if (disabledSet[e.name]) continue;
 
-        if (hasEnabledGeneral || hasEnabledCard) {
-          optional[e.name] = true;
-          if (hasEnabledCard && e.hasCardPack
-              && typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0) {
-            if (e.cardPackOrder > maxCardOrder) maxCardOrder = e.cardPackOrder;
+          const pkgs = Array.isArray(e.packages) ? e.packages : [];
+          let hasEnabledGeneral = false;
+          let hasEnabledCard = false;
+          let hasAnySubPkg = pkgs.length > 0;
+          let allSubDisabled = hasAnySubPkg;
+
+          for (let j = 0; j < pkgs.length; j++) {
+            const sp = pkgs[j];
+            if (!sp || !sp.name) continue;
+            const spDisabled = !!disabledSet[sp.name];
+            if (!spDisabled) {
+              allSubDisabled = false;
+              if (sp.type === "general") hasEnabledGeneral = true;
+              else if (sp.type === "card") hasEnabledCard = true;
+            }
           }
-        } else if (e.hasGlobalSkills && !(hasAnySubPkg && allSubDisabled)) {
-          optional[e.name] = true;
+
+          if (hasEnabledGeneral || hasEnabledCard) {
+            optional[e.name] = true;
+            if (hasEnabledCard && e.hasCardPack
+                && typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0) {
+              if (e.cardPackOrder > maxCardOrder) maxCardOrder = e.cardPackOrder;
+            }
+          } else if (e.hasGlobalSkills && !(hasAnySubPkg && allSubDisabled)) {
+            optional[e.name] = true;
+          }
         }
       }
     }
@@ -1164,6 +1314,10 @@ QtObject {
 
     // 3) LunarLTK 卡牌编号对齐：只要有前置卡牌包被禁用，
     //    序号更大的卡牌包必须一并禁用，否则 card.id 会与服务端错位。
+    //    若服务端已开启 lunarltkSyncAll，则所有三国杀卡牌包已强制同步，无需联锁禁用。
+    if (plan.boardGameName === "lunarltk" && Config.serverLunarltkSyncAll) {
+      return out;
+    }
     const ordered = [];
     for (let i = 0; i < cat.length; i++) {
       const e = cat[i];
@@ -1388,15 +1542,20 @@ QtObject {
         continue;
       }
       if (!opts.force && disk === "disabled") {
-        // 本地已有且 hash 一致，只需启用
-        Pacman.enablePack(e.name);
-        const nextDn = Object.assign({}, downloadedNames);
-        nextDn[e.name] = true;
-        downloadedNames = nextDn;
-        pendingReconnect = true;
-        barDismissed = false;
-        enabledOnlyCount++;
-        continue;
+        const local = map[e.name];
+        const hashMatches = !e.hash || !local || !local.hash || e.hash === local.hash;
+        if (hashMatches) {
+          // 本地已有且 hash 一致，只需启用，无需走网络拉取
+          Pacman.enablePack(e.name);
+          const nextDn = Object.assign({}, downloadedNames);
+          nextDn[e.name] = true;
+          downloadedNames = nextDn;
+          pendingReconnect = true;
+          barDismissed = false;
+          enabledOnlyCount++;
+          continue;
+        }
+        // 本地虽已禁用但版本不一致：交由 loadSummary 顺带启用并更新到目标 hash
       }
       // 跳过已在队列/下载中的重复项
       const alreadyActive = tasks.some(t => t.name === e.name && (t.status === "queued" || t.status === "downloading"));

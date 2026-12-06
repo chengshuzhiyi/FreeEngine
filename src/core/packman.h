@@ -30,6 +30,7 @@ public:
   Q_INVOKABLE void enablePack(const QString &pack);
   Q_INVOKABLE void disablePack(const QString &pack);
   Q_INVOKABLE int updatePack(const QString &pack, const QString &hash);
+  int updatePackWithFallback(const QString &pack, const QString &hash, const QString &fallbackUrl);
   Q_INVOKABLE int upgradePack(const QString &pack);
   Q_INVOKABLE void removePack(const QString &pack);
   Q_INVOKABLE QString listPackages();
@@ -39,6 +40,9 @@ public:
   // 从数据库读取所有包。将repo的实际HEAD写入到db
   // 适用于自己手动git pull包后使用
   void syncCommitHashToDatabase();
+  // 启动时将 packages/ 下已存在但未入库的合法 git 扩展自动登记到 packages.db，
+  // 同时清理磁盘已删的残留记录并同步最新 HEAD hash，避免已下载扩展被误判为“未安装”
+  void syncLocalPackagesToDb();
 
   bool shouldUseCore();
 

@@ -141,7 +141,7 @@ W.PageBase {
       const item = packageRepeater.itemAt(i);
       if (item && item.myName === name) {
         const oldItem = packageRepeater.itemAt(root.currentPackageIndex);
-        if (oldItem && !oldItem.hasError) {
+        if (i !== root.currentPackageIndex && oldItem && !oldItem.hasError) {
           oldItem.subTitle = "<font color='lime'>✓</font> Download Complete.";
         }
 

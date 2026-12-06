@@ -157,6 +157,8 @@ QtObject {
   // 服务器可用的扩展包目录：[{ name, url, hash, label, labelEn, packages, modes, boardGames, deps, ... }]
   property var serverPackCatalog: []
   property bool serverPackSyncSupported: false
+  // 服务端开启“三国杀整包同步”策略时为 true：桌游仍按需，但三国杀房间统一要求全部非隐藏三国杀扩展
+  property bool serverLunarltkSyncAll: false
   // 被服务器目录自动停用（非玩家手动禁用）的本地扩展，服务器重新提供时自动恢复启用
   property list<string> autoDisabledPacks: []
 

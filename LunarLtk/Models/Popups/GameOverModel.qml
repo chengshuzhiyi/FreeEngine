@@ -98,13 +98,13 @@ QtObject {
   }
 
   function continueGame(view) {
-    Mediator.notify(view, Command.ContinueGame);
     finished();
+    Mediator.notify(view, Command.ContinueGame);
   }
 
   function backToRoom(view) {
-    Mediator.notify(view, Command.ResetRoomPage);
     finished();
+    Mediator.notify(view, Command.ResetRoomPage);
   }
 
   function backToLobby(view) {

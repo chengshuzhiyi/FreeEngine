@@ -144,6 +144,11 @@ Item {
           let k, arr;
 
           const gameMode = Config.preferedMode;
+          // 按需同步模式下，先校验服务器是否确实安装了该模式（防止选择跨服残留的本地模式开房）
+          if (Config.serverPackSyncSupported && !PackSync.isModeAllowedOnServer(gameMode)) {
+            App.showToast(PackSync.tr("PackSyncModeNotOnServer"));
+            return;
+          }
           // 验证游戏模式是否存在，防止创建不存在的游戏模式
           const isValidMode = Lua.fn(`function(modeName)
             return Fk.game_modes[modeName] ~= nil
@@ -257,6 +262,10 @@ Item {
                 packs: check.packs,
                 hasCardIdAlignmentExtra: check.hasCardIdAlignmentExtra,
               });
+              return;
+            }
+            if (PackSync.hasUnlistedCardPackRisk(gameMode, finalDisabledPack)) {
+              App.showToast(PackSync.tr("PackSyncUnlistedCardRestart"));
               return;
             }
           }

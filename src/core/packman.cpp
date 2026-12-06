@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <QDir>
+#include <QFile>
+#include <QSet>
 #include <QThread>
 #include <QVariant>
 #include "core/packman.h"
@@ -32,6 +35,8 @@ static void notifyUIOnGuiThread(const QString &command, const QVariant &data = Q
 static void notifyUIOnGuiThread(const QString &, const QVariant & = QVariant()) {}
 #endif
 
+static int transfer_progress_cb(const git_indexer_progress *stats, void *payload);
+
 PackMan::PackMan(QObject *parent) : QObject(parent) {
   git_libgit2_init();
   db = std::make_unique<Sqlite3>("./packages/packages.db", "./packages/init.sql");
@@ -44,6 +49,9 @@ PackMan::PackMan(QObject *parent) : QObject(parent) {
       d.rename(e, e.chopped(9));
     }
   }
+
+  // 启动前先对齐 packages/ 目录与 packages.db，防止手动拷贝/已下载未入库的扩展被误判为“未安装”
+  syncLocalPackagesToDb();
 
   for (auto obj : db->select("SELECT name, enabled FROM packages;")) {
     auto pack = obj["name"];
@@ -94,8 +102,11 @@ QString PackMan::getPackManifest() {
   QJsonArray ret;
   for (const auto &v : arr) {
     auto obj = v.toObject();
-    // 数据库里可能残留目录已被删除的条目，避免误报
-    if (QDir(QString("packages/%1").arg(obj["name"].toString())).exists()) {
+    const QString name = obj["name"].toString();
+    // 数据库里可能残留目录已被删除或缺少 init.lua 的条目，避免误报
+    const bool validDir = QDir(QString("packages/%1").arg(name)).exists()
+      && (name == "freekill-core" || QFile::exists(QString("packages/%1/init.lua").arg(name)));
+    if (validDir) {
       ret.append(obj);
     }
   }
@@ -106,9 +117,10 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
   auto f = [=, this] {
     QMutexLocker syncLock(&m_syncMutex);
 
-    // 全量同步模式下先禁用所有包，再按服务器清单重新启用；
+    // 全量同步模式下先同步本地未入库包再禁用所有包，避免未入库残留目录导致连接旧服时死循环 MD5 失败；
     // 按需同步模式下只处理清单里的包，保留玩家自己的其它扩展包。
     if (disableUnlisted) {
+      syncLocalPackagesToDb();
       QMutexLocker dbLock(&m_dbMutex);
       for (auto e : db->select("SELECT name FROM packages;")) {
         disablePack(e["name"]);
@@ -178,7 +190,7 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
 
       QString actualHash = head(head_repo.repo);
       if (!targetHash.isEmpty() && actualHash != targetHash) {
-        err = updatePack(name, targetHash);
+        err = updatePackWithFallback(name, targetHash, url);
         if (err != 0) {
 #ifndef FK_SERVER_ONLY
           QString msg;
@@ -283,6 +295,10 @@ void PackMan::disablePack(const QString &pack) {
 }
 
 int PackMan::updatePack(const QString &pack, const QString &hash) {
+  return updatePackWithFallback(pack, hash, QString());
+}
+
+int PackMan::updatePackWithFallback(const QString &pack, const QString &hash, const QString &fallbackUrl) {
   GitRepo raii_repo;
   int err = open(pack, raii_repo);
   if (err < 0) {
@@ -299,9 +315,32 @@ int PackMan::updatePack(const QString &pack, const QString &hash) {
   // 检测一下是否已经存在该commit hash，不存在就pull
   err = hasCommit(repo, hash);
   if (err != 0) {
-    err = pull(repo);
-    if (err < 0)
-      return err;
+    int pullErr = pull(repo);
+    // 跨服切换不同镜像/分支仓库（如 cnb 与 gitee 的 freekill-core 或扩展包）时，
+    // 原 origin 可能不含目标服务器的提交；若服务器提供了 url，则通过匿名 remote 补充拉取。
+    if (pullErr < 0 || hasCommit(repo, hash) != 0) {
+      if (!fallbackUrl.isEmpty()) {
+        git_remote *anon = nullptr;
+        git_fetch_options opt;
+        git_fetch_init_options(&opt, GIT_FETCH_OPTIONS_VERSION);
+        opt.proxy_opts.version = 1;
+        opt.callbacks.transfer_progress = transfer_progress_cb;
+        if (git_remote_create_anonymous(&anon, repo, fallbackUrl.toUtf8().constData()) == 0) {
+          static const char *refspecs_arr[] = {
+            "+refs/heads/*:refs/remotes/fk_sync/*",
+            "+refs/tags/*:refs/tags/*"
+          };
+          git_strarray refspecs = { const_cast<char **>(refspecs_arr), 2 };
+          int fetchErr = git_remote_fetch(anon, &refspecs, &opt, NULL);
+          git_remote_free(anon);
+          if (fetchErr == 0 && hasCommit(repo, hash) == 0) {
+            pullErr = 0;
+          }
+        }
+      }
+      if (pullErr < 0 && hasCommit(repo, hash) != 0)
+        return pullErr;
+    }
   }
   err = checkout(repo, hash);
   if (err < 0)
@@ -875,6 +914,59 @@ QString PackMan::extract_pack_name(const QString &u) {
   return fileName;
 }
 
+void PackMan::syncLocalPackagesToDb() {
+  static const QStringList builtinPkgs = {
+    "standard", "standard_cards", "maneuvering", "test",
+  };
+
+  // 1) 清理数据库里磁盘目录已被删除的残留记录，并刷新已入库包的真实 HEAD hash
+  Sqlite3::QueryResult rows;
+  {
+    QMutexLocker dbLock(&m_dbMutex);
+    rows = db->select("SELECT name, hash FROM packages;");
+  }
+  QSet<QString> knownNames;
+  for (const auto &row : rows) {
+    const QString name = row["name"];
+    if (name.isEmpty()) continue;
+    const QString dirPath = QString("packages/%1").arg(name);
+    if (!QDir(dirPath).exists()) {
+      if (Sqlite3::checkString(name)) {
+        QMutexLocker dbLock(&m_dbMutex);
+        db->exec(QString("DELETE FROM packages WHERE name = '%1';").arg(name));
+        disabled_packs.removeOne(name);
+      }
+      continue;
+    }
+    knownNames.insert(name);
+    GitRepo repo;
+    if (open(name, repo) == 0) {
+      const QString actualHash = head(repo.repo);
+      if (!actualHash.isEmpty() && actualHash != row["hash"]
+          && Sqlite3::checkString(name) && Sqlite3::checkString(actualHash)) {
+        QMutexLocker dbLock(&m_dbMutex);
+        db->exec(QString("UPDATE packages SET hash = '%1' WHERE name = '%2';")
+                 .arg(actualHash).arg(name));
+      }
+    }
+  }
+
+  // 2) 扫描 packages/ 目录下存在但未入库的合法 git 扩展包，自动登记到 packages.db（enabled=1）
+  //    仅登记 freekill-core 或含 init.lua 的扩展目录，避免误扫 FreeEngine/freekill-asio 等源码目录
+  QDir pkgRoot("packages");
+  const auto dirs = pkgRoot.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+  for (const QString &name : dirs) {
+    if (name.endsWith(".disabled")) continue;
+    if (builtinPkgs.contains(name)) continue;
+    if (knownNames.contains(name)) continue;
+    if (name != "freekill-core" && !QFile::exists(QString("packages/%1/init.lua").arg(name))) {
+      continue;
+    }
+    if (!Sqlite3::checkString(name)) continue;
+    sanitize_package_db(name);
+  }
+}
+
 void PackMan::sanitize_package_db(const QString &packname) {
   QString dirPath = QString("packages/%1").arg(packname);
   QDir dir(dirPath);
@@ -905,10 +997,12 @@ void PackMan::sanitize_package_db(const QString &packname) {
     }
 
     QString hash = head(repo.repo);
+    QString safeUrl = url;
+    safeUrl.replace('\'', "''");
 
     QMutexLocker dbLock(&m_dbMutex);
     db->exec(QString("INSERT INTO packages (name,url,hash,enabled) VALUES ('%1','%2','%3',1);")
-             .arg(packname).arg(url).arg(hash));
+             .arg(packname).arg(safeUrl).arg(hash));
   }
 }
 

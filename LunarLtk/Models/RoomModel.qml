@@ -165,19 +165,28 @@ QtObject {
   }
 
   function arrangeSeats(_, order) {
+    if (!Array.isArray(order) || order.length === 0) return;
+    const seq = order.slice();
     // 先重设座位号
     for (const model of players) {
-      model.seatNumber = order.indexOf(model.playerid) + 1;
+      model.seatNumber = seq.indexOf(model.playerid) + 1;
     }
 
     // 然后打散order，把Self放到第一个，这样才好调整model们的index以重排photo
-    const selfIndex = order.indexOf(Cpp.self.id);
-    const after = order.splice(selfIndex);
-    after.push(...order);
-    const photoOrder = after;
+    const selfIndex = seq.indexOf(Cpp.self.id);
+    let photoOrder;
+    if (selfIndex >= 0) {
+      const after = seq.splice(selfIndex);
+      after.push(...seq);
+      photoOrder = after;
+    } else {
+      photoOrder = seq;
+    }
 
-    for (const model of players) {
-      model.index = photoOrder.indexOf(model.playerid);
+    for (let i = 0; i < players.length; i++) {
+      const model = players[i];
+      const idx = photoOrder.indexOf(model.playerid);
+      model.index = idx >= 0 ? idx : i;
     }
 
     seatChanged();

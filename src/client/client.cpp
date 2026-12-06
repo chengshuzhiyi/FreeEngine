@@ -198,9 +198,11 @@ ClientPlayer *Client::addPlayer(int id, const QString &name,
 }
 
 void Client::removePlayer(int id) {
-  ClientPlayer *p = players[id];
-  p->deleteLater();
-  players[id] = nullptr;
+  ClientPlayer *p = players.value(id, nullptr);
+  if (p) {
+    p->deleteLater();
+    players[id] = nullptr;
+  }
 }
 
 void Client::clearPlayers() { players.clear(); }

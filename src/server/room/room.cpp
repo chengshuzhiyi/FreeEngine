@@ -127,6 +127,14 @@ void Room::addPlayer(ServerPlayer *player) {
     return;
   }
 
+  if (players.contains(player)) {
+    return;
+  }
+
+  if (player->getState() == Player::Robot && !player->isReady()) {
+    player->setReady(true);
+  }
+
   auto mode = settings_obj["gameMode"_L1].toString();
 
   // 告诉房里所有玩家有新人进来了
@@ -180,7 +188,13 @@ void Room::addPlayer(ServerPlayer *player) {
     player->doNotify("AddObserver", arr.toCborValue().toCbor());
   }
 
-  if (this->owner != nullptr) {
+  bool ownerValid = this->owner != nullptr
+    && players.contains(this->owner)
+    && this->owner->getId() > 0
+    && this->owner->getState() == Player::Online;
+  if (!ownerValid && player->getId() > 0 && player->getState() == Player::Online) {
+    setOwner(player);
+  } else if (ownerValid) {
     arr = { this->owner->getId() };
     player->doNotify("RoomOwner", arr.toCborValue().toCbor());
   }
@@ -290,7 +304,14 @@ void Room::removePlayer(ServerPlayer *player) {
       emit abandoned();
     }
   } else if (player == owner) {
-    setOwner(players.first());
+    ServerPlayer *newOwner = nullptr;
+    for (auto *cand : players) {
+      if (cand && cand->getId() > 0 && cand->getState() == Player::Online) {
+        newOwner = cand;
+        break;
+      }
+    }
+    setOwner(newOwner);
   }
 }
 
@@ -628,9 +649,37 @@ void Room::_gameOver() {
     }
   }
 
+  QList<int> removedPids;
+  bool ownerRemoved = false;
   for (auto p : to_delete) {
+    if (p == owner) {
+      owner = nullptr;
+      ownerRemoved = true;
+    }
+    removedPids.append(p->getId());
     players.removeOne(p);
     delete p;
+  }
+
+  for (int pid : removedPids) {
+    if (pid != 0) {
+      broadcast("RemovePlayer", QCborArray({ pid }).toCborValue().toCbor());
+    }
+  }
+
+  bool ownerValid = owner != nullptr
+    && players.contains(owner)
+    && owner->getId() > 0
+    && owner->getState() == Player::Online;
+  if (ownerRemoved || !ownerValid) {
+    ServerPlayer *newOwner = nullptr;
+    for (auto *cand : players) {
+      if (cand && cand->getId() > 0 && cand->getState() == Player::Online) {
+        newOwner = cand;
+        break;
+      }
+    }
+    setOwner(newOwner);
   }
 
   insideGameOver = false;
@@ -641,7 +690,9 @@ void Room::manuallyStart() {
     qInfo("[GameStart] Room %d started", getId());
     QMap<QString, QStringList> uuidList, ipList;
     for (auto p : players) {
-      p->setReady(false);
+      if (p->getState() != Player::Robot && p->getId() > 0) {
+        p->setReady(false);
+      }
       p->setDied(false);
       p->startGameTimer();
 
@@ -707,11 +758,14 @@ void Room::addRobotRequest(ServerPlayer *player, const QByteArray &) {
 }
 
 void Room::kickPlayer(ServerPlayer *player, const QByteArray &jsonData) {
+  if (gameStarted || !player) return;
   int i = QCborValue::fromCbor(jsonData).toInteger();
   auto p = findPlayer(i);
   if (!p) p = findObserver(i);
-  if (p) {
-    removePlayer(p);
+  if (!p || p == player) return;
+  if (player != owner && p != owner) return;
+  removePlayer(p);
+  if (i > 0) {
     addRejectId(i);
     p->doNotify("ErrorMsg", "You are kicked from room!");
     QTimer::singleShot(30000, this, [=, this] {
@@ -731,6 +785,15 @@ void Room::startGame(ServerPlayer *player, const QByteArray &) {
       emit p->kicked();
     }
   } else {
+    if (player != owner || !isFull() || gameStarted) return;
+    for (auto *member : players) {
+      if (!member || member == owner) continue;
+      if (member->getState() == Player::Robot || member->getId() < 0) {
+        if (!member->isReady()) member->setReady(true);
+        continue;
+      }
+      if (!member->isReady()) return;
+    }
     manuallyStart();
   }
 }
@@ -754,7 +817,11 @@ void Room::trust(ServerPlayer *player, const QByteArray &) {
 
 // 改变房间配置
 void Room::changeRoom(ServerPlayer *player, const QByteArray &jsonData) {
-  // 检查权限：只有房主才能修改房间配置
+  // 检查权限：只有房主才能修改房间配置，且对局进行中不可修改
+  if (gameStarted) {
+    player->doNotify("ErrorMsg", "Room is full or already started!");
+    return;
+  }
   if (player != owner) {
     player->doNotify("ErrorMsg", "只有房主才能修改房间配置");
     return;
@@ -781,9 +848,13 @@ void Room::changeRoom(ServerPlayer *player, const QByteArray &jsonData) {
 
   broadcast("ChangeRoom", jsonData);
 
-  // 按官服 修改配置后所有人重新准备
+  // 按官服 修改配置后真人重新准备，人机保持已准备状态
   for (auto &p : players) {
     if (!p) continue;
+    if (p->getState() == Player::Robot || p->getId() < 0) {
+      if (!p->isReady()) p->setReady(true);
+      continue;
+    }
     p->setReady(false);
   }
 }

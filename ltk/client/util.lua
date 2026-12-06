@@ -551,6 +551,7 @@ function M:cardFitPattern(card_name, pattern)
   elseif string.sub(card_name, 1, 1) == "{" then
     local data = json.decode(card_name)
     local skill = Fk.skills[data.skill]
+    if not skill then return false end
     local selected_cards = data.subcards
     if skill:isInstanceOf(ViewAsSkill) then
       c = skill:viewAs(Self, selected_cards)

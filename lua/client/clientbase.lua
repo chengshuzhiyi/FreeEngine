@@ -38,7 +38,8 @@ function ClientBase:initialize(_client)
   self:addCallback("ReadyChanged", self.changeReady, true)
   self:addCallback("RoomOwner", function(s, data)
     s:changeRoomOwner(data)
-    if Self and Self.id and Self.id ~= data[1] and not s.observing then
+    -- 对局中或停留在结算界面期间不自动发 Ready，等玩家主动返回等待房间再处理
+    if Self and Self.id and Self.id ~= data[1] and not s.observing and not s.gameStarted and not s._gameEnded then
       local me = s:getPlayerById(Self.id)
       if me and not me.ready then
         s.client:notifyServer("Ready", "")
@@ -290,11 +291,18 @@ function ClientBase:enterRoom(_data)
     for _, tab in ipairs(data._players or {}) do
       local id, name, avatar, ready, gameTime, owner, gameData = table.unpack(tab)
       local cp = self.client:addPlayer(id, name, avatar)
-      cp:addTotalGameTime(gameTime)
+      cp:addTotalGameTime(gameTime or 0)
+      if id > 0 then
+        cp:setState(fk.Player_Online)
+      else
+        cp:setState(fk.Player_Robot)
+      end
       if gameData then
         cp:setGameData(table.unpack(gameData))
       end
       local lp = self:createPlayer(cp)
+      lp.ready = (id < 0) or (ready == true)
+      lp.owner = (owner == true)
       table.insert(players, lp)
     end
     self.players = players
@@ -371,7 +379,7 @@ function ClientBase:changeRoom(_data)
   local new_players = table.map(old_players, function(p)
     local pl = self:createPlayer(p.player)
     pl.owner = p.owner
-    pl.ready = p.ready
+    pl.ready = (p.id < 0) or p.ready
     return pl
   end)
   self.players = new_players
@@ -420,6 +428,14 @@ end
 ---@param played_time? integer @ 对局已进行时长（秒）
 function ClientBase:startGame(data, played_time)
   if self.gameStarted then return end
+  -- 若上一局已结束但客户端仍停留在结算页面未点击“回到房间”，而新一局已经开始，
+  -- 先清理上一局 Lua 状态再开局，避免新旧两局状态叠加造成界面错乱。
+  if self._gameEnded and not self.replaying and type(ResetClientLua) == "function" then
+    ResetClientLua()
+    self = ClientInstance
+  end
+  self._gameEnded = false
+  self.alive_players = table.simpleClone(self.players)
   if not self.replaying then
     self:startRecording()
   end
@@ -485,6 +501,9 @@ function ClientBase:changeReady(data)
   local p = self:getPlayerById(pid) --[[@as ClientPlayer]]
   if not p then return end
 
+  if pid < 0 and not self.gameStarted then
+    ready = true
+  end
   p.ready = ready
 end
 
@@ -501,6 +520,25 @@ end
 
 function ClientBase:addPlayer(data)
   local id, name, avatar, ready, time = data[1], data[2], data[3], data[4], data[5]
+  if id < 0 then
+    ready = true
+  end
+  local existing = self:getPlayerById(id)
+  if existing then
+    local cp = existing.player
+    if cp then
+      if name then cp:setScreenName(name) end
+      if avatar then cp:setAvatar(avatar) end
+      if data[6] then
+        cp:setGameData(table.unpack(data[6]))
+      end
+      cp:setState(id > 0 and fk.Player_Online or fk.Player_Robot)
+    end
+    existing.ready = ready
+    self:notifyUI("AddPlayer", { id, name, avatar, ready, time or 0, data[6] })
+    return
+  end
+
   local player = self.client:addPlayer(id, name, avatar)
   player:addTotalGameTime(time or 0)
   if data[6] then
@@ -515,7 +553,7 @@ function ClientBase:addPlayer(data)
   local p = self:createPlayer(player)
   p.ready = ready
   table.insert(self.players, p)
-  self:notifyUI("AddPlayer", data)
+  self:notifyUI("AddPlayer", { id, name, avatar, ready, time or 0, data[6] })
 
   -- FIXME 详见StartGame
   if self.replaying and #self.players == self.capacity then
@@ -573,6 +611,7 @@ function ClientBase:switchToObserver(data)
   -- 将玩家和旁观数据也修改一下再给qml
   local id = data[1]
   local lp = self:getPlayerById(id)
+  if not lp then return end
   local cp = lp.player --[[@as fk.Player]]
   local _id, _name, _avatar, _gameTime = cp:getId(), cp:getScreenName(), cp:getAvatar(), cp:getTotalGameTime()
   local player = {
@@ -685,14 +724,17 @@ function ClientBase:chat(data)
 end
 
 function ClientBase:arrangeSeats(player_circle)
-  local n = #self.players
   local players = {}
 
-  for i = 1, n do
+  for i = 1, #player_circle do
     local p = self:getPlayerById(player_circle[i])
-    p.seat = i
-    table.insert(players, p)
+    if p then
+      p.seat = #players + 1
+      table.insert(players, p)
+    end
   end
+
+  if #players == 0 then return end
 
   for i = 1, #players - 1 do
     players[i].next = players[i + 1]
@@ -700,6 +742,7 @@ function ClientBase:arrangeSeats(player_circle)
   players[#players].next = players[1]
 
   self.players = players
+  self.alive_players = table.filter(players, function(pl) return not pl.dead end)
 
   self:notifyUI("ArrangeSeats", player_circle)
 end
@@ -708,6 +751,7 @@ function ClientBase:handleSetPlayerMark(data)
   -- jsonData: [ int id, string mark, int value ]
   local player, mark, value = data[1], data[2], data[3]
   local p = self:getPlayerById(player)
+  if not p then return end
   p:setMark(mark, value)
 
   if string.sub(mark, 1, 1) == "@" then
@@ -996,6 +1040,7 @@ function ClientBase:gameOver(jsonData)
   end
   Self.buddy_list = table.map(self.players, Util.IdMapper)
   self.gameStarted = false
+  self._gameEnded = true
   self:notifyUI("GameOver", jsonData)
 end
 

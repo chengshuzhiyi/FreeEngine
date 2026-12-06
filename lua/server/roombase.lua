@@ -503,7 +503,10 @@ function ServerRoomBase:tellRoomToObserver(player)
   summary.settings.isObserver = true
   player:doNotify("Observe", cbor.encode(summary))
   -- 由于开战前旁观的加入，旁观者能回到等待界面了，有必要知道谁是主
-  player:doNotify("RoomOwner", cbor.encode { self.room:getOwner():getId() })
+  local owner = self.room:getOwner()
+  if owner then
+    player:doNotify("RoomOwner", cbor.encode { owner:getId() })
+  end
 
   fk.qInfo(string.format("[Observe] %d, %s, in %.3fms",
     self.id, player:getScreenName(), (os.getms() - start_time) / 1000))

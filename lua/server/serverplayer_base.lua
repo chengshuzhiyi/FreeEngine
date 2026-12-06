@@ -108,7 +108,10 @@ function ServerPlayerBase:reconnect()
 
   -- 至此方可正常用doNotify
   self:doNotify("Reconnect", summary)
-  self:doNotify("RoomOwner", { room.room:getOwner():getId() })
+  local owner = room.room:getOwner()
+  if owner then
+    self:doNotify("RoomOwner", { owner:getId() })
+  end
 
   room:broadcastProperty(self, "state")
 

@@ -362,6 +362,7 @@ Flickable {
   Connections {
     target: PackSync
     function onRevisionChanged() {
+      root.refreshLocalPackages();
       root.refreshMissingExts();
     }
   }
@@ -487,15 +488,25 @@ Flickable {
     root.expandedGroups = cloneObject(map);
   }
 
-  Component.onCompleted: {
+  function refreshLocalPackages() {
     loading = true;
+    cpacklist.clear();
     let orig;
 
     const c = Ltk.getAllCardPack();
+    const allowedCard = [];
+    for (orig of c) {
+      if (Config.serverHiddenPacks.includes(orig)) continue;
+      if (Config.serverPackSyncSupported) {
+        const ext = Lua.fn(`function(pk) return Fk:getExtensionName(pk) end`)(orig);
+        if (!PackSync.isExtensionAllowedOnServer(ext)) continue;
+      }
+      allowedCard.push(orig);
+    }
+
     if (Config.curScheme.banCardPkg.length === 0) {
       let visibleCount = 0;
-      for (orig of c) {
-        if (Config.serverHiddenPacks.includes(orig)) continue;
+      for (orig of allowedCard) {
         if (visibleCount >= 2) {
           Config.curScheme.banCardPkg.push(orig);
           Ltk.updatePackageEnable(orig, false);
@@ -507,10 +518,7 @@ Flickable {
       Config.curSchemeChanged();
     }
 
-    for (orig of c) {
-      if (Config.serverHiddenPacks.includes(orig)) {
-        continue;
-      }
+    for (orig of allowedCard) {
       cpacklist.append({
         name: Lua.tr(orig),
         orig_name: orig,
@@ -524,6 +532,7 @@ Flickable {
       const pkg = all[i];
       if (Config.serverHiddenPacks.includes(pkg)) continue;
       const ext = Ltk.getGeneralPackExtensionName(pkg);
+      if (Config.serverPackSyncSupported && !PackSync.isExtensionAllowedOnServer(ext)) continue;
       if (!groups[ext]) groups[ext] = [];
       groups[ext].push(pkg);
     }
@@ -532,7 +541,11 @@ Flickable {
       arr.push({ extension: ext, packs: groups[ext] });
     }
     root.generalPackGroups = arr;
-    refreshMissingExts();
     loading = false;
+  }
+
+  Component.onCompleted: {
+    refreshLocalPackages();
+    refreshMissingExts();
   }
 }

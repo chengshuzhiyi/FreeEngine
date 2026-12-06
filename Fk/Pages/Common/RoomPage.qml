@@ -811,9 +811,44 @@ Item {
     return gameContent?.canHandleCommand(cmd) || overlay.canHandleCommand(cmd);
   }
 
+  function resolveGamePageComponent() {
+    const boardgame = Lua.evaluate(`(function()
+      local bg = Fk:getBoardGame(ClientInstance.settings.gameMode)
+      return bg and bg.name or ""
+    end)()`);
+    if (!boardgame) return null;
+    let data;
+    const ui_config = Config.enabledUIPackages[boardgame];
+    const hasUIPackage = Lua.fn(`function(name)
+      return Fk:getUIPackage(name) ~= nil
+    end`);
+    const getUIPackagePage = Lua.fn(`function(name)
+      return Fk.ui_packages[name].page
+    end`);
+    if (ui_config !== undefined && ui_config !== "default" && hasUIPackage(ui_config)) {
+      data = getUIPackagePage(ui_config);
+    } else {
+      data = Lua.evaluate(`Fk:getBoardGame(ClientInstance.settings.gameMode).page`);
+    }
+    if (!(data instanceof Object)) {
+      return Qt.createComponent("LunarLtk.Pages", "Room");
+    }
+    return Lua.createComponent(data);
+  }
+
   function handleCommand(sender, cmd, data) {
+    const wasWaitingRoom = gameContent?.objectName === "WaitingRoom";
     if (gameContent?.canHandleCommand(cmd)) {
       gameContent.handleCommand(sender, cmd, data);
+    }
+    if (cmd === Command.StartGame && !wasWaitingRoom && gameContent) {
+      // 上一局结束后尚未返回等待房间便收到新一局 StartGame，强制清理并重建对局页面防止 UI 错乱
+      log.clear();
+      chat.clear();
+      const comp = resolveGamePageComponent();
+      if (comp) {
+        changeRoomPage(null, comp);
+      }
     }
     if (overlay.canHandleCommand(cmd)) {
       overlay.handleCommand(sender, cmd, data);
@@ -878,8 +913,9 @@ Item {
       }
     } else if (msg.startsWith("!") || msg.startsWith("~")) { // 胜利、阵亡
       const g = msg.slice(1);
-      const extension = Ltk.getGeneralData(g).extension;
-      if (!Config.disableMsgAudio) {
+      const gdat = Ltk.getGeneralData(g);
+      const extension = gdat?.extension;
+      if (!Config.disableMsgAudio && extension) {
         const path = SkinBank.getAudio(g, extension, msg.startsWith("!") ? "win" : "death");
         Backend.playSound(path);
       }
@@ -918,9 +954,11 @@ Item {
         if (!tryPlaySound(general)) {
           // finally normal skill
           dat = Ltk.getSkillData(skill);
-          extension = dat.extension;
-          path = SkinBank.getAudio(skill, extension, "skill");
-          Backend.playSound(path, i);
+          if (dat && dat.extension) {
+            extension = dat.extension;
+            path = SkinBank.getAudio(skill, extension, "skill");
+            Backend.playSound(path, i);
+          }
         }
       }
 
@@ -981,12 +1019,21 @@ Item {
   }
 
   function changeRoomPage(_, data) {
+    if (overlay.overlayOpened) {
+      overlay.closeOverlay();
+    }
+    // 先置空再加载，确保同组件重载时完整销毁旧实例并重建新实例
+    gameLoader.sourceComponent = undefined;
     gameLoader.sourceComponent = data;
   }
 
   function resetRoomPage() {
+    if (overlay.overlayOpened) {
+      overlay.closeOverlay();
+    }
     surrenderNegotiationVisible = false;
     Lua.resetClientLua();
+    gameLoader.sourceComponent = undefined;
     gameLoader.sourceComponent = Qt.createComponent("Fk.Pages.Common", "WaitingRoom");
     log.clear();
     chat.clear();
@@ -994,8 +1041,12 @@ Item {
   }
 
   function continueGame() {
+    if (overlay.overlayOpened) {
+      overlay.closeOverlay();
+    }
     surrenderNegotiationVisible = false;
     Lua.resetClientLua();
+    gameLoader.sourceComponent = undefined;
     gameLoader.sourceComponent = Qt.createComponent("Fk.Pages.Common", "WaitingRoom");
     log.clear();
     chat.clear();

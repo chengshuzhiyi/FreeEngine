@@ -25,6 +25,7 @@ W.PageBase {
   property bool isReady: false
   property bool canKickOwner: false
   property bool playersAltered: false // 有人加入或离开房间
+  property bool _loadingPlayers: false // loadPlayerData 批量装载期间抑制中途副作用
   property var roomMissingPacks: []
   property bool roomHasCardIdExtra: false
   property bool roomUnlistedCardRisk: false
@@ -84,7 +85,7 @@ W.PageBase {
   }
 
   onIsOwnerChanged: {
-    if (isOwner && !isFull && !isRoomObserver) {
+    if (!_loadingPlayers && isOwner && !isFull && !isRoomObserver) {
       addInitComputers();
     }
   }
@@ -142,7 +143,8 @@ W.PageBase {
         width: parent.width
         wrapMode: TextEdit.WordWrap
         function refresh() {
-          const data = Lua.client.settings;
+          const data = Lua.client ? Lua.client.settings : null;
+          if (!data) return;
           const disabled = data.disabledPack || [];
           let cardpack = Ltk.getAllCardPack();
           cardpack = cardpack.filter(p => !disabled.includes(p));
@@ -470,7 +472,8 @@ W.PageBase {
         if (roomScene.isRoomObserver) return false;
         let num = 0;
         for (let i = 0; i < photoModel.count; i++) {
-          if (photos.itemAt(i).playerid > 0) {
+          const item = photoModel.get(i);
+          if (item && !item.sealed && item.id > 0) {
             num += 1;
           }
         }
@@ -684,12 +687,13 @@ W.PageBase {
       W.ButtonContent {
         text: Lua.tr("Start Game")
         visible: isOwner && isFull && !Config.observing
-        enabled: isAllReady && !roomScene.roomUnlistedCardRisk
+        enabled: isAllReady && !opTimer.running && !roomScene.roomUnlistedCardRisk
         onClicked: {
           if (roomScene.roomUnlistedCardRisk) {
             App.showToast(PackSync.tr("PackSyncUnlistedCardRestart"));
             return;
           }
+          opTimer.start();
           Cpp.notifyServer("StartGame", "");
         }
       }
@@ -781,17 +785,21 @@ W.PageBase {
   }
 
   function checkAllReady() {
+    if (playerNum <= 0 || photoModel.count < playerNum) {
+      roomScene.isAllReady = false;
+      return;
+    }
     let allReady = true;
     for (let i = 0; i < playerNum; i++) {
       const item = photoModel.get(i);
-      if (!item.isOwner && !item.ready) {
+      if (!item || item.id === -1 || (!item.isOwner && !item.ready)) {
         allReady = false;
         break;
       }
     }
     roomScene.isAllReady = allReady;
 
-    if (roomScene.isAllReady && roomScene.isOwner && !isRoomObserver
+    if (!_loadingPlayers && roomScene.isAllReady && roomScene.isOwner && !isRoomObserver
         && Cpp.quickStartMode && !roomScene.roomUnlistedCardRisk) {
       Cpp.notifyServer("StartGame", "");
     }
@@ -816,6 +824,13 @@ W.PageBase {
 
     roomScene.isOwner = (Self.id === uid);
 
+    for (let i = 0; i < photoModel.count; i++) {
+      const item = photoModel.get(i);
+      if (item && item.isOwner && item.id !== uid) {
+        item.isOwner = false;
+      }
+    }
+
     const model = getPhotoModel(uid);
     if (typeof(model) !== "undefined") {
       model.isOwner = true;
@@ -826,30 +841,47 @@ W.PageBase {
 
   function readyChanged(sender, data) {
     const id = data[0];
-    const ready = data[1];
+    const ready = (id < 0) ? true : !!data[1];
 
     if (id === Self.id) {
-      roomScene.isReady = !!ready;
+      roomScene.isReady = ready;
     }
 
     const model = getPhotoModel(id);
     if (typeof(model) !== "undefined") {
-      model.ready = ready ? true : false;
+      model.ready = ready;
       checkAllReady();
     }
   }
 
   function addPlayer(sender, data) {
-    // jsonData: int id, string screenName, string avatar, bool ready
+    // jsonData: int id, string screenName, string avatar, bool ready, int gameTime
+    const uid = data[0];
+    const name = data[1];
+    const avatar = data[2];
+    const ready = (uid < 0) ? true : !!data[3];
+    const gameTime = data[4] ?? 0;
+
+    // 防重：同一玩家已在座位表中时就地更新，不重复占座
+    const existing = getPhotoModel(uid);
+    if (typeof(existing) !== "undefined") {
+      existing.screenName = name;
+      existing.general = avatar;
+      existing.avatar = avatar;
+      existing.ready = ready;
+      existing.sealed = false;
+      existing.gameTime = gameTime;
+      if (!_loadingPlayers) {
+        checkAllReady();
+        roomScene.isFull = !getPhotoModel(-1);
+        roomScene.playersAltered = true;
+      }
+      return;
+    }
+
     for (let i = 0; i < playerNum; i++) {
       const item = photoModel.get(i);
-      if (item.id === -1) {
-        const uid = data[0];
-        const name = data[1];
-        const avatar = data[2];
-        const ready = data[3];
-        const gameTime = data[4];
-
+      if (item && item.id === -1) {
         item.id = uid;
         item.screenName = name;
         item.general = avatar;
@@ -858,14 +890,11 @@ W.PageBase {
         item.sealed = false;
         item.gameTime = gameTime;
 
-        checkAllReady();
-
-        if (getPhoto(-1)) {
-          roomScene.isFull = false;
-        } else {
-          roomScene.isFull = true;
+        if (!_loadingPlayers) {
+          checkAllReady();
+          roomScene.isFull = !getPhotoModel(-1);
+          roomScene.playersAltered = true;
         }
-        roomScene.playersAltered = true;
 
         return;
       }
@@ -882,8 +911,10 @@ W.PageBase {
       model.avatar = "";
       model.general = "";
       model.isOwner = false;
+      model.ready = false;
       roomScene.isFull = false;
       roomScene.playersAltered = true;
+      checkAllReady();
     }
   }
 
@@ -891,7 +922,8 @@ W.PageBase {
     photoModel.clear();
     observerModel.clear();
     const gt = Lua.evaluate(`Self.player:getTotalGameTime()`);
-    for (let i = 0; i < 10; i++) {
+    const slotCount = Math.max(10, playerNum);
+    for (let i = 0; i < slotCount; i++) {
       const isSelfSeat = !roomScene.isRoomObserver && i === 0;
       photoModel.append({
         id: isSelfSeat ? Self.id : -1,
@@ -914,12 +946,34 @@ W.PageBase {
       addObserver(null, [Self.id, Self.screenName, Self.avatar]);
     }
 
-    checkCanAddRobot();
-    checkAllReady();
-    isFull = !getPhoto(-1);
+    if (!_loadingPlayers) {
+      checkCanAddRobot();
+      checkAllReady();
+    }
+    isFull = !getPhotoModel(-1);
   }
 
   function loadPlayerData(sender) {
+    // 返回房间前先与 Lua.client 同步最新容量/配置，防止停留在结算页期间发生 ChangeRoom 导致座位上限过旧
+    const luaClient = Lua.client;
+    if (luaClient) {
+      if (typeof luaClient.capacity === "number" && luaClient.capacity > 0) {
+        Config.roomCapacity = luaClient.capacity;
+        playerNum = luaClient.capacity;
+      }
+      if (typeof luaClient.timeout === "number" && luaClient.timeout > 0) {
+        Config.roomTimeout = luaClient.timeout - 1;
+      }
+      if (luaClient.settings) {
+        PackSync.setRoomSettings(luaClient.settings);
+        let displayName = luaClient.settings.roomName || "";
+        if (luaClient.settings.roomId !== undefined) {
+          displayName += "[{id}]".replace("{id}", luaClient.settings.roomId);
+        }
+        if (displayName) Config.headerName = displayName;
+      }
+    }
+
     const datalist = Lua.evaluate(`table.map(ClientInstance.players, function(p)
       local cp = p.player
       local gameData = cp:getGameData()
@@ -934,7 +988,7 @@ W.PageBase {
         win = gameData:at(1),
         run = gameData:at(2),
       }
-    end)`);
+    end)`) || [];
 
     const obdatalist = Lua.evaluate(`table.map(ClientInstance.observers or {}, function(t)
       local cp = t[2]
@@ -943,43 +997,80 @@ W.PageBase {
         name = cp:getScreenName(),
         avatar = cp:getAvatar(),
       }
-    end)`);
+    end)`) || [];
 
-    resetPhotos();
+    let selfOwner = false;
+    let selfReady = false;
+    let shouldAutoReady = false;
 
-    for (const d of datalist) {
-      if (d.id === Self.id) {
-        roomScene.isOwner = d.isOwner;
-        if (!d.isOwner && !d.ready && !Config.observing && !roomScene.roomUnlistedCardRisk) {
-          Cpp.notifyServer("Ready", "");
+    _loadingPlayers = true;
+    try {
+      resetPhotos();
+
+      for (const d of datalist) {
+        if (!d) continue;
+        const effReady = (d.id < 0) ? true : !!d.ready;
+        if (d.id === Self.id && !roomScene.isRoomObserver) {
+          selfOwner = !!d.isOwner;
+          selfReady = effReady;
+          if (!d.isOwner && !effReady && !Config.observing) {
+            shouldAutoReady = true;
+          }
+        } else {
+          addPlayer(null, [d.id, d.name, d.avatar, effReady, d.gameTime]);
         }
-      } else {
-        addPlayer(null, [d.id, d.name, d.avatar, d.ready, d.gameTime]);
+        const model = getPhotoModel(d.id);
+        if (!model) continue;
+        model.ready = effReady;
+        model.isOwner = !!d.isOwner;
+        model.total = d.total;
+        model.win = d.win;
+        model.run = d.run;
+        model.gameTime = d.gameTime;
       }
-      const model = getPhotoModel(d.id);
-      model.ready = d.ready;
-      model.isOwner = d.isOwner;
-      model.total = d.total;
-      model.win = d.win;
-      model.run = d.run;
-      model.gameTime = d.gameTime;
+
+      for (const d of obdatalist) {
+        if (!d) continue;
+        addObserver(null, [d.id, d.name, d.avatar]);
+      }
+
+      roomScene.isFull = !getPhotoModel(-1);
+      roomScene.isOwner = selfOwner;
+      roomScene.isReady = selfReady;
+      roominfo.refresh();
+      refreshRoomMissingPacks();
+      checkCanAddRobot();
+      checkAllReady();
+    } finally {
+      _loadingPlayers = false;
     }
 
-    for (const d of obdatalist) {
-      addObserver(null, [d.id, d.name, d.avatar]);
+    if (shouldAutoReady && !roomScene.roomUnlistedCardRisk) {
+      Cpp.notifyServer("Ready", "");
     }
-
-    checkAllReady();
+    if (roomScene.isOwner && !roomScene.isFull && !isRoomObserver) {
+      addInitComputers();
+    }
+    if (roomScene.isAllReady && roomScene.isOwner && !isRoomObserver
+        && Cpp.quickStartMode && !roomScene.roomUnlistedCardRisk) {
+      Cpp.notifyServer("StartGame", "");
+    }
   }
 
   function restartGame(sender) {
     loadPlayerData(sender);
+    if (roomScene.roomUnlistedCardRisk) {
+      App.showToast(PackSync.tr("PackSyncUnlistedCardRestart"));
+      return;
+    }
     Cpp.notifyServer("StartGame", "");
   }
 
   function startGame() {
     canKickOwner = false;
     kickOwnerTimer.stop();
+    if (room_drawer.opened) room_drawer.close();
+    if (inviteDialog.opened) inviteDialog.close();
 
     const boardgame = Lua.evaluate(`(function()
       local bg = Fk:getBoardGame(ClientInstance.settings.gameMode)
@@ -1049,7 +1140,14 @@ W.PageBase {
     Config.headerName = displayName;
 
     playerNum = Config.roomCapacity;
-    for (let i = 0; i < 10; i++) {
+    while (photoModel.count < playerNum) {
+      photoModel.append({
+        id: -1, avatar: "", screenName: "", seatNumber: photoModel.count + 1,
+        kingdom: "unknown", isOwner: false, ready: false, sealed: false,
+        win: 0, run: 0, total: 0, gameTime: 0,
+      });
+    }
+    for (let i = 0; i < photoModel.count; i++) {
       photoModel.get(i).sealed = i >= playerNum;
     }
     roominfo.refresh();
@@ -1057,11 +1155,7 @@ W.PageBase {
 
     checkAllReady();
     checkCanAddRobot();
-    if (getPhoto(-1)) {
-      isFull = false;
-    } else {
-      isFull = true;
-    }
+    isFull = !getPhotoModel(-1);
 
     App.showToast(Lua.tr("$RoomConfigChanged"));
   }
@@ -1130,8 +1224,10 @@ W.PageBase {
       model.avatar = "";
       model.general = "";
       model.isOwner = false;
+      model.ready = false;
       roomScene.isFull = false;
       roomScene.playersAltered = true;
+      checkAllReady();
     }
 
     if (uid === Self.id) {

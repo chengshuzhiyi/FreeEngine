@@ -52,13 +52,22 @@ function ResetClientLua()
     self.observer_player = nil
     self.observer_setup_data = nil
   end
-  local cpp_players = table.map(self.players, function(p)
-    return { p.player, p.ready, p.owner }
-  end)
-  -- FIXME 擦屁股之Qt版server没给机器人发removePlayer
-  cpp_players = table.filter(cpp_players, function(arr)
-    return arr[1]:getId() > 0
-  end)
+  local selfId = Self and Self.id or 0
+  local cpp_players = {}
+  local seenIds = {}
+  for _, p in ipairs(self.players) do
+    local cp = p.player
+    if cp then
+      local pid = cp:getId()
+      local st = cp:getState()
+      -- 过滤局末会被服务端清理的机器人(id <= 0)以及离线/逃跑的残影真人（旧服可能未广播 RemovePlayer），并按 id 去重
+      local isOfflineGhost = (pid ~= selfId) and (st == fk.Player_Offline or st == fk.Player_Run)
+      if pid > 0 and not isOfflineGhost and not seenIds[pid] then
+        seenIds[pid] = true
+        table.insert(cpp_players, { cp, p.ready, p.owner })
+      end
+    end
+  end
 
   -- 保留旁观者列表（结构为 {0, player, id}），供返回房间旁观区域使用
   local observers = table.map(self.observers or {}, function(t)
@@ -68,12 +77,14 @@ function ResetClientLua()
   local _data = self.enter_room_data
 
   self = client_klass:new(cpp_client) -- clear old client data
+  self._gameEnded = false
   self.players = table.map(cpp_players, function(p)
     local cp = self:createPlayer(p[1])
     cp.ready = p[2]
     cp.owner = p[3]
     return cp
   end)
+  self.alive_players = table.simpleClone(self.players)
   -- 注意如果在开战前的ob的话会取不到Self
   Self = self:getPlayerById(Self.id) or Self
 

@@ -694,7 +694,7 @@ function Client:loseSkill(data)
   local target = self:getPlayerById(id)
   local skill = Fk.skills[skill_name]
 
-  -- 本地缺少该技能定义（通常是客户端缺扩展包）时直接忽略，避免对 nil 取属性中断消息处理
+  -- 本地缺少该技能定义
   if not skill then return end
 
   if fake then
@@ -752,7 +752,7 @@ function Client:addSkill(data)
   local target = self:getPlayerById(id)
   local skill = Fk.skills[skill_name]
 
-  -- 本地缺少该技能定义（通常是客户端缺扩展包）时直接忽略，避免对 nil 取属性中断消息处理
+  -- 本地缺少该技能定义
   if not skill then return end
 
   if fake then
@@ -852,7 +852,7 @@ function Client:askForUseActiveSkill(data)
   -- jsonData: [ string skill_name, string prompt, bool cancelable. json extra_data ]
   local extra_data = data[4]
   local skill = Fk.skills[data[1]]
-  -- 本地缺少该技能定义时无法渲染请求界面，直接取消应答，避免服务端一直等待
+  -- 本地缺少该技能
   if not skill then
     self:notifyUI("ReplyToServer", "__cancel")
     return
@@ -919,6 +919,7 @@ end
 function Client:addSkillUseHistory(data)
   local playerid, skill_name, time = data[1], data[2], data[3]
   local player = self:getPlayerById(playerid)
+  if not player then return end
   player:addSkillUseHistory(skill_name, time)
 
   local skill = Fk.skills[skill_name]
@@ -929,6 +930,7 @@ end
 function Client:addSkillBranchUseHistory(data)
   local playerid, skill_name, branch, time = data[1], data[2], data[3], data[4]
   local player = self:getPlayerById(playerid)
+  if not player then return end
   player:addSkillBranchUseHistory(skill_name, branch, time)
 
   -- 真的有分支会改变状态吗……？
@@ -940,6 +942,7 @@ end
 function Client:setSkillUseHistory(data)
   local id, skill_name, time, scope = data[1], data[2], data[3], data[4]
   local player = self:getPlayerById(id)
+  if not player then return end
   player:setSkillUseHistory(skill_name, time, scope)
 
   local skill = Fk.skills[skill_name]
@@ -963,6 +966,7 @@ end
 function Client:addVirtualEquip(data)
   local cname = data.name
   local player = self:getPlayerById(data.player)
+  if not player then return end
   local subcards = data.subcards
   local c = Fk:cloneCard(cname)
   c:addSubcards(subcards)
@@ -971,6 +975,7 @@ end
 
 function Client:removeVirtualEquip(data)
   local player = self:getPlayerById(data.player)
+  if not player then return end
   player:removeVirtualEquip(data.id)
 end
 
