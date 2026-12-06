@@ -68,9 +68,9 @@ QtObject {
     revision++;
   }
 
-  // disabledPack 经 Lua/QML 传递后可能是数组、JSON 字符串或数字键对象，统一还原为字符串数组
+  // disabledPack 经 Lua/QML 传递后可能是数组、QVariantList、JSON 字符串或数字键对象，统一还原为字符串数组
   function normalizeDisabledPack(raw) {
-    if (Array.isArray(raw)) {
+    if (raw && typeof raw !== "string" && typeof raw.length === "number") {
       const out = [];
       for (let i = 0; i < raw.length; i++) {
         if (typeof raw[i] === "string") out.push(raw[i]);

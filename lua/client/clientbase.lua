@@ -364,6 +364,8 @@ function ClientBase:changeRoom(_data)
   local old_observers = self.observers or {}
   local old_self = Self
   local old_self_id = old_self and old_self.id
+  local old_game_ended = self._gameEnded
+  local old_stale_ids = self._gameOverStaleIds
 
   local client_klass = Fk:getBoardGame(data.gameMode).client_klass
   ClientInstance = client_klass:new(self.client)
@@ -375,6 +377,8 @@ function ClientBase:changeRoom(_data)
   self.replaying_show = showcards
   self.recording = recording -- 重连/旁观的录像后面那段EnterRoom会触发该函数
   self.record = record
+  self._gameEnded = old_game_ended
+  self._gameOverStaleIds = old_stale_ids
 
   local new_players = table.map(old_players, function(p)
     local pl = self:createPlayer(p.player)
@@ -483,6 +487,9 @@ function ClientBase:changeNetState(data)
   -- 被蠢到了，怎么没给Lua开放setStateString
   if state == "online" then
     p.player:setState(fk.Player_Online)
+    if self._gameOverStaleIds then
+      self._gameOverStaleIds[pid] = nil
+    end
   elseif state == "trust" then
     p.player:setState(fk.Player_Trust)
   elseif state == "run" then
@@ -520,6 +527,9 @@ end
 
 function ClientBase:addPlayer(data)
   local id, name, avatar, ready, time = data[1], data[2], data[3], data[4], data[5]
+  if self._gameOverStaleIds then
+    self._gameOverStaleIds[id] = nil
+  end
   if id < 0 then
     ready = true
   end
@@ -564,6 +574,9 @@ end
 function ClientBase:removePlayer(data)
   -- jsonData: [ int id ]
   local id = data[1]
+  if self._gameOverStaleIds then
+    self._gameOverStaleIds[id] = nil
+  end
   for _, p in ipairs(self.players) do
     if p.player:getId() == id then
       table.removeOne(self.players, p)
@@ -1041,6 +1054,21 @@ function ClientBase:gameOver(jsonData)
   Self.buddy_list = table.map(self.players, Util.IdMapper)
   self.gameStarted = false
   self._gameEnded = true
+  -- 记录局末此刻的机器人与离线/逃跑玩家集合，供 ResetClientLua 精准清理旧服未发 RemovePlayer 的残影，
+  -- 避免误删局后等待房间中新加入的下一局机器人或玩家。
+  local staleIds = {}
+  local selfId = Self and Self.id or 0
+  for _, p in ipairs(self.players) do
+    local cp = p.player
+    if cp then
+      local pid = cp:getId()
+      local st = cp:getState()
+      if pid <= 0 or (pid ~= selfId and (st == fk.Player_Offline or st == fk.Player_Run)) then
+        staleIds[pid] = true
+      end
+    end
+  end
+  self._gameOverStaleIds = staleIds
   self:notifyUI("GameOver", jsonData)
 end
 

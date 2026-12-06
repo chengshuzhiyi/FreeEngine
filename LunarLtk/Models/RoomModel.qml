@@ -165,28 +165,37 @@ QtObject {
   }
 
   function arrangeSeats(_, order) {
-    if (!Array.isArray(order) || order.length === 0) return;
-    const seq = order.slice();
+    // Qt 6 中 C++ QVariantList 传到 QML 后为序列包装类型，Array.isArray(order) 返回 false，
+    // 必须按 length 拷贝为原生 JS 数组后再排序。
+    if (!order || typeof order === "string" || typeof order.length !== "number" || order.length === 0) {
+      return;
+    }
+    const seq = [];
+    for (let i = 0; i < order.length; i++) {
+      if (order[i] !== undefined && order[i] !== null) {
+        seq.push(order[i]);
+      }
+    }
+    if (seq.length === 0) return;
+
     // 先重设座位号
     for (const model of players) {
-      model.seatNumber = seq.indexOf(model.playerid) + 1;
+      const seatIdx = seq.indexOf(model.playerid);
+      if (seatIdx >= 0) {
+        model.seatNumber = seatIdx + 1;
+      }
     }
 
     // 然后打散order，把Self放到第一个，这样才好调整model们的index以重排photo
     const selfIndex = seq.indexOf(Cpp.self.id);
-    let photoOrder;
-    if (selfIndex >= 0) {
-      const after = seq.splice(selfIndex);
-      after.push(...seq);
-      photoOrder = after;
-    } else {
-      photoOrder = seq;
-    }
+    const photoOrder = selfIndex >= 0
+      ? seq.slice(selfIndex).concat(seq.slice(0, selfIndex))
+      : seq.slice();
 
-    for (let i = 0; i < players.length; i++) {
-      const model = players[i];
+    let fallbackIdx = photoOrder.length;
+    for (const model of players) {
       const idx = photoOrder.indexOf(model.playerid);
-      model.index = idx >= 0 ? idx : i;
+      model.index = idx >= 0 ? idx : fallbackIdx++;
     }
 
     seatChanged();
@@ -241,6 +250,7 @@ QtObject {
       playerid: id,
       avatar,
       screenName: name,
+      seatNumber: players.length + 1,
       index: players.length,
     });
     model.index = players.length;
@@ -307,9 +317,30 @@ QtObject {
 
   function changeSelf() {
     // move new selfPhoto to dashboard
-    let order = new Array(players.length);
+    const n = players.length;
+    let order = new Array(n);
+    let valid = n > 0;
     for (const model of players) {
-      order[model.seatNumber - 1] = model.playerid;
+      const slot = model.seatNumber - 1;
+      if (slot < 0 || slot >= n || order[slot] !== undefined) {
+        valid = false;
+        break;
+      }
+      order[slot] = model.playerid;
+    }
+    if (!valid) {
+      // 回退：优先按 Lua 侧座次，否则按当前 players 顺序，避免产生空洞导致武将牌叠在一起
+      order = [];
+      const luaPlayers = Lua.client ? Lua.client.players : null;
+      if (luaPlayers && typeof luaPlayers.length === "number" && luaPlayers.length > 0) {
+        for (let i = 0; i < luaPlayers.length; i++) {
+          order.push(luaPlayers[i].id);
+        }
+      } else {
+        for (const model of players) {
+          order.push(model.playerid);
+        }
+      }
     }
     arrangeSeats(null, order);
 
@@ -805,6 +836,13 @@ QtObject {
       const model = Lua.createQmlObject(dat);
       model.index = players.length;
       players.push(model);
+    }
+    // 初始排位先将主视角 Self 置于 0 号位，防止 ArrangeSeats 到达前视角错位
+    const selfPos = players.findIndex(m => m.playerid === Cpp.self.id);
+    if (selfPos > 0) {
+      for (let i = 0; i < players.length; i++) {
+        players[i].index = (i - selfPos + players.length) % players.length;
+      }
     }
   }
 }

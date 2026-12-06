@@ -53,6 +53,7 @@ function ResetClientLua()
     self.observer_setup_data = nil
   end
   local selfId = Self and Self.id or 0
+  local staleIds = self._gameOverStaleIds
   local cpp_players = {}
   local seenIds = {}
   for _, p in ipairs(self.players) do
@@ -60,9 +61,16 @@ function ResetClientLua()
     if cp then
       local pid = cp:getId()
       local st = cp:getState()
-      -- 过滤局末会被服务端清理的机器人(id <= 0)以及离线/逃跑的残影真人（旧服可能未广播 RemovePlayer），并按 id 去重
-      local isOfflineGhost = (pid ~= selfId) and (st == fk.Player_Offline or st == fk.Player_Run)
-      if pid > 0 and not isOfflineGhost and not seenIds[pid] then
+      -- 过滤上一局局末会被服务端清理的机器人(id <= 0)以及离线/逃跑的残影真人（旧服可能未广播 RemovePlayer），
+      -- 若已记录 _gameOverStaleIds 则仅剔除局末残留项，保留局后新加入的下一局机器人，并按 id 去重。
+      local shouldDrop
+      if staleIds ~= nil then
+        shouldDrop = (pid ~= selfId) and (staleIds[pid] == true)
+      else
+        local isOfflineGhost = (pid ~= selfId) and (st == fk.Player_Offline or st == fk.Player_Run)
+        shouldDrop = (pid <= 0) or isOfflineGhost
+      end
+      if not shouldDrop and not seenIds[pid] then
         seenIds[pid] = true
         table.insert(cpp_players, { cp, p.ready, p.owner })
       end
@@ -78,6 +86,7 @@ function ResetClientLua()
 
   self = client_klass:new(cpp_client) -- clear old client data
   self._gameEnded = false
+  self._gameOverStaleIds = nil
   self.players = table.map(cpp_players, function(p)
     local cp = self:createPlayer(p[1])
     cp.ready = p[2]

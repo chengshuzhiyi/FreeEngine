@@ -58,6 +58,7 @@ W.PageBase {
     onSeatChanged: roomScene.arrangePhotos();
     onPlayerAdded: model => {
       roomScene.photoModel.append({ modelData: model });
+      roomScene.arrangePhotos();
     };
     onCardsMoved: (move, data) => roomScene.moveCards(move, data);
 
@@ -1029,8 +1030,9 @@ W.PageBase {
     regions[regions.length - 2].y += verticalSpacing;
 
     let item, region;
+    const count = Math.min(playerNum, photoModel.count);
 
-    for (i = 0; i < playerNum; i++) {
+    for (i = 0; i < count; i++) {
       item = photos.itemAt(i);
       if (!item)
         continue;
@@ -1097,8 +1099,9 @@ W.PageBase {
       return;
 
     let item, region, i;
+    const count = Math.min(playerNum, photoModel.count);
 
-    for (i = 0; i < playerNum; i++) {
+    for (i = 0; i < count; i++) {
       item = photos.itemAt(i);
       if (!item)
         continue;

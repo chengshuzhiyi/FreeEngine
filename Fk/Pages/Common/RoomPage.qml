@@ -838,9 +838,6 @@ Item {
 
   function handleCommand(sender, cmd, data) {
     const wasWaitingRoom = gameContent?.objectName === "WaitingRoom";
-    if (gameContent?.canHandleCommand(cmd)) {
-      gameContent.handleCommand(sender, cmd, data);
-    }
     if (cmd === Command.StartGame && !wasWaitingRoom && gameContent) {
       // 上一局结束后尚未返回等待房间便收到新一局 StartGame，强制清理并重建对局页面防止 UI 错乱
       log.clear();
@@ -849,6 +846,13 @@ Item {
       if (comp) {
         changeRoomPage(null, comp);
       }
+      if (overlay.canHandleCommand(cmd)) {
+        overlay.handleCommand(sender, cmd, data);
+      }
+      return;
+    }
+    if (gameContent?.canHandleCommand(cmd)) {
+      gameContent.handleCommand(sender, cmd, data);
     }
     if (overlay.canHandleCommand(cmd)) {
       overlay.handleCommand(sender, cmd, data);

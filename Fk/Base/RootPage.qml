@@ -486,10 +486,11 @@ W.PageBase {
   function setServerSettings(sender, data) {
     const [ motd, hiddenPacks, enabledFeatures ] = data;
     Config.serverMotd = motd ?? "";
-    Config.serverHiddenPacks = Array.isArray(hiddenPacks) ? hiddenPacks : [];
+    const normHidden = PackSync.normalizeData(hiddenPacks);
+    Config.serverHiddenPacks = Array.isArray(normHidden) ? normHidden : [];
 
     // 历史问题：相当多版本的data[2]是布尔，表示是否允许BOT
-    if (typeof enabledFeatures !== "object") {
+    if (typeof enabledFeatures !== "object" || enabledFeatures === null) {
       const enableBots = enabledFeatures;
       const features = [];
 
@@ -498,8 +499,11 @@ W.PageBase {
 
       Config.serverFeatures = features;
 
-    } else if (enabledFeatures instanceof Array) {
-      Config.serverFeatures = enabledFeatures;
+    } else {
+      const normFeatures = PackSync.normalizeData(enabledFeatures);
+      if (Array.isArray(normFeatures)) {
+        Config.serverFeatures = normFeatures;
+      }
     }
   }
 
