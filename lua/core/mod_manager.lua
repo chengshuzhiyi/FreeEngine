@@ -26,6 +26,7 @@ function ModManager:initModManager()
     ["test_p_0"] = "test",
   }
   self.extension_deps = {}
+  self.loaded_extension_dirs = {}
   self.extension_boardgames = {}
   self.extension_global_skills = {}
   self.mode2ext = {}
@@ -152,32 +153,35 @@ function ModManager:loadPackages()
       local prevMini = countTableKeys(self.mini_games)
 
       local deps = {}
-      local softRequire = false
+      local softRequireDepth = 0
       local function depsRequire(modname)
-        if type(modname) == "string" and not softRequire then
+        -- 先执行 origRequire，只有实际加载成功时才记录依赖；
+        -- 避免 pcall(function() require("packages.xxx") end) 这类可选加载把服务器上不存在的包误记为硬依赖。
+        local ret = table.pack(origRequire(modname))
+        if type(modname) == "string" and softRequireDepth == 0 then
           local dep = modname:match("^packages%.([^%.]+)") or modname:match("^packages/([^/]+)")
           if dep and dep ~= dir and not builtinExts[dep] then
             table.insertIfNeed(deps, dep)
           end
         end
-        return origRequire(modname)
+        return table.unpack(ret, 1, ret.n)
       end
       require = depsRequire
       pcall = function(f, ...)
         if f == depsRequire then
-          softRequire = true
-          local ret = { origPcall(f, ...) }
-          softRequire = false
-          return unpackRet(ret)
+          softRequireDepth = softRequireDepth + 1
+          local ret = table.pack(origPcall(f, ...))
+          softRequireDepth = softRequireDepth - 1
+          return table.unpack(ret, 1, ret.n)
         end
         return origPcall(f, ...)
       end
       xpcall = function(f, handler, ...)
         if f == depsRequire then
-          softRequire = true
-          local ret = { origXpcall(f, handler, ...) }
-          softRequire = false
-          return unpackRet(ret)
+          softRequireDepth = softRequireDepth + 1
+          local ret = table.pack(origXpcall(f, handler, ...))
+          softRequireDepth = softRequireDepth - 1
+          return table.unpack(ret, 1, ret.n)
         end
         return origXpcall(f, handler, ...)
       end
@@ -186,6 +190,7 @@ function ModManager:loadPackages()
       require = origRequire
       pcall = origPcall
       xpcall = origXpcall
+      self.loaded_extension_dirs[dir] = true
 
       -- Note that instance of Package is a table too
       -- so dont use type(pack) == "table" here
@@ -462,12 +467,20 @@ function ModManager:getPackMetadata()
         end
       end
 
+      local validDeps = {}
+      for _, dep in ipairs(self.extension_deps and self.extension_deps[dir] or {}) do
+        if type(dep) == "string" and dep ~= dir and not builtinExts[dep]
+          and ((self.loaded_extension_dirs and self.loaded_extension_dirs[dep]) or self.extensions[dep]) then
+          table.insert(validDeps, dep)
+        end
+      end
+
       extensions[dir] = {
         name = dir,
         label = label,
         labelEn = labelEn,
         boardGames = bgs,
-        deps = self.extension_deps and self.extension_deps[dir] or {},
+        deps = validDeps,
         hasCardPack = cardPackOrderMap[dir] ~= nil,
         cardPackOrder = cardPackOrderMap[dir] or -1,
         hasGlobalSkills = self.extension_global_skills and self.extension_global_skills[dir] == true or false,

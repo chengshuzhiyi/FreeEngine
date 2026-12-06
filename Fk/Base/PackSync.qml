@@ -102,9 +102,25 @@ QtObject {
     _loadedExtsCache = null;
     const normalized = normalizeData(rawData);
     const list = Array.isArray(normalized) ? normalized : [];
+    // 清理扩展声明中服务器上并不存在或已隐藏的依赖，确保缺失不存在的依赖不会阻塞开房
+    const catalogNames = {};
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].name) catalogNames[String(list[i].name)] = true;
+    }
+    const hiddenSet = {};
+    const hidden = Config.serverHiddenPacks || [];
+    for (let i = 0; i < hidden.length; i++) hiddenSet[String(hidden[i])] = true;
+    const builtins = _builtinExtensionSet();
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (!e || !Array.isArray(e.deps)) continue;
+      e.deps = e.deps.filter(d => {
+        const dep = d ? String(d) : "";
+        return dep && dep !== e.name && !!catalogNames[dep] && !hiddenSet[dep] && !builtins[dep];
+      });
+    }
     Config.serverPackCatalog = list;
     Config.serverPackSyncSupported = true;
-    Config.serverLunarltkSyncAll = list.some(e => e && e.lunarltkBundle === true);
     disableUnlistedLocalPacks();
     revision++;
   }
@@ -311,7 +327,6 @@ QtObject {
     _loadedExtsCache = null;
     Config.serverPackCatalog = [];
     Config.serverPackSyncSupported = false;
-    Config.serverLunarltkSyncAll = false;
     inStartedGame = false;
     downloadedNames = ({});
     unlistedDisabledCount = 0;
@@ -718,9 +733,10 @@ QtObject {
     }
 
     const deps = Array.isArray(entry.deps) ? entry.deps : [];
-    if (deps.length > 0) {
-      const depNames = deps.map(d => {
-        const dc = catalogByName(d);
+    const serverDeps = deps.filter(d => d && catalogByName(String(d)) !== null);
+    if (serverDeps.length > 0) {
+      const depNames = serverDeps.map(d => {
+        const dc = catalogByName(String(d));
         return dc ? localizedLabel(dc) : d;
       });
       parts.push(tr("PackSyncDepsPrefix") + depNames.join("、"));
@@ -794,10 +810,17 @@ QtObject {
   }
 
   // 按依赖顺序展开（基础依赖排在前面，如 dr-marvel 排在 dr-marvel-* 之前）
+  // 仅保留服务器目录中真实存在（或带有可下载地址）且未隐藏的扩展，忽略服务器上不存在的依赖
   function expandWithDeps(packList) {
     const result = [];
     const visited = {};
     const added = {};
+    const builtins = _builtinExtensionSet();
+    const hiddenSet = {};
+    const hidden = Config.serverHiddenPacks || [];
+    for (let i = 0; i < hidden.length; i++) hiddenSet[String(hidden[i])] = true;
+    const hasCatalog = Config.serverPackSyncSupported
+      && Array.isArray(Config.serverPackCatalog) && Config.serverPackCatalog.length > 0;
 
     function visit(item) {
       const enriched = enrichPack(item);
@@ -805,9 +828,16 @@ QtObject {
       if (visited[enriched.name]) return;
       visited[enriched.name] = true;
 
+      if (hiddenSet[enriched.name]) return;
+      if (hasCatalog && !catalogByName(enriched.name) && (!enriched.url || enriched.url === "")) {
+        return;
+      }
+
       const deps = Array.isArray(enriched.deps) ? enriched.deps : [];
       for (let i = 0; i < deps.length; i++) {
-        const depCat = catalogByName(deps[i]);
+        const depName = deps[i] ? String(deps[i]) : "";
+        if (!depName || builtins[depName] || hiddenSet[depName]) continue;
+        const depCat = catalogByName(depName);
         if (depCat) visit(depCat);
       }
       if (!added[enriched.name]) {
@@ -919,7 +949,7 @@ QtObject {
     if (!Config.serverPackSyncSupported) return [];
     const req = requiredPacksForMode(modeId);
     const map = installedMap();
-    return req.filter(e => effectiveStatus(e, map) !== "ready");
+    return req.filter(e => e && e.name && catalogByName(e.name) !== null && effectiveStatus(e, map) !== "ready");
   }
 
   // 与服务端 PackMan::packPlanForRoom 保持一致的房间资源计划：
@@ -979,10 +1009,7 @@ QtObject {
         optional[e.name] = true;
       }
     } else {
-      // 三国杀：
-      // 若服务端开启了 lunarltkSyncAll（所有三国杀包打标 lunarltkBundle=true），则将全部非隐藏、
-      // 非纯 UI/皮肤的三国杀扩展作为强制整包要求，彻底规避三国杀跨包依赖、全局技与卡牌 ID 错位；
-      // 否则沿用按需可选策略，缺失时自动禁用，只装基础包也能进房。
+      // 三国杀：非本桌游外的扩展均为可选，缺失时建房自动禁用，只装基础包也能进房
       const otherBgNames = {};
       for (let i = 0; i < cat.length; i++) {
         const e = cat[i];
@@ -1002,51 +1029,37 @@ QtObject {
         for (let x of exts) otherBgExts[x.name] = true;
       }
 
-      if (Config.serverLunarltkSyncAll) {
-        for (let i = 0; i < cat.length; i++) {
-          const e = cat[i];
-          if (!e || !e.name) continue;
-          if (otherBgExts[e.name]) continue;
-          if (e.lunarltkBundle === true) {
-            mandatory[e.name] = true;
-            if (e.hasCardPack && typeof e.cardPackOrder === "number" && e.cardPackOrder > maxCardOrder) {
-              maxCardOrder = e.cardPackOrder;
-            }
+      for (let i = 0; i < cat.length; i++) {
+        const e = cat[i];
+        if (!e || !e.name) continue;
+        if (otherBgExts[e.name]) continue;
+        if (disabledSet[e.name]) continue;
+
+        const pkgs = Array.isArray(e.packages) ? e.packages : [];
+        let hasEnabledGeneral = false;
+        let hasEnabledCard = false;
+        let hasAnySubPkg = pkgs.length > 0;
+        let allSubDisabled = hasAnySubPkg;
+
+        for (let j = 0; j < pkgs.length; j++) {
+          const sp = pkgs[j];
+          if (!sp || !sp.name) continue;
+          const spDisabled = !!disabledSet[sp.name];
+          if (!spDisabled) {
+            allSubDisabled = false;
+            if (sp.type === "general") hasEnabledGeneral = true;
+            else if (sp.type === "card") hasEnabledCard = true;
           }
         }
-      } else {
-        for (let i = 0; i < cat.length; i++) {
-          const e = cat[i];
-          if (!e || !e.name) continue;
-          if (otherBgExts[e.name]) continue;
-          if (disabledSet[e.name]) continue;
 
-          const pkgs = Array.isArray(e.packages) ? e.packages : [];
-          let hasEnabledGeneral = false;
-          let hasEnabledCard = false;
-          let hasAnySubPkg = pkgs.length > 0;
-          let allSubDisabled = hasAnySubPkg;
-
-          for (let j = 0; j < pkgs.length; j++) {
-            const sp = pkgs[j];
-            if (!sp || !sp.name) continue;
-            const spDisabled = !!disabledSet[sp.name];
-            if (!spDisabled) {
-              allSubDisabled = false;
-              if (sp.type === "general") hasEnabledGeneral = true;
-              else if (sp.type === "card") hasEnabledCard = true;
-            }
+        if (hasEnabledGeneral || hasEnabledCard) {
+          optional[e.name] = true;
+          if (hasEnabledCard && e.hasCardPack
+              && typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0) {
+            if (e.cardPackOrder > maxCardOrder) maxCardOrder = e.cardPackOrder;
           }
-
-          if (hasEnabledGeneral || hasEnabledCard) {
-            optional[e.name] = true;
-            if (hasEnabledCard && e.hasCardPack
-                && typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0) {
-              if (e.cardPackOrder > maxCardOrder) maxCardOrder = e.cardPackOrder;
-            }
-          } else if (e.hasGlobalSkills && !(hasAnySubPkg && allSubDisabled)) {
-            optional[e.name] = true;
-          }
+        } else if (e.hasGlobalSkills && !(hasAnySubPkg && allSubDisabled)) {
+          optional[e.name] = true;
         }
       }
     }
@@ -1115,11 +1128,12 @@ QtObject {
   }
 
   // 本机已下载（数据库中启用）的扩展，在服务器目录里声明的依赖若未下载则报告。
-  // 依赖只从服务器目录里找：服务器没有的依赖不会误报，全部下载完成后也不会再多算依赖。
+  // 依赖只从服务器目录里找：服务器没有（或隐藏/内置/无下载地址）的依赖绝不视为缺失依赖。
   function missingInstalledDependencies() {
     if (!Config.serverPackSyncSupported) return [];
     const cat = Config.serverPackCatalog || [];
     const map = installedMap();
+    const builtins = _builtinExtensionSet();
     const hidden = Config.serverHiddenPacks || [];
     const hiddenSet = {};
     for (let i = 0; i < hidden.length; i++) hiddenSet[String(hidden[i])] = true;
@@ -1135,10 +1149,10 @@ QtObject {
       const deps = Array.isArray(e.deps) ? e.deps : [];
       for (let j = 0; j < deps.length; j++) {
         const dep = deps[j] ? String(deps[j]) : "";
-        if (!dep || hiddenSet[dep] || seen[dep]) continue;
+        if (!dep || builtins[dep] || hiddenSet[dep] || seen[dep]) continue;
         const depEntry = catalogByName(dep);
-        if (!depEntry) continue;       // 服务器未提供，无法下载
-        if (map[dep]) continue;        // 依赖已下载
+        if (!depEntry || !depEntry.url) continue; // 服务器未提供或不可下载，不视为缺失依赖
+        if (map[dep]) continue;                   // 依赖已下载
         seen[dep] = true;
         out.push(depEntry);
       }
@@ -1156,7 +1170,9 @@ QtObject {
     }
     const req = requiredPacksForRoom(gameMode, disabledPack);
     const map = installedMap();
-    const missing = req.required.filter(e => effectiveStatus(e, map) !== "ready");
+    const missing = req.required.filter(
+      e => e && e.name && catalogByName(e.name) !== null && effectiveStatus(e, map) !== "ready"
+    );
     const extra = missingInstalledDependencies();
 
     const merged = [];
@@ -1182,7 +1198,9 @@ QtObject {
     if (!Config.serverPackSyncSupported) return [];
     const plan = requiredPacksForRoom(gameMode, []);
     const map = installedMap();
-    return plan.mandatory.filter(e => effectiveStatus(e, map) !== "ready");
+    return plan.mandatory.filter(
+      e => e && e.name && catalogByName(e.name) !== null && effectiveStatus(e, map) !== "ready"
+    );
   }
 
   // 本次会话已加载、但服务器目录未提供的非内置卡牌扩展。
@@ -1314,10 +1332,6 @@ QtObject {
 
     // 3) LunarLTK 卡牌编号对齐：只要有前置卡牌包被禁用，
     //    序号更大的卡牌包必须一并禁用，否则 card.id 会与服务端错位。
-    //    若服务端已开启 lunarltkSyncAll，则所有三国杀卡牌包已强制同步，无需联锁禁用。
-    if (plan.boardGameName === "lunarltk" && Config.serverLunarltkSyncAll) {
-      return out;
-    }
     const ordered = [];
     for (let i = 0; i < cat.length; i++) {
       const e = cat[i];
