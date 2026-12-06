@@ -5,12 +5,32 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <QThread>
+#include <QVariant>
 #include "core/packman.h"
 #include "core/c-wrapper.h"
 #include "core/util.h"
 #include "ui/qmlbackend.h"
 
 PackMan *Pacman = nullptr;
+
+#ifndef FK_SERVER_ONLY
+// 下载发生在工作线程，不能在里面直接发 UI 通知：QML 的信号处理器是直接调用，
+// 在工作线程里读写 QML 属性会破坏绑定上下文，表现为更新扩展包时闪退。
+static void notifyUIOnGuiThread(const QString &command, const QVariant &data = QVariant())
+{
+  if (!Backend) return;
+  if (QThread::currentThread() == Backend->thread()) {
+    Backend->notifyUI(command, data);
+  } else {
+    QMetaObject::invokeMethod(Backend, [command, data]() {
+      Backend->notifyUI(command, data);
+    }, Qt::QueuedConnection);
+  }
+}
+#else
+static void notifyUIOnGuiThread(const QString &, const QVariant & = QVariant()) {}
+#endif
 
 PackMan::PackMan(QObject *parent) : QObject(parent) {
   git_libgit2_init();
@@ -108,7 +128,7 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
 
 #ifndef FK_SERVER_ONLY
       // 应该会有一个拓展包页面，提示页面目前下载哪个包了
-      Backend->notifyUI("SetDownloadingPackage", name);
+      notifyUIOnGuiThread("SetDownloadingPackage", name);
 #endif
 
       // 先尝试一下令DB与磁盘状态一致，再决定clone还是pull
@@ -124,7 +144,7 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
       if (needClone) {
         if (url.isEmpty()) {
 #ifndef FK_SERVER_ONLY
-          Backend->notifyUI("PackageDownloadError", "Error: Empty package URL.");
+          notifyUIOnGuiThread("PackageDownloadError", "Error: Empty package URL.");
 #endif
           continue;
         }
@@ -138,7 +158,7 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
           } else {
             msg = "Workspace is dirty.";
           }
-          Backend->notifyUI("PackageDownloadError", msg);
+          notifyUIOnGuiThread("PackageDownloadError", msg);
 #endif
           continue;
         }
@@ -150,7 +170,7 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
       if (open(name, head_repo) != 0) {
 #ifndef FK_SERVER_ONLY
         auto error = git_error_last();
-        Backend->notifyUI("PackageDownloadError",
+        notifyUIOnGuiThread("PackageDownloadError",
                           QString("Error: %1").arg(error ? error->message : "cannot open repository"));
 #endif
         continue;
@@ -168,7 +188,7 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
           } else {
             msg = "Workspace is dirty.";
           }
-          Backend->notifyUI("PackageDownloadError", msg);
+          notifyUIOnGuiThread("PackageDownloadError", msg);
 #endif
           continue;
         }
@@ -189,7 +209,7 @@ void PackMan::loadSummary(const QString &jsonData, bool useThread, bool disableU
     connect(thread, &QThread::finished, [=]() {
       thread->deleteLater();
 #ifndef FK_SERVER_ONLY
-      Backend->notifyUI("DownloadComplete", "");
+      notifyUIOnGuiThread("DownloadComplete", "");
 #endif
     });
   } else {
@@ -231,7 +251,7 @@ int PackMan::downloadNewPack(const QString &url, bool useThread) {
     connect(thread, &QThread::finished, [=]() {
       thread->deleteLater();
 #ifndef FK_SERVER_ONLY
-      Backend->notifyUI("DownloadComplete", "");
+      notifyUIOnGuiThread("DownloadComplete", "");
 #endif
     });
     return 0;
@@ -501,7 +521,7 @@ static int transfer_progress_cb(const git_indexer_progress *stats,
     }
     lastEmitMs.store(nowMs, std::memory_order_relaxed);
 
-    Backend->notifyUI("PackageTransferProgress", QJsonObject {
+    notifyUIOnGuiThread("PackageTransferProgress", QJsonObject {
       { "received_objects", qint64(stats->received_objects) },
       { "total_objects", qint64(stats->total_objects) },
       { "indexed_objects", qint64(stats->indexed_objects) },

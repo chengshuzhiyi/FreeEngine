@@ -660,7 +660,7 @@ end
 ---@param pid integer @ 技能拥有角色id
 ---@param skill Skill @ 要更新的技能
 function Client:updateLimitSkill(pid, skill)
-  if not skill.visible then return end
+  if not skill or not skill.visible then return end
   local player = ClientInstance:getPlayerById(pid)
   local times = -2
   local skill_name = skill:getSkeleton().name
@@ -693,6 +693,9 @@ function Client:loseSkill(data)
   local id, skill_name, fake = data[1], data[2], data[3]
   local target = self:getPlayerById(id)
   local skill = Fk.skills[skill_name]
+
+  -- 本地缺少该技能定义（通常是客户端缺扩展包）时直接忽略，避免对 nil 取属性中断消息处理
+  if not skill then return end
 
   if fake then
     target:loseFakeSkill(skill)
@@ -748,6 +751,9 @@ function Client:addSkill(data)
   local id, skill_name, fake = data[1], data[2], data[3]
   local target = self:getPlayerById(id)
   local skill = Fk.skills[skill_name]
+
+  -- 本地缺少该技能定义（通常是客户端缺扩展包）时直接忽略，避免对 nil 取属性中断消息处理
+  if not skill then return end
 
   if fake then
     target:addFakeSkill(skill)
@@ -809,6 +815,7 @@ function Client:prelightSkill(data)
 
   local skill_name, isPrelight = data[1], data[2]
   local skill = Fk.skills[skill_name]
+  if not skill then return end
   Self.prelighted_skills = Self.prelighted_skills or {}
   if isPrelight then
     table.insertIfNeed(Self.prelighted_skills, skill)
@@ -828,6 +835,7 @@ function Client:addStatusSkill(data)
   -- jsonData: [ string skill_name ]
   local skill_name = data[1]
   local skill = Fk.skills[skill_name]
+  if not skill then return end
   self.status_skills[skill.class] = self.status_skills[skill.class] or {}
   table.insertIfNeed(self.status_skills[skill.class], skill)
 end
@@ -844,6 +852,11 @@ function Client:askForUseActiveSkill(data)
   -- jsonData: [ string skill_name, string prompt, bool cancelable. json extra_data ]
   local extra_data = data[4]
   local skill = Fk.skills[data[1]]
+  -- 本地缺少该技能定义时无法渲染请求界面，直接取消应答，避免服务端一直等待
+  if not skill then
+    self:notifyUI("ReplyToServer", "__cancel")
+    return
+  end
   skill._extra_data = extra_data
   Fk.currentResponseReason = extra_data.skillName
 

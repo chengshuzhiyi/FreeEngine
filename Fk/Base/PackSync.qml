@@ -964,9 +964,42 @@ QtObject {
     };
   }
 
+  // 本机已下载（数据库中启用）的扩展，在服务器目录里声明的依赖若未下载则报告。
+  // 依赖只从服务器目录里找：服务器没有的依赖不会误报，全部下载完成后也不会再多算依赖。
+  function missingInstalledDependencies() {
+    if (!Config.serverPackSyncSupported) return [];
+    const cat = Config.serverPackCatalog || [];
+    const map = installedMap();
+    const hidden = Config.serverHiddenPacks || [];
+    const hiddenSet = {};
+    for (let i = 0; i < hidden.length; i++) hiddenSet[String(hidden[i])] = true;
+
+    const out = [];
+    const seen = {};
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e || !e.name || hiddenSet[e.name]) continue;
+      const local = map[e.name];
+      if (!local || !isEntryEnabled(local)) continue;
+
+      const deps = Array.isArray(e.deps) ? e.deps : [];
+      for (let j = 0; j < deps.length; j++) {
+        const dep = deps[j] ? String(deps[j]) : "";
+        if (!dep || hiddenSet[dep] || seen[dep]) continue;
+        const depEntry = catalogByName(dep);
+        if (!depEntry) continue;       // 服务器未提供，无法下载
+        if (map[dep]) continue;        // 依赖已下载
+        seen[dep] = true;
+        out.push(depEntry);
+      }
+    }
+    return out;
+  }
+
   // 房间必需集合中本机缺失的部分。
   // 房主建房时已把缺失的可选扩展写进 disabledPack，因此这里通常只剩强制项；
   // 非房主与旁观者则要按房间实际启用的集合补齐，缺什么就显示什么。
+  // 另外补上本机已下载扩展自身缺失的依赖，避免扩展加载不完整导致技能缺失。
   function missingPacksForRoom(gameMode, disabledPack) {
     if (!Config.serverPackSyncSupported) {
       return { packs: [], hasCardIdAlignmentExtra: false };
@@ -974,9 +1007,21 @@ QtObject {
     const req = requiredPacksForRoom(gameMode, disabledPack);
     const map = installedMap();
     const missing = req.required.filter(e => effectiveStatus(e, map) !== "ready");
+    const extra = missingInstalledDependencies();
+
+    const merged = [];
+    const seen = {};
+    const all = missing.concat(extra);
+    for (let i = 0; i < all.length; i++) {
+      const e = all[i];
+      if (e && e.name && !seen[e.name]) {
+        seen[e.name] = true;
+        merged.push(e);
+      }
+    }
     return {
-      packs: missing,
-      hasCardIdAlignmentExtra: req.hasCardIdAlignmentExtra && missing.length > 0,
+      packs: merged,
+      hasCardIdAlignmentExtra: req.hasCardIdAlignmentExtra && merged.length > 0,
     };
   }
 
