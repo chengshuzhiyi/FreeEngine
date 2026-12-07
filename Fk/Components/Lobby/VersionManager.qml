@@ -6,15 +6,22 @@ import QtQuick.Layouts
 
 import Fk
 
-// 管理版本：从 CNB Releases 拉取版本列表，按当前系统筛选安装包。
-// 判断是否可更新：比较 release 附件的上传时间与当前版本对应附件的时间。
+// 管理版本：优先读取 CI 发布的 update.json，失败时回退解析 Releases 页面。
+// 是否可更新按 release 附件时间判断；下载后做大小/哈希校验，再尝试安装。
 Popup {
   id: root
   parent: Overlay.overlay
 
+  readonly property string manifestUrl:
+    "https://cnb.cool/chenshuzhiyi/fox/FreeEngine/-/git/raw/update-manifest/update.json"
   readonly property string releasesPageUrl:
     "https://cnb.cool/chenshuzhiyi/fox/FreeEngine/-/releases"
   readonly property string downloadBase: "https://cnb.cool"
+
+  // update.json 缓存 10 分钟，避免每次打开面板都请求
+  readonly property int cacheTtl: 10 * 60 * 1000
+  property string cacheJson: ""
+  property double cacheAt: 0
 
   property bool loading: false
   property bool downloading: false
@@ -24,6 +31,7 @@ Popup {
   property string statusText: ""
   property string fallbackUrl: ""
   property bool statusError: false
+  property string pendingUrl: ""
 
   readonly property string installKind:
     (typeof Backend !== "undefined") ? Backend.installKind() : "unknown"
@@ -47,6 +55,31 @@ Popup {
   function isArm() {
     const a = (Cpp.arch || "").toLowerCase();
     return a.indexOf("arm") >= 0 || a.indexOf("aarch64") >= 0;
+  }
+
+  function tagOf(rel) {
+    const t = rel.tag_name || rel.tag_ref || "";
+    return String(t).split("/").pop();
+  }
+
+  function isDraft(rel) {
+    return rel.draft === true || rel.is_draft === true;
+  }
+
+  function assetSize(a) {
+    if (a.size !== undefined && a.size !== null) return a.size;
+    return a.size_in_byte || 0;
+  }
+
+  function assetUrlOf(a) {
+    if (a.browser_download_url) return a.browser_download_url;
+    return downloadBase + (a.path || "");
+  }
+
+  function assetTimeMs(a) {
+    const t = a.updated_at || a.uploaded_at || a.created_at || "";
+    const ms = Date.parse(t);
+    return isNaN(ms) ? 0 : ms;
   }
 
   // 按当前系统/安装方式/架构挑选对应的安装包
@@ -79,40 +112,112 @@ Popup {
     return null;
   }
 
-  function assetTime(asset) {
-    if (!asset) return 0;
-    const t = asset.uploaded_at || asset.created_at || "";
-    const ms = Date.parse(t);
-    return isNaN(ms) ? 0 : ms;
-  }
-
-  function releasesFromData(d) {
-    try {
-      const st = d.props.pageProps.initialState.slug.repo;
-      if (st.index && st.index.releasesInfo && st.index.releasesInfo.releases)
-        return st.index.releasesInfo.releases;
-      if (st.releases && st.releases.list && st.releases.list.data
-          && st.releases.list.data.releases)
-        return st.releases.list.data.releases;
-    } catch (e) {}
-    return [];
-  }
-
-  function load() {
+  function applyReleases(rels) {
     releaseModel.clear();
-    statusText = qsTr("正在获取版本列表…");
-    statusError = false;
-    fallbackUrl = "";
-    loading = true;
-    hasUpdate = false;
+    loading = false;
 
+    const cur = currentTag();
+    let count = 0;
+    let newest = 0;
+    let curTime = 0;
+
+    for (let i = 0; i < rels.length; i++) {
+      const rel = rels[i];
+      if (!rel || isDraft(rel)) continue;
+      const asset = pickAsset(rel);
+      if (!asset) continue;
+
+      const tag = tagOf(rel);
+      const t = assetTimeMs(asset);
+      if (t > newest) newest = t;
+      if (tag === cur) curTime = t;
+
+      const bytes = assetSize(asset);
+      const date = String(asset.updated_at || asset.uploaded_at
+                          || asset.created_at || rel.published_at || "").slice(0, 10);
+
+      releaseModel.append({
+        tag: tag,
+        date: date,
+        size: bytes ? (bytes / 1048576).toFixed(1) + " MB" : "",
+        isLatest: !!rel.is_latest,
+        isCurrent: tag === cur,
+        url: assetUrlOf(asset),
+        name: asset.name || "update",
+        hashAlgo: asset.hash_algo || "",
+        hashValue: asset.hash_value || "",
+        sizeBytes: bytes
+      });
+      count++;
+    }
+
+    // 附件时间比当前版本更新 -> 可更新；当前版本不在列表里时退回本地安装时间
+    const localTime = (typeof Backend !== "undefined") ? Backend.installTime() : 0;
+    hasUpdate = newest > 0
+      && (curTime > 0 ? newest > curTime : newest > localTime);
+    statusError = count === 0;
+    statusText = count > 0 ? "" : qsTr("没有找到适用于当前系统的安装包");
+    return count;
+  }
+
+  function load(force) {
+    if (!force && cacheJson !== "" && (Date.now() - cacheAt) < cacheTtl) {
+      try {
+        const d = JSON.parse(cacheJson);
+        if (d.releases instanceof Array) {
+          applyReleases(d.releases);
+          return;
+        }
+      } catch (e) {}
+    }
+
+    releaseModel.clear();
+    loading = true;
+    statusError = false;
+    statusText = qsTr("正在获取版本列表…");
+    fallbackUrl = "";
+    hasUpdate = false;
+    fetchManifest();
+  }
+
+  // 1) 优先读 CI 发布的静态清单
+  function fetchManifest() {
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", manifestUrl);
+    xhr.timeout = 15000;
+    xhr.onreadystatechange = function() {
+      if (xhr.readyState !== XMLHttpRequest.DONE) return;
+      if (xhr.status === 200) {
+        try {
+          const d = JSON.parse(xhr.responseText);
+          if (d && d.releases instanceof Array && d.releases.length > 0) {
+            // 清单里没有当前平台的包时（例如刚发布、清单尚未刷新）回退解析页面
+            if (applyReleases(d.releases) > 0) {
+              cacheJson = xhr.responseText;
+              cacheAt = Date.now();
+              return;
+            }
+          }
+        } catch (e) {}
+      }
+      fetchPage();
+    };
+    xhr.ontimeout = function() { fetchPage(); };
+    xhr.send();
+  }
+
+  // 2) 兜底：解析 Releases 页面里的 __NEXT_DATA__
+  function fetchPage() {
+    loading = true;
     const xhr = new XMLHttpRequest();
     xhr.open("GET", releasesPageUrl);
+    xhr.timeout = 15000;
     xhr.onreadystatechange = function() {
       if (xhr.readyState !== XMLHttpRequest.DONE) return;
       loading = false;
 
       if (xhr.status !== 200) {
+        statusError = true;
         statusText = qsTr("无法连接版本服务器（HTTP %1）").arg(xhr.status);
         return;
       }
@@ -120,62 +225,48 @@ Popup {
       const m = xhr.responseText.match(
         /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
       if (!m) {
+        statusError = true;
         statusText = qsTr("无法解析版本信息");
         return;
       }
 
-      let data;
+      let d;
       try {
-        data = JSON.parse(m[1]);
+        d = JSON.parse(m[1]);
       } catch (e) {
+        statusError = true;
         statusText = qsTr("无法解析版本信息");
         return;
       }
 
-      const rels = releasesFromData(data);
-      const cur = currentTag();
-      let count = 0;
-      let newestTime = 0;
-      let currentTime = 0;
+      let rels = null;
+      try {
+        const st = d.props.pageProps.initialState.slug.repo;
+        if (st.index && st.index.releasesInfo && st.index.releasesInfo.releases)
+          rels = st.index.releasesInfo.releases;
+        else if (st.releases && st.releases.list && st.releases.list.data)
+          rels = st.releases.list.data.releases;
+      } catch (e) {}
 
-      for (let i = 0; i < rels.length; i++) {
-        const rel = rels[i];
-        if (rel.is_draft) continue;
-        const asset = pickAsset(rel);
-        if (!asset) continue;
-
-        const tag = String(rel.tag_ref || "").split("/").pop();
-        const time = assetTime(asset);
-        if (time > newestTime) newestTime = time;
-        if (tag === cur) currentTime = time;
-
-        const date = String(asset.uploaded_at || asset.created_at || "").slice(0, 10);
-        const size = asset.size_in_byte
-          ? (asset.size_in_byte / 1048576).toFixed(1) + " MB" : "";
-
-        releaseModel.append({
-          tag: tag,
-          date: date,
-          size: size,
-          isLatest: !!rel.is_latest,
-          isCurrent: tag === cur,
-          url: downloadBase + (asset.path || ""),
-          name: asset.name || "update"
-        });
-        count++;
+      if (!(rels instanceof Array)) {
+        statusError = true;
+        statusText = qsTr("无法解析版本信息");
+        return;
       }
 
-      // 附件时间比当前版本更新 -> 可更新；当前版本不在列表里时退回本地安装时间
-      const localTime = (typeof Backend !== "undefined")
-        ? Backend.installTime() : 0;
-      hasUpdate = newestTime > 0
-        && (currentTime > 0 ? newestTime > currentTime : newestTime > localTime);
-      statusText = count > 0 ? "" : qsTr("没有找到适用于当前系统的安装包");
+      cacheJson = JSON.stringify({ schema: 1, releases: rels });
+      cacheAt = Date.now();
+      applyReleases(rels);
+    };
+    xhr.ontimeout = function() {
+      loading = false;
+      statusError = true;
+      statusText = qsTr("连接版本服务器超时");
     };
     xhr.send();
   }
 
-  function startUpdate(tag, url, name) {
+  function startUpdate(tag, url, name, algo, hash, bytes) {
     if (downloading || installing) return;
     downloading = true;
     installing = false;
@@ -183,7 +274,8 @@ Popup {
     fallbackUrl = "";
     statusError = false;
     statusText = qsTr("正在下载 %1…").arg(tag);
-    Backend.downloadUpdate(url, name);
+    Backend.downloadUpdate(url, name, algo || "", hash || "",
+                           bytes > 0 ? bytes : -1);
   }
 
   function onDownloadFinished(ok, path, err) {
@@ -213,15 +305,12 @@ Popup {
       installing = false;
       statusError = true;
       statusText = qsTr("当前系统无法自动安装，已为你打开下载地址。");
-      root.fallbackUrl = root.pendingUrl;
-      Qt.openUrlExternally(root.pendingUrl);
+      fallbackUrl = pendingUrl;
+      Qt.openUrlExternally(pendingUrl);
     }
   }
 
-  // 记录本次下载对应的地址，安装失败时用于回退
-  property string pendingUrl: ""
-
-  onAboutToShow: load()
+  onAboutToShow: load(false)
 
   Connections {
     target: typeof Backend !== "undefined" ? Backend : null
@@ -336,6 +425,7 @@ Popup {
                 text: model.tag
                 font.pixelSize: 15
                 font.bold: true
+                textFormat: Text.PlainText
               }
               Label {
                 visible: model.isLatest
@@ -361,6 +451,7 @@ Popup {
               text: model.date + (model.size ? "  ·  " + model.size : "")
               font.pixelSize: 12
               color: "#888888"
+              textFormat: Text.PlainText
             }
           }
 
@@ -374,7 +465,8 @@ Popup {
                   : (model.isCurrent ? qsTr("重新安装") : qsTr("下载并安装")))
             onClicked: {
               root.pendingUrl = model.url;
-              root.startUpdate(model.tag, model.url, model.name);
+              root.startUpdate(model.tag, model.url, model.name,
+                               model.hashAlgo, model.hashValue, model.sizeBytes);
             }
           }
         }
@@ -401,7 +493,7 @@ Popup {
       Button {
         text: qsTr("刷新")
         enabled: !root.loading && !root.downloading && !root.installing
-        onClicked: root.load()
+        onClicked: root.load(true)
       }
 
       Button {

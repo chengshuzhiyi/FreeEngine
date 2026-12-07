@@ -68,7 +68,10 @@ public:
 
   // 应用自身更新：下载到 ./updates，再尝试覆盖安装
   // installTime() 返回当前安装版本的时间戳（毫秒），用于和 release 附件时间比较
-  Q_INVOKABLE void downloadUpdate(const QString &url, const QString &fileName);
+  Q_INVOKABLE void downloadUpdate(const QString &url, const QString &fileName,
+                                  const QString &hashAlgo = QString(),
+                                  const QString &hashValue = QString(),
+                                  qint64 expectedSize = -1);
   Q_INVOKABLE bool installUpdate(const QString &path);
   Q_INVOKABLE qint64 installTime() const;
   // android / portable / pacman / dpkg / unknown

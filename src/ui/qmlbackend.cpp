@@ -12,6 +12,7 @@
 #include <QNetworkRequest>
 #include <QDnsLookup>
 #include <QDir>
+#include <QCryptographicHash>
 #include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
@@ -456,7 +457,45 @@ QString QmlBackend::installKind() const {
 #endif
 }
 
-void QmlBackend::downloadUpdate(const QString &url, const QString &fileName) {
+static bool verifyDownloadedFile(const QString &path, const QString &algo,
+                                 const QString &want, qint64 expectedSize,
+                                 QString *err) {
+  QFile f(path);
+  if (!f.open(QIODevice::ReadOnly)) {
+    *err = QObject::tr("无法读取下载文件");
+    return false;
+  }
+  if (expectedSize >= 0 && f.size() != expectedSize) {
+    *err = QObject::tr("文件大小不一致");
+    return false;
+  }
+  if (algo.isEmpty() || want.isEmpty()) return true;
+
+  QCryptographicHash::Algorithm a;
+  const QString al = algo.toLower();
+  if (al == QLatin1String("sha256")) a = QCryptographicHash::Sha256;
+  else if (al == QLatin1String("sha512")) a = QCryptographicHash::Sha512;
+  else if (al == QLatin1String("sha1")) a = QCryptographicHash::Sha1;
+  else if (al == QLatin1String("md5")) a = QCryptographicHash::Md5;
+  else return true;
+
+  QCryptographicHash h(a);
+  if (!h.addData(&f)) {
+    *err = QObject::tr("计算校验值失败");
+    return false;
+  }
+  const QString got = QString::fromLatin1(h.result().toHex());
+  if (got.compare(want, Qt::CaseInsensitive) != 0) {
+    *err = QObject::tr("文件校验失败");
+    return false;
+  }
+  return true;
+}
+
+void QmlBackend::downloadUpdate(const QString &url, const QString &fileName,
+                                const QString &hashAlgo,
+                                const QString &hashValue,
+                                qint64 expectedSize) {
   const QString dirPath = QDir::current().filePath(QStringLiteral("updates"));
   QDir().mkpath(dirPath);
   // 只保留文件名，避免路径穿越
@@ -496,7 +535,13 @@ void QmlBackend::downloadUpdate(const QString &url, const QString &fileName) {
     } else {
       out->write(reply->readAll());
       out->close();
-      emit updateDownloadFinished(true, abs, QString());
+      QString verr;
+      if (!verifyDownloadedFile(abs, hashAlgo, hashValue, expectedSize, &verr)) {
+        QFile::remove(abs);
+        emit updateDownloadFinished(false, abs, verr);
+      } else {
+        emit updateDownloadFinished(true, abs, QString());
+      }
     }
     out->deleteLater();
     reply->deleteLater();

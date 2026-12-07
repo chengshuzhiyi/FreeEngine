@@ -97,3 +97,14 @@ branch:
             type: input
             default: "6.10.3"
             required: true
+
+      # ---------------------------------------------------------------
+      # 4) 发布更新清单（重新生成 update.json，客户端更新面板读取）
+      # ---------------------------------------------------------------
+      - name: 发布更新清单
+        description: 根据当前 Release 重新生成 update.json；打完 Arch/deb/便携包后点一次即可
+        event: web_trigger_publish_manifest
+        groupName: 维护
+        permissions:
+          roles:
+            - master
