@@ -86,7 +86,45 @@ branch:
             placeholder: v0.5.25
 
       # ---------------------------------------------------------------
-      # 3) 构建 CI 环境镜像（首次部署或依赖变更后运行一次）
+      # 3) 构建 Arch 包（amd64 + arm64 原生）
+      # ---------------------------------------------------------------
+      - name: 构建 Arch 包
+        description: 在 amd64/arm64 原生节点上分别 makepkg，产出两个 .pkg.tar.zst
+        event: web_trigger_build_arch
+        groupName: 打包
+        permissions:
+          roles:
+            - master
+            - developer
+        inputs:
+          RELEASE_TAG:
+            name: 发布标签
+            description: 必填。用于校验版本、创建/更新 Release 并上传附件
+            type: input
+            required: true
+            placeholder: v0.5.28
+
+      # ---------------------------------------------------------------
+      # 4) 构建 deb + 两个便携包（amd64 + arm64 原生）
+      # ---------------------------------------------------------------
+      - name: 构建 deb / 便携包
+        description: 产出 FreeEngine-<tag>-amd64.deb / arm64.deb 和两个 linux 便携包
+        event: web_trigger_build_deb
+        groupName: 打包
+        permissions:
+          roles:
+            - master
+            - developer
+        inputs:
+          RELEASE_TAG:
+            name: 发布标签
+            description: 必填。用于校验版本、创建/更新 Release 并上传附件
+            type: input
+            required: true
+            placeholder: v0.5.28
+
+      # ---------------------------------------------------------------
+      # 5) 构建 CI 环境镜像（首次部署或依赖变更后运行一次）
       #    产物：docker.cnb.cool/chenshuzhiyi/freekill/build-env:<QT_VERSION>
       #    必须先跑这个，发布流水线才能用 image 引用它
       # ---------------------------------------------------------------
