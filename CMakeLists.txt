@@ -6,7 +6,7 @@
 
 cmake_minimum_required(VERSION 3.22)
 
-project(FreeKill VERSION 0.5.28)
+project(FreeKill VERSION 0.5.29)
 add_definitions(-DFK_VERSION=\"${CMAKE_PROJECT_VERSION}\")
 
 # 最低版本约束：代码使用了 6.8+ 的 API（GuiPrivate / qt_add_shaders 等），
