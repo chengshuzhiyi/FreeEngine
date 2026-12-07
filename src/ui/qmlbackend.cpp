@@ -11,6 +11,14 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QDnsLookup>
+#include <QDir>
+#include <QFileInfo>
+#include <QProcess>
+#include <QStandardPaths>
+
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
 
 #include <QClipboard>
 #include <QMessageBox>
@@ -409,6 +417,225 @@ void QmlBackend::downloadFileToAssets(const QString &url,
     reply->deleteLater();
     manager->deleteLater();
   });
+}
+
+#if defined(Q_OS_LINUX)
+static QString shQuote(const QString &s) {
+  QString r = s;
+  r.replace('\'', QStringLiteral("'\\''"));
+  return QStringLiteral("'") + r + QStringLiteral("'");
+}
+#endif
+
+qint64 QmlBackend::installTime() const {
+#ifdef Q_OS_ANDROID
+  return QJniObject::callStaticMethod<jlong>(
+      "org/notify/FreeKill/Helper", "GetInstallTime", "()J");
+#else
+  const QFileInfo fi(QCoreApplication::applicationFilePath());
+  return fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : 0;
+#endif
+}
+
+QString QmlBackend::installKind() const {
+#ifdef Q_OS_ANDROID
+  return QStringLiteral("android");
+#elif defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+  // 便携版：程序目录下有 Fk/
+  if (QDir(QCoreApplication::applicationDirPath() + QStringLiteral("/Fk")).exists())
+    return QStringLiteral("portable");
+  #ifdef Q_OS_LINUX
+  if (!QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty())
+    return QStringLiteral("pacman");
+  if (!QStandardPaths::findExecutable(QStringLiteral("dpkg")).isEmpty())
+    return QStringLiteral("dpkg");
+  #endif
+  return QStringLiteral("unknown");
+#else
+  return QStringLiteral("unknown");
+#endif
+}
+
+void QmlBackend::downloadUpdate(const QString &url, const QString &fileName) {
+  const QString dirPath = QDir::current().filePath(QStringLiteral("updates"));
+  QDir().mkpath(dirPath);
+  // 只保留文件名，避免路径穿越
+  const QString safeName = QFileInfo(fileName).fileName();
+  const QString abs = QDir(dirPath).filePath(safeName);
+
+  auto *out = new QFile(abs);
+  if (!out->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    emit updateDownloadFinished(false, abs,
+                                tr("Failed to open file for writing"));
+    delete out;
+    return;
+  }
+
+  auto *manager = new QNetworkAccessManager(this);
+  QNetworkRequest request{QUrl(url)};
+  request.setHeader(QNetworkRequest::UserAgentHeader,
+                    QStringLiteral("FreeKill Update"));
+  auto *reply = manager->get(request);
+
+  // 分块落盘，避免大文件（APK/压缩包）整个读进内存
+  connect(reply, &QNetworkReply::readyRead, out,
+          [reply, out]() { out->write(reply->readAll()); });
+
+  connect(reply, &QNetworkReply::downloadProgress, this,
+          [this](qint64 received, qint64 total) {
+            emit updateDownloadProgress(received, total);
+          });
+
+  connect(reply, &QNetworkReply::finished, this, [=, this]() {
+    if (reply->error() != QNetworkReply::NoError) {
+      const QString err = reply->errorString();
+      qWarning() << "Update download failed:" << err;
+      out->close();
+      out->remove();
+      emit updateDownloadFinished(false, abs, err);
+    } else {
+      out->write(reply->readAll());
+      out->close();
+      emit updateDownloadFinished(true, abs, QString());
+    }
+    out->deleteLater();
+    reply->deleteLater();
+    manager->deleteLater();
+  });
+}
+
+bool QmlBackend::installUpdate(const QString &path) {
+  const QString archive = QFileInfo(path).absoluteFilePath();
+  const QString appDir = QCoreApplication::applicationDirPath();
+  const QString updatesDir = QDir::current().filePath(QStringLiteral("updates"));
+  QDir().mkpath(updatesDir);
+
+#ifdef Q_OS_ANDROID
+  // 交给系统安装器（需要 FileProvider，见 android/ 目录）
+  QJniObject::callStaticMethod<void>(
+      "org/notify/FreeKill/Helper", "InstallApk", "(Ljava/lang/String;)V",
+      QJniObject::fromString(archive).object<jstring>());
+  return true;
+
+#elif defined(Q_OS_LINUX)
+  if (!archive.endsWith(QStringLiteral(".tar.gz"), Qt::CaseInsensitive))
+    return false;
+  // 仅支持便携版（目录下有 Fk/）；deb/pkg 安装请退回浏览器下载
+  if (!QDir(appDir + QStringLiteral("/Fk")).exists()) return false;
+
+  const QString stage = QDir(updatesDir).filePath(QStringLiteral("stage"));
+  const QString bin =
+      QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+  const QString script =
+      QDir(updatesDir).filePath(QStringLiteral("apply-update.sh"));
+  QFile f(script);
+  if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+
+  QByteArray sh;
+  const QString relaunch = QStringLiteral("cd ") + shQuote(appDir)
+      + QStringLiteral(" && exec ")
+      + shQuote(appDir + QStringLiteral("/") + bin);
+  sh += "#!/bin/sh\n";
+  sh += "while kill -0 " + QByteArray::number(QCoreApplication::applicationPid())
+      + " 2>/dev/null; do sleep 0.3; done\n";
+  sh += "rm -rf " + shQuote(stage).toUtf8() + "\n";
+  sh += "mkdir -p " + shQuote(stage).toUtf8() + "\n";
+  sh += "tar -xzf " + shQuote(archive).toUtf8() + " -C "
+      + shQuote(stage).toUtf8() + " --strip-components=1 || { "
+      + relaunch.toUtf8() + "; }\n";
+  sh += "cp -a " + shQuote(stage + QStringLiteral("/.")).toUtf8() + " "
+      + shQuote(appDir + QStringLiteral("/")).toUtf8() + "\n";
+  sh += relaunch.toUtf8() + "\n";
+  f.write(sh);
+  f.close();
+  f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                   | QFileDevice::ExeOwner);
+  return QProcess::startDetached(QStringLiteral("/bin/sh"), {script});
+
+#elif defined(Q_OS_WIN)
+  const bool isZip =
+      archive.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive);
+  const bool is7z =
+      archive.endsWith(QStringLiteral(".7z"), Qt::CaseInsensitive);
+  if (!isZip && !is7z) return false;
+  if (!QDir(appDir + QStringLiteral("/Fk")).exists()) return false;
+
+  // zip 用系统自带 bsdtar（Windows 10+ 的 System32\tar.exe，支持 zip）；
+  // 7z 才依赖外部 7-Zip。
+  QString extractor;
+  if (isZip) {
+    const QString sysRoot =
+        qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows"));
+    const QString sysTar = sysRoot + QStringLiteral("/System32/tar.exe");
+    if (QFile::exists(sysTar)) extractor = sysTar;
+    // 没有系统 bsdtar 就不用 Git 自带 GNU tar（不支持 zip），直接回退浏览器
+    if (extractor.isEmpty()) return false;
+  } else {
+    extractor = QStandardPaths::findExecutable(QStringLiteral("7z"));
+    if (extractor.isEmpty()) {
+      const QStringList candidates = {
+        QStringLiteral("C:/Program Files/7-Zip/7z.exe"),
+        QStringLiteral("C:/Program Files (x86)/7-Zip/7z.exe"),
+      };
+      for (const auto &c : candidates) {
+        if (QFile::exists(c)) {
+          extractor = c;
+          break;
+        }
+      }
+    }
+    if (extractor.isEmpty()) return false;
+  }
+
+  const QString stage = QDir(updatesDir).filePath(QStringLiteral("stage"));
+  const QString bin =
+      QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+  const QString script =
+      QDir(updatesDir).filePath(QStringLiteral("apply-update.cmd"));
+  QFile f(script);
+  if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+
+  const QByteArray pid = QByteArray::number(QCoreApplication::applicationPid());
+  const QByteArray st = stage.toLocal8Bit();
+  QByteArray cmd;
+  cmd += "@echo off\r\n";
+  cmd += "setlocal\r\n";
+  cmd += ":wait\r\n";
+  cmd += "tasklist /FI \"PID eq " + pid + "\" | find \"" + pid + "\" >nul\r\n";
+  cmd += "if not errorlevel 1 (\r\n";
+  cmd += "  timeout /t 1 /nobreak >nul\r\n";
+  cmd += "  goto wait\r\n";
+  cmd += ")\r\n";
+  cmd += "if exist \"" + st + "\" rmdir /S /Q \"" + st + "\"\r\n";
+  cmd += "mkdir \"" + st + "\"\r\n";
+  if (isZip) {
+    cmd += "\"" + extractor.toLocal8Bit() + "\" -xf \""
+        + archive.toLocal8Bit() + "\" -C \"" + st + "\"\r\n";
+  } else {
+    cmd += "\"" + extractor.toLocal8Bit() + "\" x -y -o\"" + st + "\" \""
+        + archive.toLocal8Bit() + "\"\r\n";
+  }
+  cmd += "set \"SRC=" + st + "\"\r\n";
+  cmd += "for /d %%D in (\"" + st + "\\*\") do (\r\n";
+  cmd += "  set \"SRC=%%D\"\r\n";
+  cmd += "  goto copydone\r\n";
+  cmd += ")\r\n";
+  cmd += ":copydone\r\n";
+  cmd += "xcopy /E /H /Y /I \"%SRC%\\*\" \"" + appDir.toLocal8Bit()
+      + "\\\" >nul\r\n";
+  cmd += "start \"\" \"" + appDir.toLocal8Bit() + "\\" + bin.toLocal8Bit()
+      + "\"\r\n";
+  f.write(cmd);
+  f.close();
+  return QProcess::startDetached(QStringLiteral("cmd.exe"),
+                                 {QStringLiteral("/c"), script});
+
+#else
+  Q_UNUSED(archive);
+  Q_UNUSED(appDir);
+  Q_UNUSED(updatesDir);
+  return false;
+#endif
 }
 
 // 静默 FFmpeg 刷屏的日志（仅保留 error 级别）

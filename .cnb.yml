@@ -344,12 +344,15 @@ $:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           artifact:
             - _dist/FreeEngine-v*.7z
+            - _dist/FreeEngine-v*.zip
 
         - name: collect-artifact
           script: |
             if (-not (Test-Path "_dist")) { Write-Host "未找到 _dist" -ForegroundColor Red; exit 1 }
             dir "_dist\*.7z"
+            dir "_dist\*.zip"
             copy "_dist\*.7z" ".\"
+            copy "_dist\*.zip" ".\"
 
   # 构建并推送 CI 镜像（amd64 基础镜像，内含 arm64 交叉编译工具链）
   # 产物：${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:<QT_VERSION>

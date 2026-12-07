@@ -442,9 +442,22 @@ if (Test-Path $Archive) { Remove-Item $Archive -Force }
 & $sevenZip a -t7z $Archive $StageDir -r -mx=9 -m0=LZMA2 -ms=10m -mf=on -mhc=on -mmt=on | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "7z 压缩失败" }
 
+# 额外产出 zip：客户端优先用它做零依赖覆盖更新（Windows 10+ 自带 tar.exe 可解压）
+$ZipArchive = Join-Path $OutDir "FreeEngine-v$Version.zip"
+if (Test-Path $ZipArchive) { Remove-Item $ZipArchive -Force }
+try {
+    Write-Host "[*] 生成 zip：$ZipArchive" -ForegroundColor Cyan
+    Compress-Archive -Path $StageDir -DestinationPath $ZipArchive -CompressionLevel Optimal -Force
+    Write-Host "[+] zip：$ZipArchive" -ForegroundColor Green
+} catch {
+    Write-Host "[!] 生成 zip 失败（应用内自动更新会退回 7z）：$($_.Exception.Message)" -ForegroundColor Yellow
+    $ZipArchive = $null
+}
+
 Write-Host ""
 Write-Host "========================================" -ForegroundColor Green
 Write-Host "  完成: $Archive" -ForegroundColor Green
+if ($ZipArchive) { Write-Host "  完成: $ZipArchive" -ForegroundColor Green }
 Write-Host "  解压得到 FreeKill-release 目录，可直接覆盖旧版" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Green
 
@@ -471,43 +484,48 @@ $headers = @{
     Authorization = "Bearer $($env:CNB_TOKEN)"
     Accept        = "application/vnd.cnb.api+json"
 }
-$file    = Get-Item $Archive
+$uploads = @()
+foreach ($p in @($Archive, $ZipArchive)) {
+    if ($p -and (Test-Path $p)) { $uploads += Get-Item $p }
+}
 
-Write-Host "[+] 上传 $($file.Name) 到 Release $tag"
+foreach ($file in $uploads) {
+    Write-Host "[+] 上传 $($file.Name) 到 Release $tag"
 
-try {
-    $rel = Invoke-RestMethod -Method Get -Uri "$apiBase/$repo/-/releases/tags/$tag" `
-        -Headers $headers -ErrorAction Stop
-    $releaseId = $rel.id
-    Write-Host "[*] release_id: $releaseId"
-    if (-not $releaseId) { throw "未获取到 release_id" }
+    try {
+        $rel = Invoke-RestMethod -Method Get -Uri "$apiBase/$repo/-/releases/tags/$tag" `
+            -Headers $headers -ErrorAction Stop
+        $releaseId = $rel.id
+        Write-Host "[*] release_id: $releaseId"
+        if (-not $releaseId) { throw "未获取到 release_id" }
 
-    $form = @{
-        asset_name = $file.Name
-        size       = $file.Length
-        overwrite  = $true
-        ttl        = 0
-    } | ConvertTo-Json -Compress
+        $form = @{
+            asset_name = $file.Name
+            size       = $file.Length
+            overwrite  = $true
+            ttl        = 0
+        } | ConvertTo-Json -Compress
 
-    $slot = Invoke-RestMethod -Method Post `
-        -Uri "$apiBase/$repo/-/releases/$releaseId/asset-upload-url" `
-        -Headers $headers -ContentType "application/json" -Body $form -ErrorAction Stop
-    Write-Host "[*] upload_url 已获取，verify_url=$(if ($slot.verify_url) { '有' } else { '无' })"
-    if (-not $slot.upload_url) { throw "未返回 upload_url" }
+        $slot = Invoke-RestMethod -Method Post `
+            -Uri "$apiBase/$repo/-/releases/$releaseId/asset-upload-url" `
+            -Headers $headers -ContentType "application/json" -Body $form -ErrorAction Stop
+        Write-Host "[*] upload_url 已获取，verify_url=$(if ($slot.verify_url) { '有' } else { '无' })"
+        if (-not $slot.upload_url) { throw "未返回 upload_url" }
 
-    # 上传到预签名地址，不带 Authorization
-    Invoke-RestMethod -Method Put -Uri $slot.upload_url -InFile $file.FullName `
-        -ContentType "application/octet-stream" -ErrorAction Stop | Out-Null
+        # 上传到预签名地址，不带 Authorization
+        Invoke-RestMethod -Method Put -Uri $slot.upload_url -InFile $file.FullName `
+            -ContentType "application/octet-stream" -ErrorAction Stop | Out-Null
 
-    if ($slot.verify_url) {
-        Invoke-RestMethod -Method Post -Uri $slot.verify_url `
-            -Headers $headers -ContentType "application/json" -Body '{"ttl":0}' `
-            -ErrorAction Stop | Out-Null
+        if ($slot.verify_url) {
+            Invoke-RestMethod -Method Post -Uri $slot.verify_url `
+                -Headers $headers -ContentType "application/json" -Body '{"ttl":0}' `
+                -ErrorAction Stop | Out-Null
+        }
+
+        Write-Host "[+] 已上传 $($file.Name)" -ForegroundColor Green
+    } catch {
+        Write-Host "[!] 上传 $($file.Name) 失败：$($_.Exception.Message)" -ForegroundColor Yellow
+        if ($_.ErrorDetails.Message) { Write-Host "    $($_.ErrorDetails.Message)" -ForegroundColor Yellow }
+        Write-Host "    构建产物仍保存在：$($file.FullName)" -ForegroundColor Yellow
     }
-
-    Write-Host "[+] 已上传到 Release 附件" -ForegroundColor Green
-} catch {
-    Write-Host "[!] 上传失败：$($_.Exception.Message)" -ForegroundColor Yellow
-    if ($_.ErrorDetails.Message) { Write-Host "    $($_.ErrorDetails.Message)" -ForegroundColor Yellow }
-    Write-Host "    构建产物仍保存在：$Archive" -ForegroundColor Yellow
 }

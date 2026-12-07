@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 
 import Fk
+import Fk.Components.Lobby
 import Fk.Widgets as W
 
 import LunarLtk
@@ -18,6 +19,8 @@ W.PageBase {
   // 穿透保护
   enabled: ready
   property bool ready: false
+
+  VersionManager { id: versionManager }
 
   Timer {
     id: enableTimer
@@ -131,14 +134,31 @@ W.PageBase {
         }
       }
 
-      Text {
+      Row {
         anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.leftMargin: 12
         anchors.bottomMargin: 12
-        text: qsTr("FreeKill") + " v" + Cpp.version
-        font.pixelSize: 16
-        font.bold: true
+        spacing: 10
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          text: qsTr("FreeKill") + " v" + Cpp.version
+          font.pixelSize: 16
+          font.bold: true
+        }
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          text: qsTr("管理版本")
+          color: "#1A73E8"
+          font.pixelSize: 14
+          font.underline: true
+
+          W.TapHandler {
+            onTapped: versionManager.open()
+          }
+        }
       }
 
       Text {

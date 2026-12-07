@@ -197,6 +197,33 @@ public class Helper {
     );
   }
 
+  /** 调用系统安装器安装 APK（需要 FileProvider 与「安装未知应用」权限） */
+  public static void InstallApk(String path) {
+    try {
+      java.io.File apk = new java.io.File(path);
+      android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
+          m_activity, m_activity.getPackageName() + ".fileprovider", apk);
+      android.content.Intent intent = new android.content.Intent(
+          android.content.Intent.ACTION_VIEW);
+      intent.setDataAndType(uri, "application/vnd.android.package-archive");
+      intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+      m_activity.startActivity(intent);
+    } catch (Exception e) {
+      android.util.Log.e("FreeKill", "InstallApk failed: " + e);
+    }
+  }
+
+  /** 当前安装时间（毫秒），用于和 release 附件时间比较 */
+  public static long GetInstallTime() {
+    try {
+      return m_activity.getPackageManager()
+          .getPackageInfo(m_activity.getPackageName(), 0).lastUpdateTime;
+    } catch (Exception e) {
+      return 0;
+    }
+  }
+
   @NonNull
   public static String GetLocaleCode() {
     return java.util.Locale.getDefault().toString();

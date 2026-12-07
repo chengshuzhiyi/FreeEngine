@@ -31,6 +31,7 @@ using namespace fkShell;
 #endif
 
 #include <QTextStream>
+#include <QSysInfo>
 
 #if defined(Q_OS_ANDROID)
 static bool copyPath(const QString &srcFilePath, const QString &tgtFilePath) {
@@ -496,6 +497,7 @@ int freekill_main(int argc, char *argv[]) {
   system = QStringLiteral("Other");
 #endif
   root->setContextProperty("OS", system);
+  root->setContextProperty("SysArch", QSysInfo::currentCpuArchitecture());
 
   root->setContextProperty(
       "AppPath", QUrl::fromLocalFile(QDir::currentPath()));

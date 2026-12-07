@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用内更新下载目录的 FileProvider 路径配置 -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+  <external-files-path name="ext" path="." />
+  <files-path name="files" path="." />
+  <cache-path name="cache" path="." />
+</paths>

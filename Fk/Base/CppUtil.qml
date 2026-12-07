@@ -6,6 +6,7 @@ import QtQuick
 QtObject {
   readonly property string version: typeof FkVersion !== 'undefined' ? FkVersion : 'qml-test';
   readonly property string os: typeof OS !== 'undefined' ? OS : 'linux';
+  readonly property string arch: typeof SysArch !== 'undefined' ? SysArch : 'x86_64';
   readonly property string path: typeof AppPath !== 'undefined' ? AppPath : '/';
   readonly property string locale: typeof SysLocale !== 'undefined' ? SysLocale : 'zh_CN';
   readonly property bool debug: typeof Debugging !== 'undefined' ? Debugging : true;
