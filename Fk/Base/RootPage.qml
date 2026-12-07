@@ -83,6 +83,7 @@ W.PageBase {
       interval: 3600
       repeat: true
       onTriggered: {
+        if (root.tipList.length <= 1) return;
         const oldIdx = parent.idx;
         while (parent.idx === oldIdx) {
           parent.idx = Math.floor(Math.random() * root.tipList.length) + 1;

@@ -48,7 +48,12 @@ QtObject {
     Void = 8
   }
 
-  readonly property var _L: Lua.createProxy(`require "packages.freekill-core.ltk.client.util"`)
+  readonly property var _L: Lua.createProxy(`(function()
+    if UsingNewCore then
+      return require("packages.freekill-core.ltk.client.util")
+    end
+    return require("ltk.client.util")
+  end)()`)
   property var roomScene
   property var roomModel
 
