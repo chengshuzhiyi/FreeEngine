@@ -28,6 +28,10 @@ Popup {
   property bool installing: false
   property real progress: 0
   property bool hasUpdate: false
+  // 当前系统适用附件中最新版本的 tag，供启动页提示使用
+  property string latestTag: ""
+  // 是否由启动页静默检查触发（不打开面板）
+  property bool silentCheck: false
   property string statusText: ""
   property string fallbackUrl: ""
   property bool statusError: false
@@ -37,6 +41,9 @@ Popup {
     (typeof Backend !== "undefined") ? Backend.installKind() : "unknown"
   readonly property bool canInstall:
     installKind === "android" || installKind === "portable"
+
+  // 静默检查结束（启动页据此提示有新版本）
+  signal checked(bool hasUpdate, string latestTag)
 
   width: Math.min(parent ? parent.width * 0.9 : 560, 560)
   height: Math.min(parent ? parent.height * 0.85 : 600, 600)
@@ -119,6 +126,7 @@ Popup {
     const cur = currentTag();
     let count = 0;
     let newest = 0;
+    let newestTag = "";
     let curTime = 0;
 
     for (let i = 0; i < rels.length; i++) {
@@ -129,7 +137,10 @@ Popup {
 
       const tag = tagOf(rel);
       const t = assetTimeMs(asset);
-      if (t > newest) newest = t;
+      if (t > newest) {
+        newest = t;
+        newestTag = tag;
+      }
       if (tag === cur) curTime = t;
 
       const bytes = assetSize(asset);
@@ -155,12 +166,27 @@ Popup {
     const localTime = (typeof Backend !== "undefined") ? Backend.installTime() : 0;
     hasUpdate = newest > 0
       && (curTime > 0 ? newest > curTime : newest > localTime);
+    latestTag = newestTag;
     statusError = count === 0;
     statusText = count > 0 ? "" : qsTr("没有找到适用于当前系统的安装包");
+    // 本平台一个包都没匹配到时不发信号，留给页面兜底解析；
+    // 兜底仍失败则该次静默检查无提示，下次启动再试。
+    if (silentCheck && count > 0) {
+      silentCheck = false;
+      checked(hasUpdate, latestTag);
+    }
     return count;
   }
 
+  // 静默检查：不打开面板，完成后发 checked 信号供启动页提示
+  function checkSilently() {
+    if (loading) return;
+    silentCheck = true;
+    load(false);
+  }
+
   function load(force) {
+    if (!force && loading) return;
     if (!force && cacheJson !== "" && (Date.now() - cacheAt) < cacheTtl) {
       try {
         const d = JSON.parse(cacheJson);
@@ -310,7 +336,11 @@ Popup {
     }
   }
 
-  onAboutToShow: load(false)
+  onAboutToShow: {
+    // 用户主动打开面板，取消静默提示状态
+    silentCheck = false;
+    load(false);
+  }
 
   Connections {
     target: typeof Backend !== "undefined" ? Backend : null

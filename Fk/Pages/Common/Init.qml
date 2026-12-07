@@ -15,6 +15,8 @@ W.PageBase {
   property alias serverDialog: serverDialogLoader
   // 是否已单机启动
   property bool localPortInUse: false
+  // 已提示过的新版本 tag，避免重复弹提示
+  property string notifiedUpdateTag: ""
 
   // 穿透保护
   enabled: ready
@@ -28,6 +30,26 @@ W.PageBase {
     repeat: false
     running: true
     onTriggered: root.ready = true;
+  }
+
+  // 启动后静默检查更新，发现新版本时提示（不打开面板）
+  Timer {
+    id: updateCheckTimer
+    interval: 3000
+    repeat: false
+    running: true
+    onTriggered: versionManager.checkSilently()
+  }
+
+  Connections {
+    target: versionManager
+
+    function onChecked(hasUpdate, latestTag) {
+      if (!hasUpdate || latestTag === "") return;
+      if (root.notifiedUpdateTag === latestTag) return;
+      root.notifiedUpdateTag = latestTag;
+      App.showToast(qsTr("发现新版本 %1，点击「管理版本」查看").arg(latestTag));
+    }
   }
 
   Item {
@@ -150,10 +172,13 @@ W.PageBase {
 
         Text {
           anchors.verticalCenter: parent.verticalCenter
-          text: qsTr("管理版本")
-          color: "#1A73E8"
+          text: versionManager.hasUpdate && versionManager.latestTag !== ""
+                ? qsTr("发现新版本 %1").arg(versionManager.latestTag)
+                : qsTr("管理版本")
+          color: versionManager.hasUpdate ? "#E37400" : "#1A73E8"
           font.pixelSize: 14
           font.underline: true
+          font.bold: versionManager.hasUpdate
 
           W.TapHandler {
             onTapped: versionManager.open()

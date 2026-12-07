@@ -25,9 +25,24 @@ $:
         - https://cnb.cool/chenshuzhiyi/secrets/-/blob/main/freekill-release.yml
       env:
         BUILD_ANDROID: "true"
+        BUILD_LINUX: "true"
       docker:
         image: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:6.10.3
       stages:
+        # Linux 便携包（x86_64），与手动重建走同一脚本；先于 Android 执行，
+        # 保证两次构建都基于干净的 /root/FreeKill 源码快照
+        - name: build-linux
+          if: test "${BUILD_LINUX:-true}" = "true"
+          script: |
+            set -eu
+            git fetch --unshallow 2>/dev/null || true
+            git fetch --tags --force
+            git submodule update --init --recursive
+
+            cp -r . /root/FreeKill
+            RELEASE_TAG="${CNB_BRANCH}" SKIP_DEPS=1 FK_ARCH=x86_64 \
+              sh /root/FreeKill/distro/linux-portable/linux-build.sh
+
         - name: build-android
           if: test "${BUILD_ANDROID:-true}" = "true"
           script: |
@@ -60,7 +75,12 @@ $:
             echo "Release tag: $CURRENT_TAG"
 
             cp /root/FreeKill-signed.apk "./FreeEngine-${CURRENT_TAG}.apk" 2>/dev/null || true
-            ls -la ./FreeEngine-*.apk 2>/dev/null || true
+            for fk_tar in /root/FreeEngine-linux-*.tar.gz; do
+              [ -f "$fk_tar" ] || continue
+              fk_arch=$(basename "$fk_tar" | sed 's/^FreeEngine-linux-//;s/\.tar\.gz$//')
+              cp "$fk_tar" "./FreeEngine-${CURRENT_TAG}-linux-${fk_arch}.tar.gz"
+            done
+            ls -la ./FreeEngine-*.apk ./FreeEngine-*.tar.gz 2>/dev/null || true
 
             git fetch --tags --force 2>/dev/null || true
             PREV_TAG=$(git tag --sort=-creatordate | awk -v cur="$CURRENT_TAG" '$0==cur{found=1;next} found{print;exit}')
@@ -112,6 +132,7 @@ $:
             tag: ${CNB_BRANCH}
             attachments:
               - ./*.apk
+              - ./*-linux-*.tar.gz
 
         # 生成静态 update.json（客户端更新面板优先读取）
         - name: publish-update-manifest
@@ -341,8 +362,6 @@ $:
           enable: true
           remote: false
         lfs: false
-      imports:
-        - https://cnb.cool/chenshuzhiyi/secrets/-/blob/main/freekill-release.yml
       env:
         # 供 win-build.ps1 调 Open API 上传附件
         CNB_API_ENDPOINT: https://api.cnb.cool
