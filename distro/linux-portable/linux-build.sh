@@ -2,6 +2,14 @@
 # 构建 FreeKill Linux 便携版（客户端 GUI + 内置单机服务端）
 # 输出：$ROOT_DIR/FreeEngine-linux-<arch>.tar.gz
 #
+# 布局（扁平，不使用 usr/）：
+#   FreeEngine-linux-<arch>/
+#     FreeKill              # 主程序
+#     qt.conf               # 直接 ./FreeKill 也能找到插件/QML
+#     Fk/ ltk/ lua/ LunarLtk/ packages/ server/ client/ audio/ image/ fonts/ ...
+#     lib/                  # Qt、ICU、libgit2、liblua、OpenSSL、libsoloud ...
+#     certs/
+#
 # 用法：sh distro/linux-portable/linux-build.sh
 #   FK_SOURCE_DIR  源码目录（默认本脚本向上两级）
 #   RELEASE_TAG    发布标签，形如 v0.5.25；与 CMakeLists.txt 版本不一致时构建失败
@@ -82,12 +90,11 @@ DIST_DIR="$ROOT_DIR/$DIST_NAME"
 rm -rf "$DIST_DIR"
 mkdir -p "$DIST_DIR"
 
-# cmake --install 按 FHS 铺开：bin、图标、desktop 文件与翻译等
+# 先按 FHS 安装到临时结构，后面再扁平化
 DESTDIR="$DIST_DIR" cmake --install "$SOURCE_DIR/build" --config Release
 
-# 校验安装结构：必须是 <DIST>/usr/share/FreeKill，不能是 usr/usr/...
-if [ ! -d "$DIST_DIR/usr/share/FreeKill" ]; then
-  echo '[x] 安装后未找到 usr/share/FreeKill，实际结构：' >&2
+if [ ! -d "$DIST_DIR/usr/share/FreeKill" ] || [ ! -f "$DIST_DIR/usr/bin/FreeKill" ]; then
+  echo '[x] cmake --install 后未找到 usr/bin/FreeKill 或 usr/share/FreeKill，实际结构：' >&2
   find "$DIST_DIR" -maxdepth 3 -type d | head -20 >&2
   exit 1
 fi
@@ -101,7 +108,6 @@ for fk_dir in Fk ltk lua LunarLtk; do
     exit 1
   fi
 
-  # install() 已经装过（例如 Fk 内的子目录）时不覆盖，否则以仓库根目录为准
   rm -rf "$FK_SHARE/$fk_dir"
   cp -r "$SOURCE_DIR/$fk_dir" "$FK_SHARE/$fk_dir"
   echo "[+] 资源目录 $fk_dir 取自仓库根目录"
@@ -121,8 +127,6 @@ rm -f "$FK_SHARE"/server/*.db "$FK_SHARE"/packages/*.db
 cp "$SOURCE_DIR/freekill.server.config.json.example" "$FK_SHARE/"
 
 # server-list.json：程序从工作目录读取，缺失时为空的 []。
-# 优先 sparse clone，失败再走 raw 直链，仍失败则写空数组占位。
-# 地址与 android/apk-build.sh、win-build.ps1 保持一致。
 if [ -f "$SOURCE_DIR/server-list.json" ]; then
   cp -f "$SOURCE_DIR/server-list.json" "$FK_SHARE/server-list.json"
   echo '[+] server-list.json 取自仓库根目录'
@@ -151,14 +155,31 @@ fi
 mkdir -p "$DIST_DIR/certs"
 cp -rL /etc/ssl/certs/* "$DIST_DIR/certs/" 2>/dev/null || true
 
-# SoLoud 无 install() 规则，需手动部署。Linux 共享库受 LIBRARY_OUTPUT_DIRECTORY
-# 控制（RUNTIME_OUTPUT_DIRECTORY 只影响 Windows DLL），全目录查找以兼容旧布局。
-mkdir -p "$DIST_DIR/usr/lib"
+# -------------------------------
+# 扁平化：资源放包根，动态库放 lib/
+# -------------------------------
+echo '[+] 扁平化：FreeKill / 资源放包根，库放 lib/'
+mv "$DIST_DIR/usr/bin/FreeKill" "$DIST_DIR/FreeKill"
+cp -a "$FK_SHARE"/. "$DIST_DIR/"
+[ -f "$DIST_DIR/usr/share/applications/freekill.desktop" ] && \
+  cp -f "$DIST_DIR/usr/share/applications/freekill.desktop" "$DIST_DIR/"
+[ -f "$DIST_DIR/usr/share/icons/FreeKill.png" ] && \
+  cp -f "$DIST_DIR/usr/share/icons/FreeKill.png" "$DIST_DIR/"
+rm -rf "$DIST_DIR/usr"
+
+# Spine QML 仅用于 IDE 解析；运行时由 qrc/C++ 注册，存在就带上
+if [ -d "$SOURCE_DIR/build/qml/Spine" ]; then
+  mkdir -p "$DIST_DIR/qml"
+  cp -a "$SOURCE_DIR/build/qml/Spine" "$DIST_DIR/qml/"
+fi
+
+# SoLoud 无 install() 规则，需手动部署到 lib/
+mkdir -p "$DIST_DIR/lib"
 fk_extra_libs=0
 fk_soloud_src=""
 while IFS= read -r fk_lib; do
   [ -n "$fk_lib" ] || continue
-  cp -L "$fk_lib" "$DIST_DIR/usr/lib/" || exit 1
+  cp -L "$fk_lib" "$DIST_DIR/lib/" || exit 1
   fk_extra_libs=$((fk_extra_libs + 1))
   [ -n "$fk_soloud_src" ] || fk_soloud_src=$fk_lib
 done <<EOF
@@ -173,21 +194,12 @@ fi
 echo "[+] 已部署 $fk_extra_libs 个项目自建库（来源：${fk_soloud_src#"$SOURCE_DIR"/}）"
 
 # -------------------------------
-# 收集第三方运行时库到 usr/lib
-#
-# 各发行版同名库的 soname 不同（构建机 libgit2.so.1.7 vs Debian 13 的 1.9），
-# 不能依赖目标机自带。做法：ldd 列出实际依赖，按 soname 拷入包内。
-# 基础库（glibc/libstdc++/libGL 等）必须跟随目标系统，排除。
-#
-# 交叉编译时产物无法在本机执行，ldd 会失败，此时需提供目标架构的库目录
-# （FK_SYSROOT_LIB），直接按目录整批拷贝。
-#
-# ldd 需要先能找到包内已有的库（libsoloud.so）与 Qt 库，否则会判为未解析。
+# 收集第三方运行时库到 lib/
 # -------------------------------
 echo '[+] 收集运行时依赖库'
 fk_bundled=0
 fk_missing=""
-export LD_LIBRARY_PATH="$DIST_DIR/usr/lib:${QT_ROOT_DIR:-/usr}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$DIST_DIR/lib:${QT_ROOT_DIR:-/usr}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 # 交叉编译分支：从 sysroot 拷贝
 if [ -n "${FK_SYSROOT_LIB:-}" ]; then
@@ -196,8 +208,6 @@ if [ -n "${FK_SYSROOT_LIB:-}" ]; then
     exit 1
   fi
   echo "[+] 交叉编译模式，从 $FK_SYSROOT_LIB 收集"
-  # 项目直接依赖 + Qt 运行期依赖（glib/dbus/harfbuzz 等），
-  # 基础库（glibc/libstdc++/libGL）与图形栈仍跟随目标机。
   for fk_lib in "$FK_SYSROOT_LIB"/libgit2.so* "$FK_SYSROOT_LIB"/liblua5.4.so* \
       "$FK_SYSROOT_LIB"/libsqlite3.so* "$FK_SYSROOT_LIB"/libcrypto.so* \
       "$FK_SYSROOT_LIB"/libssl.so* "$FK_SYSROOT_LIB"/libglib-2.0.so* \
@@ -212,11 +222,10 @@ if [ -n "${FK_SYSROOT_LIB:-}" ]; then
       "$FK_SYSROOT_LIB"/libxkbcommon.so* "$FK_SYSROOT_LIB"/libfontconfig.so* \
       "$FK_SYSROOT_LIB"/libfreetype.so*; do
     [ -e "$fk_lib" ] || continue
-    cp -L "$fk_lib" "$DIST_DIR/usr/lib/" || exit 1
+    cp -L "$fk_lib" "$DIST_DIR/lib/" || exit 1
     fk_bundled=$((fk_bundled + 1))
   done
   echo "[+] 已收集 $fk_bundled 个运行时库"
-  # 跳过下方 ldd 逻辑
   fk_skip_ldd=1
 else
   fk_skip_ldd=0
@@ -227,10 +236,6 @@ while IFS= read -r fk_line; do
   fk_line=$(printf '%s' "$fk_line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
   [ -n "$fk_line" ] || continue
 
-  # ldd 输出有三种格式，需分别处理：
-  #   1) libfoo.so.1 => /path/libfoo.so.1 (0x...)   正常条目
-  #   2) /lib64/ld-linux-x86-64.so.2 (0x...)        动态加载器，跳过
-  #   3) linux-vdso.so.1 (0x...)                    内核虚拟库
   fk_soname=""
   fk_path=""
   case "$fk_line" in
@@ -247,7 +252,6 @@ while IFS= read -r fk_line; do
   esac
   [ -n "$fk_soname" ] || continue
 
-  # 未解析到的库记录下来，最后统一告警
   if [ -z "$fk_path" ] || [ ! -f "$fk_path" ]; then
     case "$fk_soname" in
       libc.so*|libm.so*|libdl.so*|libpthread.so*|librt.so*|ld-linux*|linux-vdso*|libgcc_s*|libstdc++*)
@@ -260,35 +264,31 @@ while IFS= read -r fk_line; do
   fi
 
   case "$fk_soname" in
-    # 基础库：跟随目标系统
     libc.so*|libm.so*|libdl.so*|libpthread.so*|librt.so*|ld-linux*|linux-vdso*|\
     libgcc_s*|libstdc++*)
       continue
       ;;
-    # 图形栈：必须由目标机驱动提供，覆盖会破坏 ABI
     libGL*|libEGL*|libGLX*|libGLdispatch*|libOpenGL*|libdrm*|libgbm*|\
     libvulkan*|libwayland-*|libX11.so*|libXext*|libxcb.so*|libxcb-*|libXau*|libXdmcp*)
       continue
       ;;
-    # 已由 Qt / 项目自建库提供
     libsoloud.so*|libQt6*)
       continue
       ;;
   esac
 
-  # 按 DT_NEEDED 的 soname 命名，确保动态链接器优先命中包内库
   fk_soname=${fk_soname##*/}
   [ -n "$fk_soname" ] || continue
-  fk_dest="$DIST_DIR/usr/lib/$fk_soname"
+  fk_dest="$DIST_DIR/lib/$fk_soname"
   if [ -e "$fk_dest" ]; then
     continue
   fi
   cp -L "$fk_path" "$fk_dest" || exit 1
   fk_bundled=$((fk_bundled + 1))
 done <<EOF
-$(ldd "$DIST_DIR/usr/bin/FreeKill" 2>/dev/null)
+$(ldd "$DIST_DIR/FreeKill" 2>/dev/null)
 EOF
-echo "[+] 已收集 $fk_bundled 个第三方运行时库到 usr/lib"
+echo "[+] 已收集 $fk_bundled 个第三方运行时库到 lib/"
 if [ -n "$fk_missing" ]; then
   echo "[!] 构建机上就未解析到的库（需在包内补或目标机安装）：$fk_missing" >&2
 fi
@@ -296,17 +296,17 @@ fi  # end of ldd-based collection
 
 # 打包前完整性校验
 for fk_required in \
-    usr/bin/FreeKill \
-    usr/share/FreeKill/fk_ver \
-    usr/share/FreeKill/Fk/Base/AppUtil.qml \
-    usr/share/FreeKill/ltk/init.lua \
-    usr/share/FreeKill/LunarLtk/qmldir \
-    usr/share/FreeKill/packages/standard \
-    usr/share/FreeKill/audio \
-    usr/share/FreeKill/image \
-    usr/share/FreeKill/lua \
-    usr/share/FreeKill/server-list.json \
-    usr/lib/libsoloud.so; do
+    FreeKill \
+    fk_ver \
+    Fk/Base/AppUtil.qml \
+    ltk/init.lua \
+    LunarLtk/qmldir \
+    packages/standard \
+    audio \
+    image \
+    lua \
+    server-list.json \
+    lib/libsoloud.so; do
   [ -e "$DIST_DIR/$fk_required" ] || {
     echo "[x] 打包缺少必需内容：$fk_required" >&2
     exit 1
@@ -314,53 +314,69 @@ for fk_required in \
 done
 
 # 关键第三方库必须随包分发（各发行版 soname 不同）
-for fk_lib_pattern in 'libgit2.so*' 'liblua5.4.so*' 'libsqlite3.so*' 'libcrypto.so*' 'libssl.so*'; do
-  fk_hit=$(find "$DIST_DIR/usr/lib" -maxdepth 1 -name "$fk_lib_pattern" -print -quit 2>/dev/null)
+for fk_lib_pattern in 'libgit2.so*' 'liblua5.4.so*' 'libsqlite3.so*' 'libcrypto.so*'; do
+  fk_hit=$(find "$DIST_DIR/lib" -maxdepth 1 -name "$fk_lib_pattern" -print -quit 2>/dev/null)
   if [ -z "$fk_hit" ]; then
-    echo "[x] 打包缺少运行时库：usr/lib/$fk_lib_pattern" >&2
+    echo "[x] 打包缺少运行时库：lib/$fk_lib_pattern" >&2
     echo '    这些库由 ldd 收集，缺失说明构建环境本身不完整' >&2
     exit 1
   fi
 done
 echo '[+] 资源完整性校验通过'
 
-# 程序以相对路径读取资源，在包根建立符号链接（启动脚本也会 cd，双保险）
-cd "$DIST_DIR"
-for fk_res in lua ltk LunarLtk Fk server packages; do
-  if [ -d "usr/share/FreeKill/$fk_res" ] && [ ! -e "$fk_res" ]; then
-    ln -s "usr/share/FreeKill/$fk_res" "$fk_res"
-  fi
-done
-cd "$ROOT_DIR"
-
-# Qt 运行时 + QML 模块，统一部署到 usr/lib
+# Qt 运行时 + QML 模块，统一部署到 lib/
 if [ -n "${FK_TOOLCHAIN_FILE:-}" ]; then
-  fk_deploy_qt_runtime_cross "$DIST_DIR/usr/lib" "$QT_ROOT_DIR"
+  fk_deploy_qt_runtime_cross "$DIST_DIR/lib" "$QT_ROOT_DIR"
 else
-  fk_deploy_qt_runtime "$DIST_DIR/usr/lib" "$(fk_qt_qml_install)" "$DIST_DIR/usr/bin/FreeKill"
+  fk_deploy_qt_runtime "$DIST_DIR/lib" "$(fk_qt_qml_install)" "$DIST_DIR/FreeKill"
 fi
 
-cat << 'EOF' > "$DIST_DIR/usr/bin/freekill"
-#!/bin/sh
-SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-SHARE_DIR="$SELF_DIR/../share/FreeKill"
-LIB_DIR="$SELF_DIR/../lib"
+# 便携包关键自包含检查
+[ -d "$DIST_DIR/lib/plugins/platforms" ] && \
+  [ -n "$(find "$DIST_DIR/lib/plugins/platforms" -type f -print -quit 2>/dev/null)" ] || {
+    echo '[x] Qt 平台插件缺失（lib/plugins/platforms）' >&2
+    exit 1
+  }
+[ -d "$DIST_DIR/lib/qml/QtQuick" ] || {
+  echo '[x] Qt QML 模块缺失（lib/qml/QtQuick）' >&2
+  exit 1
+}
+set -- "$DIST_DIR"/lib/libicu*.so*
+[ -e "$1" ] || {
+  echo '[x] ICU 运行时库缺失（lib/libicu*.so*）' >&2
+  exit 1
+}
+echo '[+] 自包含检查通过：Qt 插件 / QML 模块 / ICU 均已在包内'
 
-export LD_LIBRARY_PATH="$LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export QT_PLUGIN_PATH="$LIB_DIR/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
-export QML2_IMPORT_PATH="$LIB_DIR/qml:$SHARE_DIR${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
-
-# 程序以相对路径访问资源，先进入资源目录再启动
-cd "$SHARE_DIR" || exit 1
-exec "$SELF_DIR/FreeKill" "$@"
-EOF
-chmod +x "$DIST_DIR/usr/bin/freekill"
-
-# 写入 RPATH：绕过启动脚本直接运行二进制也能找到包内库
+# 给 lib/ 下所有库和插件写入相对 RPATH，保证直接 ./FreeKill 也能找到依赖，
+# 不依赖启动脚本的 LD_LIBRARY_PATH（RUNPATH 不会传递给 dlopen 的插件依赖）。
 if command -v patchelf > /dev/null 2>&1; then
-  patchelf --set-rpath '$ORIGIN/../lib' "$DIST_DIR/usr/bin/FreeKill"
-  if patchelf --print-rpath "$DIST_DIR/usr/bin/FreeKill" | grep -q 'ORIGIN'; then
-    echo '[+] 已为 FreeKill 写入 RPATH $ORIGIN/../lib'
+  echo '[+] 修正 lib/ 下库与插件的 RPATH'
+  find "$DIST_DIR/lib" -type f \( -name '*.so' -o -name '*.so.*' \) | while IFS= read -r fk_so; do
+    fk_so_dir=$(dirname "$fk_so")
+    fk_rel=$(realpath --relative-to="$fk_so_dir" "$DIST_DIR/lib" 2>/dev/null || echo .)
+    if [ "$fk_rel" = "." ]; then
+      fk_rp='$ORIGIN'
+    else
+      fk_rp='$ORIGIN/'"$fk_rel"
+    fi
+    patchelf --set-rpath "$fk_rp" "$fk_so" 2>/dev/null || true
+  done
+fi
+
+# 直接 ./FreeKill 也能找到插件/QML
+cat > "$DIST_DIR/qt.conf" <<'EOF'
+[Paths]
+Prefix = .
+Plugins = lib/plugins
+Qml2Imports = lib/qml
+EOF
+
+# RPATH：直接运行 FreeKill 时也能找到 lib/
+if command -v patchelf > /dev/null 2>&1; then
+  patchelf --set-rpath '$ORIGIN/lib' "$DIST_DIR/FreeKill"
+  if patchelf --print-rpath "$DIST_DIR/FreeKill" | grep -q 'ORIGIN'; then
+    echo '[+] 已为 FreeKill 写入 RPATH $ORIGIN/lib'
   else
     echo '[!] RPATH 写入后校验失败' >&2
   fi
@@ -368,17 +384,17 @@ else
   echo '[!] 未安装 patchelf，跳过 RPATH 设置（启动脚本已通过 LD_LIBRARY_PATH 兜底）' >&2
 fi
 
-# 交叉编译时须用目标架构 strip，宿主机 strip 会破坏 arm64 二进制
+# 交叉编译时须用目标架构 strip
 if [ -n "${FK_TOOLCHAIN_FILE:-}" ]; then
   FK_STRIP="${FK_STRIP:-aarch64-linux-gnu-strip}"
 else
   FK_STRIP=strip
 fi
-"$FK_STRIP" "$DIST_DIR/usr/bin/FreeKill" 2>/dev/null || true
-"$FK_STRIP" "$DIST_DIR/usr/lib/"*.so* 2>/dev/null || true
+"$FK_STRIP" "$DIST_DIR/FreeKill" 2>/dev/null || true
+"$FK_STRIP" "$DIST_DIR/lib/"*.so* 2>/dev/null || true
 
-# 版本自检：程序不支持 --version（会直接启动 GUI），改校验 fk_ver
-fk_check_binary_version "$FK_PROJECT_VERSION" "$DIST_DIR/usr/share/FreeKill/fk_ver"
+# 版本自检
+fk_check_binary_version "$FK_PROJECT_VERSION" "$DIST_DIR/fk_ver"
 
 # -------------------------------
 # 打包

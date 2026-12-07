@@ -41,10 +41,16 @@ case "$TARGET" in
   desktop)
     ARCH=$QT_HOST_ARCH
     TARGET_DIR="$QT_DIR/$QT_VERSION/$QT_HOST_DIR"
+    # aqt 的 host 名：x86_64 用 linux，aarch64 用 linux_arm64
+    case "$QT_HOST_ARCH" in
+      linux_gcc_arm64) AQT_HOST=linux_arm64 ;;
+      *)               AQT_HOST=linux ;;
+    esac
     echo "[*] 宿主机架构：$(uname -m 2>/dev/null)，Qt kit：$QT_HOST_DIR"
     ;;
   android)
     ARCH=$QT_ANDROID_ARCH
+    AQT_HOST=linux
     TARGET_DIR="$QT_DIR/$QT_VERSION/android_arm64_v8a"
     ;;
   *)
@@ -83,7 +89,7 @@ else
 fi
 
 # shellcheck disable=SC2086
-aqt install-qt linux "$TARGET" "$QT_VERSION" "$ARCH" \
+aqt install-qt "$AQT_HOST" "$TARGET" "$QT_VERSION" "$ARCH" \
   -m qtmultimedia qt5compat qtshadertools \
   --archives $AQT_ARCHIVES \
   --timeout 3600 \

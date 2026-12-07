@@ -1,0 +1,311 @@
+$:
+  web_trigger_build_arch:
+  - name: build-arch-amd64
+    git:
+      enable: true
+      submodules:
+        enable: true
+        remote: false
+      lfs: false
+    runner:
+      tags: cnb:arch:amd64
+    docker:
+      image: archlinux:latest
+    stages:
+    - name: install-deps
+      script: "set -eu\n# pacman 7 默认启用下载沙箱（Landlock + alpm 用户）。CNB 容器内核\n# 没有 Landlock 时会直接失败，需要显式关闭。\ngrep -q '^DisableSandbox' /etc/pacman.conf || \\\n  sed -i '/^\\[options\\]/a DisableSandbox' /etc/pacman.conf\n# 部分 ArchLinuxARM 镜像没有 pacman 的 alpm 下载用户\nif ! id alpm >/dev/null 2>&1; then\n  useradd -r -d /var/cache/pacman/pkg -s /usr/bin/nologin alpm 2>/dev/null || true\nfi\n\n# 默认镜像在 CNB 网络里可能不可达，导致同步阶段长时间无输出。\nif [ \"$(uname -m)\" = \"aarch64\" ]; then\n  cat > /etc/pacman.d/mirrorlist <<'EOF_MIRROR'\nServer = https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/$arch/$repo\nServer = https://mirrors.ustc.edu.cn/archlinuxarm/$arch/$repo\nEOF_MIRROR\nelse\n  cat > /etc/pacman.d/mirrorlist <<'EOF_MIRROR'\nServer = https://mirrors.tuna.tsinghua.edu.cn/archlinux/$repo/os/$arch\nServer = https://mirrors.ustc.edu.cn/archlinux/$repo/os/$arch\nEOF_MIRROR\nfi\n\n# 关键：官方/第三方 Arch rootfs 经常没有初始化 keyring。\n# 不初始化会报 Public keyring not found / keyring is not writable。\nmkdir -p /etc/pacman.d/gnupg\n\
+        chown -R root:root /etc/pacman.d/gnupg\nchmod 700 /etc/pacman.d/gnupg\nif [ ! -s /etc/pacman.d/gnupg/pubring.kbx ] && [ ! -s /etc/pacman.d/gnupg/pubring.gpg ]; then\n  echo \"[+] 初始化 pacman keyring\"\n  pacman-key --init\n  if [ \"$(uname -m)\" = \"aarch64\" ]; then\n    pacman-key --populate archlinuxarm\n  else\n    pacman-key --populate archlinux\n  fi\n  echo \"[+] pacman keyring 初始化完成\"\nfi\n\nrun_pacman() {\n  stdbuf -oL -eL pacman \"$@\" &\n  pid=$!\n  while kill -0 \"$pid\" 2>/dev/null; do\n    echo \"[+] pacman 正在安装/更新依赖...\"\n    sleep 30\n  done\n  wait \"$pid\"\n}\n\nif ! run_pacman -Syyu --noconfirm --needed --disable-download-timeout \\\n  base-devel git cmake swig \\\n  qt6-declarative qt6-multimedia qt6-5compat qt6-shadertools qt6-tools \\\n  libgit2 lua54 sqlite openssl readline; then\n  echo \"[!] 签名校验失败，使用临时关闭 SigLevel 的配置重试（仅构建容器内）\"\n  sed 's/^SigLevel.*/SigLevel = Never/' /etc/pacman.conf > /tmp/pacman-nosig.conf\n  run_pacman --config /tmp/pacman-nosig.conf\
+        \ -Syyu --noconfirm --needed \\\n    --disable-download-timeout \\\n    base-devel git cmake swig \\\n    qt6-declarative qt6-multimedia qt6-5compat qt6-shadertools \\\n    libgit2 lua54 sqlite openssl readline\nfi\n"
+    - name: build-package
+      script: 'set -eu
+
+        RELEASE_TAG="${RELEASE_TAG:-}" sh distro/archlinux/build-package.sh
+
+        '
+    - name: collect
+      script: 'set -eu
+
+        TAG="${RELEASE_TAG:-${CNB_BRANCH}}"
+
+        PKG=$(find /home/builder/out -maxdepth 1 -name ''freekill-*-x86_64.pkg.tar.*'' | head -1)
+
+        [ -n "$PKG" ] || { echo ''[x] 未找到 x86_64 Arch 包'' >&2; exit 1; }
+
+        EXT=${PKG##*.pkg.tar.}
+
+        cp "$PKG" "./FreeEngine-${TAG}-x86_64.pkg.tar.${EXT}"
+
+        ls -lh ./FreeEngine-*.pkg.tar.*
+
+        '
+    - name: ensure-release
+      if: test -n "$RELEASE_TAG"
+      type: git:release
+      options:
+        tag: ${RELEASE_TAG}
+        title: ${RELEASE_TAG}
+        overlying: true
+    - name: upload-release
+      if: test -n "$RELEASE_TAG"
+      image: cnbcool/attachments:latest
+      settings:
+        tag: ${RELEASE_TAG}
+        attachments:
+        - ./FreeEngine-*.pkg.tar.*
+    - name: collect-artifact
+      script: 'set -eu
+
+        ls -lh ./FreeEngine-*
+
+        '
+      artifact:
+      - FreeEngine-*.pkg.tar.*
+  - name: build-arch-arm64
+    git:
+      enable: true
+      submodules:
+        enable: true
+        remote: false
+      lfs: false
+    runner:
+      tags: cnb:arch:arm64:v8
+    docker:
+      image: arch4edu/archlinuxarm:latest
+    stages:
+    - name: install-deps
+      script: "set -eu\n# pacman 7 默认启用下载沙箱（Landlock + alpm 用户）。CNB 容器内核\n# 没有 Landlock 时会直接失败，需要显式关闭。\ngrep -q '^DisableSandbox' /etc/pacman.conf || \\\n  sed -i '/^\\[options\\]/a DisableSandbox' /etc/pacman.conf\n# 部分 ArchLinuxARM 镜像没有 pacman 的 alpm 下载用户\nif ! id alpm >/dev/null 2>&1; then\n  useradd -r -d /var/cache/pacman/pkg -s /usr/bin/nologin alpm 2>/dev/null || true\nfi\n\n# 默认镜像在 CNB 网络里可能不可达，导致同步阶段长时间无输出。\nif [ \"$(uname -m)\" = \"aarch64\" ]; then\n  cat > /etc/pacman.d/mirrorlist <<'EOF_MIRROR'\nServer = https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/$arch/$repo\nServer = https://mirrors.ustc.edu.cn/archlinuxarm/$arch/$repo\nEOF_MIRROR\nelse\n  cat > /etc/pacman.d/mirrorlist <<'EOF_MIRROR'\nServer = https://mirrors.tuna.tsinghua.edu.cn/archlinux/$repo/os/$arch\nServer = https://mirrors.ustc.edu.cn/archlinux/$repo/os/$arch\nEOF_MIRROR\nfi\n\n# 关键：官方/第三方 Arch rootfs 经常没有初始化 keyring。\n# 不初始化会报 Public keyring not found / keyring is not writable。\nmkdir -p /etc/pacman.d/gnupg\n\
+        chown -R root:root /etc/pacman.d/gnupg\nchmod 700 /etc/pacman.d/gnupg\nif [ ! -s /etc/pacman.d/gnupg/pubring.kbx ] && [ ! -s /etc/pacman.d/gnupg/pubring.gpg ]; then\n  echo \"[+] 初始化 pacman keyring\"\n  pacman-key --init\n  if [ \"$(uname -m)\" = \"aarch64\" ]; then\n    pacman-key --populate archlinuxarm\n  else\n    pacman-key --populate archlinux\n  fi\n  echo \"[+] pacman keyring 初始化完成\"\nfi\n\nrun_pacman() {\n  stdbuf -oL -eL pacman \"$@\" &\n  pid=$!\n  while kill -0 \"$pid\" 2>/dev/null; do\n    echo \"[+] pacman 正在安装/更新依赖...\"\n    sleep 30\n  done\n  wait \"$pid\"\n}\n\nif ! run_pacman -Syyu --noconfirm --needed --disable-download-timeout \\\n  base-devel git cmake swig \\\n  qt6-declarative qt6-multimedia qt6-5compat qt6-shadertools qt6-tools \\\n  libgit2 lua54 sqlite openssl readline; then\n  echo \"[!] 签名校验失败，使用临时关闭 SigLevel 的配置重试（仅构建容器内）\"\n  sed 's/^SigLevel.*/SigLevel = Never/' /etc/pacman.conf > /tmp/pacman-nosig.conf\n  run_pacman --config /tmp/pacman-nosig.conf\
+        \ -Syyu --noconfirm --needed \\\n    --disable-download-timeout \\\n    base-devel git cmake swig \\\n    qt6-declarative qt6-multimedia qt6-5compat qt6-shadertools \\\n    libgit2 lua54 sqlite openssl readline\nfi\n"
+    - name: build-package
+      script: 'set -eu
+
+        RELEASE_TAG="${RELEASE_TAG:-}" sh distro/archlinux/build-package.sh
+
+        '
+    - name: collect
+      script: 'set -eu
+
+        TAG="${RELEASE_TAG:-${CNB_BRANCH}}"
+
+        PKG=$(find /home/builder/out -maxdepth 1 -name ''freekill-*-aarch64.pkg.tar.*'' | head -1)
+
+        [ -n "$PKG" ] || { echo ''[x] 未找到 aarch64 Arch 包'' >&2; exit 1; }
+
+        EXT=${PKG##*.pkg.tar.}
+
+        cp "$PKG" "./FreeEngine-${TAG}-aarch64.pkg.tar.${EXT}"
+
+        ls -lh ./FreeEngine-*.pkg.tar.*
+
+        '
+    - name: ensure-release
+      if: test -n "$RELEASE_TAG"
+      type: git:release
+      options:
+        tag: ${RELEASE_TAG}
+        title: ${RELEASE_TAG}
+        overlying: true
+    - name: upload-release
+      if: test -n "$RELEASE_TAG"
+      image: cnbcool/attachments:latest
+      settings:
+        tag: ${RELEASE_TAG}
+        attachments:
+        - ./FreeEngine-*.pkg.tar.*
+    - name: collect-artifact
+      script: 'set -eu
+
+        ls -lh ./FreeEngine-*
+
+        '
+      artifact:
+      - FreeEngine-*.pkg.tar.*
+  web_trigger_build_deb:
+  - name: build-deb-amd64
+    git:
+      enable: true
+      submodules:
+        enable: true
+        remote: false
+      lfs: false
+    runner:
+      tags: cnb:arch:amd64
+    docker:
+      image: debian:trixie
+    stages:
+    - name: build-deb
+      script: 'set -eu
+
+        RELEASE_TAG="${RELEASE_TAG:-}" sh distro/debian/build-deb.sh
+
+        '
+    - name: collect
+      script: 'set -eu
+
+        TAG="${RELEASE_TAG:-${CNB_BRANCH}}"
+
+        cp /root/freekill_*.deb "./FreeEngine-${TAG}-amd64.deb"
+
+        ls -lh ./FreeEngine-*.deb
+
+        '
+    - name: ensure-release
+      if: test -n "$RELEASE_TAG"
+      type: git:release
+      options:
+        tag: ${RELEASE_TAG}
+        title: ${RELEASE_TAG}
+        overlying: true
+    - name: upload-release
+      if: test -n "$RELEASE_TAG"
+      image: cnbcool/attachments:latest
+      settings:
+        tag: ${RELEASE_TAG}
+        attachments:
+        - ./FreeEngine-*.deb
+    - name: collect-artifact
+      script: 'set -eu
+
+        ls -lh ./FreeEngine-*
+
+        '
+      artifact:
+      - FreeEngine-*.deb
+  - name: build-deb-arm64
+    git:
+      enable: true
+      submodules:
+        enable: true
+        remote: false
+      lfs: false
+    runner:
+      tags: cnb:arch:arm64:v8
+    docker:
+      image: debian:trixie
+    stages:
+    - name: build-deb
+      script: 'set -eu
+
+        RELEASE_TAG="${RELEASE_TAG:-}" sh distro/debian/build-deb.sh
+
+        '
+    - name: collect
+      script: 'set -eu
+
+        TAG="${RELEASE_TAG:-${CNB_BRANCH}}"
+
+        cp /root/freekill_*.deb "./FreeEngine-${TAG}-arm64.deb"
+
+        ls -lh ./FreeEngine-*.deb
+
+        '
+    - name: ensure-release
+      if: test -n "$RELEASE_TAG"
+      type: git:release
+      options:
+        tag: ${RELEASE_TAG}
+        title: ${RELEASE_TAG}
+        overlying: true
+    - name: upload-release
+      if: test -n "$RELEASE_TAG"
+      image: cnbcool/attachments:latest
+      settings:
+        tag: ${RELEASE_TAG}
+        attachments:
+        - ./FreeEngine-*.deb
+    - name: collect-artifact
+      script: 'set -eu
+
+        ls -lh ./FreeEngine-*
+
+        '
+      artifact:
+      - FreeEngine-*.deb
+  - name: build-portable-amd64
+    git:
+      enable: true
+      submodules:
+        enable: true
+        remote: false
+      lfs: false
+    runner:
+      tags: cnb:arch:amd64
+    docker:
+      image: ubuntu:24.04
+    stages:
+    - name: install-deps
+      script: 'sh distro/linux-portable/install-deps.sh
+
+        '
+    - name: install-qt
+      script: sh distro/install-qt.sh desktop /opt/Qt
+    - name: build-portable
+      script: "set -eu\nrm -rf /root/FreeKill\ncp -r . /root/FreeKill\ncd /root/FreeKill\nRELEASE_TAG=\"${RELEASE_TAG:-}\" SKIP_DEPS=1 \\\n  sh distro/linux-portable/linux-build.sh\n"
+    - name: collect
+      script: "set -eu\nTAG=\"${RELEASE_TAG:-${CNB_BRANCH}}\"\ncp /root/FreeEngine-linux-x86_64.tar.gz \\\n  \"./FreeEngine-${TAG}-linux-x86_64.tar.gz\"\nls -lh ./FreeEngine-*.tar.gz\n"
+    - name: ensure-release
+      if: test -n "$RELEASE_TAG"
+      type: git:release
+      options:
+        tag: ${RELEASE_TAG}
+        title: ${RELEASE_TAG}
+        overlying: true
+    - name: upload-release
+      if: test -n "$RELEASE_TAG"
+      image: cnbcool/attachments:latest
+      settings:
+        tag: ${RELEASE_TAG}
+        attachments:
+        - ./FreeEngine-*.tar.gz
+    - name: collect-artifact
+      script: 'set -eu
+
+        ls -lh ./FreeEngine-*
+
+        '
+      artifact:
+      - FreeEngine-*.tar.gz
+  - name: build-portable-arm64
+    git:
+      enable: true
+      submodules:
+        enable: true
+        remote: false
+      lfs: false
+    runner:
+      tags: cnb:arch:arm64:v8
+    docker:
+      image: ubuntu:24.04
+    stages:
+    - name: install-deps
+      script: 'sh distro/linux-portable/install-deps.sh
+
+        '
+    - name: install-qt
+      script: sh distro/install-qt.sh desktop /opt/Qt
+    - name: build-portable
+      script: "set -eu\nrm -rf /root/FreeKill\ncp -r . /root/FreeKill\ncd /root/FreeKill\nRELEASE_TAG=\"${RELEASE_TAG:-}\" SKIP_DEPS=1 \\\n  sh distro/linux-portable/linux-build.sh\n"
+    - name: collect
+      script: "set -eu\nTAG=\"${RELEASE_TAG:-${CNB_BRANCH}}\"\ncp /root/FreeEngine-linux-aarch64.tar.gz \\\n  \"./FreeEngine-${TAG}-linux-aarch64.tar.gz\"\nls -lh ./FreeEngine-*.tar.gz\n"
+    - name: ensure-release
+      if: test -n "$RELEASE_TAG"
+      type: git:release
+      options:
+        tag: ${RELEASE_TAG}
+        title: ${RELEASE_TAG}
+        overlying: true
+    - name: upload-release
+      if: test -n "$RELEASE_TAG"
+      image: cnbcool/attachments:latest
+      settings:
+        tag: ${RELEASE_TAG}
+        attachments:
+        - ./FreeEngine-*.tar.gz
+    - name: collect-artifact
+      script: 'set -eu
+
+        ls -lh ./FreeEngine-*
+
+        '
+      artifact:
+      - FreeEngine-*.tar.gz

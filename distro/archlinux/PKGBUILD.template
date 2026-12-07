@@ -1,38 +1,48 @@
-# Maintainer: Notify-ctrl <notify-ctrl@qq.com>
-
+# Maintainer: FreeEngine CI <ci@cnb.cool>
+#
+# 由 distro/archlinux/build-package.sh 生成，@PKGVER@ / @SHA256@ 会被替换。
 pkgname=freekill
 _upper_pkgname=FreeKill
-pkgver=REPLACE_WITH_VERSION
+pkgver=@PKGVER@
 pkgrel=1
-arch=('x86_64')
-url='https://cnb.cool/chenshuzhiyi/FreeKill'
+arch=('x86_64' 'aarch64')
+url='https://cnb.cool/chunfeng.wanyi/FreeEngine'
 license=('GPL3')
 pkgdesc='An open-source sanguosha card game'
 depends=('qt6-declarative' 'qt6-multimedia' 'qt6-5compat'
-  'qt6-shadertools' 'libgit2' 'lua' 'sqlite' 'openssl'
-  'readline' )
+  'qt6-shadertools' 'libgit2' 'lua54' 'sqlite' 'openssl'
+  'readline')
 makedepends=('cmake' 'qt6-tools' 'swig' 'clang')
-source=("${url}/releases/download/v${pkgver}/FreeKill-${pkgver}-source.tar.gz")
-sha256sums=('REPLACE_WITH_SHA256_OF_THE_PACKAGE')
+source=("FreeKill-${pkgver}.tar.gz")
+sha256sums=('@SHA256@')
 
 prepare() {
-  cd ${srcdir}/${_upper_pkgname}-${pkgver}
+  cd "${srcdir}/${_upper_pkgname}-${pkgver}"
   rm -rf build
+  rm -rf include/libgit2
 }
 
 build() {
-  cd ${srcdir}/${_upper_pkgname}-${pkgver}
+  cd "${srcdir}/${_upper_pkgname}-${pkgver}"
   mkdir build && cd build
   cmake .. -DCMAKE_BUILD_TYPE=MinSizeRel
-  make
+  make -j"$(nproc)"
 }
 
 package() {
-  mkdir -p ${pkgdir}/usr/share/${_upper_pkgname}
-  mkdir -p ${pkgdir}/usr/share/icons
-  mkdir -p ${pkgdir}/usr/share/applications
-  mkdir -p ${pkgdir}/usr/bin
-  mkdir -p ${pkgdir}/usr/lib
-  cd ${srcdir}/${_upper_pkgname}-${pkgver}
-  cmake --install build --prefix ${pkgdir} --config Release
+  cd "${srcdir}/${_upper_pkgname}-${pkgver}"
+  mkdir -p "${pkgdir}/usr/share/${_upper_pkgname}"
+  mkdir -p "${pkgdir}/usr/share/icons"
+  mkdir -p "${pkgdir}/usr/share/applications"
+  mkdir -p "${pkgdir}/usr/bin"
+  mkdir -p "${pkgdir}/usr/lib"
+  cmake --install build --prefix "${pkgdir}" --config Release
+  cp -r ltk LunarLtk "${pkgdir}/usr/share/${_upper_pkgname}/"
+  install -Dm644 waiting_tips.txt \
+    "${pkgdir}/usr/share/${_upper_pkgname}/waiting_tips.txt"
+  if [ -d build/qml/Spine ]; then
+    install -d "${pkgdir}/usr/share/${_upper_pkgname}/qml"
+    cp -r build/qml/Spine "${pkgdir}/usr/share/${_upper_pkgname}/qml/"
+  fi
+  install -Dm755 build/libsoloud.so "${pkgdir}/usr/lib/libsoloud.so"
 }
