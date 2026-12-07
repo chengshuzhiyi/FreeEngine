@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 import Fk
 import Fk.Widgets as W
@@ -16,6 +17,8 @@ Item {
   property var filteredItems: []
   property int readyCount: 0
   property int missingCount: 0
+  // 列表模型重建前记录滚动位置，重建后恢复，避免点下载后回弹到顶部
+  property real pendingScrollY: -1
 
   function refresh() {
     if (!Config.serverPackSyncSupported) {
@@ -36,6 +39,7 @@ Item {
     allItems = list;
     readyCount = ready;
     missingCount = missing;
+    pendingScrollY = packListView ? packListView.contentY : -1;
     applyFilter();
   }
 
@@ -49,6 +53,11 @@ Item {
       out.push(it);
     }
     filteredItems = out;
+    if (pendingScrollY >= 0 && packListView) {
+      const y = pendingScrollY;
+      pendingScrollY = -1;
+      packListView.restoreScroll(y);
+    }
   }
 
   Connections {
@@ -266,6 +275,18 @@ Item {
         model: root.filteredItems
         ScrollBar.vertical: W.CommonScrollBar {}
 
+        // 模型重建会把 contentY 重置为 0；这里在重建后恢复滚动位置。
+        // 替换模型的瞬间 contentHeight 可能还没算完，所以最多再补两帧。
+        function restoreScroll(y) {
+          const apply = function (retries) {
+            const maxY = Math.max(0, packListView.contentHeight - packListView.height);
+            packListView.contentY = Math.min(y, maxY);
+            if (retries > 0)
+              Qt.callLater(function () { apply(retries - 1); });
+          };
+          apply(2);
+        }
+
         delegate: Rectangle {
           id: card
           required property var modelData
@@ -377,7 +398,10 @@ Item {
             }
 
             PackActionButton {
-              visible: card.modelData.diskStatus !== "missing" && card.modelData.name !== "freekill-core"
+              // 必需包不能删：删掉会导致下次登录被强制重新下载
+              visible: card.modelData.diskStatus !== "missing"
+                && card.modelData.name !== "freekill-core"
+                && !card.modelData.required
               enabled: !PackSync.downloading && card.modelData.status !== "queued" && card.modelData.status !== "downloading"
               compact: true
               accentColor: "#DC2626"
@@ -387,9 +411,8 @@ Item {
               Layout.preferredHeight: implicitHeight
               text: PackSync.tr("PackSyncRemove")
               onClicked: {
-                Pacman.removePack(card.modelData.name);
-                Mediator.notify(null, "RefreshPackageList", "");
-                PackSync.bumpRevision();
+                removeDialog.packName = card.modelData.name;
+                removeDialog.open();
               }
             }
           }
@@ -405,6 +428,22 @@ Item {
         font.pixelSize: 14
         color: "#71717A"
       }
+    }
+  }
+
+  MessageDialog {
+    id: removeDialog
+    property string packName: ""
+    title: PackSync.tr("PackSyncRemove")
+    informativeText: PackSync.tr("PackSyncRemoveConfirm").arg(removeDialog.packName)
+    buttons: MessageDialog.Ok | MessageDialog.Cancel
+    onButtonClicked: function (button) {
+      if (button === MessageDialog.Ok) {
+        Pacman.removePack(removeDialog.packName);
+        Mediator.notify(null, "RefreshPackageList", "");
+        PackSync.bumpRevision();
+      }
+      removeDialog.close();
     }
   }
 }

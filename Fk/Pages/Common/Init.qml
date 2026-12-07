@@ -169,21 +169,6 @@ W.PageBase {
           font.pixelSize: 16
           font.bold: true
         }
-
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          text: versionManager.hasUpdate && versionManager.latestTag !== ""
-                ? qsTr("发现新版本 %1").arg(versionManager.latestTag)
-                : qsTr("管理版本")
-          color: versionManager.hasUpdate ? "#E37400" : "#1A73E8"
-          font.pixelSize: 14
-          font.underline: true
-          font.bold: versionManager.hasUpdate
-
-          W.TapHandler {
-            onTapped: versionManager.open()
-          }
-        }
       }
 
       Text {
@@ -192,15 +177,14 @@ W.PageBase {
         anchors.bottom: parent.bottom
         anchors.rightMargin: 8
         anchors.bottomMargin: 8
-        text: qsTr("FAQ")
-        color: "blue"
+        text: versionManager.hasUpdate && versionManager.latestTag !== "" ? qsTr("发现新版本 %1").arg(versionManager.latestTag) : qsTr("管理版本")
+        color: versionManager.hasUpdate ? "#E37400" : "blue"
         font.pixelSize: 24
         font.underline: true
+        font.bold: versionManager.hasUpdate
 
         W.TapHandler {
-          onTapped: {
-            Mediator.notify(root, Command.PushPage, Qt.createComponent("Fk.Pages.Common", "Tutorial"))
-          }
+          onTapped: versionManager.open()
         }
       }
 

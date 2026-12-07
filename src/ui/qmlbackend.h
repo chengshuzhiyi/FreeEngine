@@ -76,6 +76,13 @@ public:
   Q_INVOKABLE qint64 installTime() const;
   // android / portable / pacman / dpkg / unknown
   Q_INVOKABLE QString installKind() const;
+  // 本地已下载安装包的路径（./updates/<fileName>）
+  Q_INVOKABLE QString updateFilePath(const QString &fileName) const;
+  // 校验本地是否已有与远端一致的安装包；无哈希且无大小时一律视为不可信
+  Q_INVOKABLE bool verifyUpdateFile(const QString &fileName,
+                                    const QString &hashAlgo = QString(),
+                                    const QString &hashValue = QString(),
+                                    qint64 expectedSize = -1) const;
 
   Q_INVOKABLE void showDialog(const QString &type, const QString &text,
       const QString &orig = QString());

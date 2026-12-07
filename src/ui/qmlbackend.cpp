@@ -492,15 +492,38 @@ static bool verifyDownloadedFile(const QString &path, const QString &algo,
   return true;
 }
 
+static QString updateFilePathFor(const QString &fileName) {
+  // 只保留文件名，避免路径穿越
+  const QString safeName = QFileInfo(fileName).fileName();
+  return QDir(QDir::current().filePath(QStringLiteral("updates")))
+      .filePath(safeName);
+}
+
+QString QmlBackend::updateFilePath(const QString &fileName) const {
+  return updateFilePathFor(fileName);
+}
+
+bool QmlBackend::verifyUpdateFile(const QString &fileName,
+                                  const QString &hashAlgo,
+                                  const QString &hashValue,
+                                  qint64 expectedSize) const {
+  // 远端没有提供任何校验信息时，无法确认本地文件是否就是远端那份
+  if (hashValue.isEmpty() && expectedSize < 0) return false;
+
+  const QString path = updateFilePathFor(fileName);
+  if (!QFile::exists(path)) return false;
+
+  QString err;
+  return verifyDownloadedFile(path, hashAlgo, hashValue, expectedSize, &err);
+}
+
 void QmlBackend::downloadUpdate(const QString &url, const QString &fileName,
                                 const QString &hashAlgo,
                                 const QString &hashValue,
                                 qint64 expectedSize) {
   const QString dirPath = QDir::current().filePath(QStringLiteral("updates"));
   QDir().mkpath(dirPath);
-  // 只保留文件名，避免路径穿越
-  const QString safeName = QFileInfo(fileName).fileName();
-  const QString abs = QDir(dirPath).filePath(safeName);
+  const QString abs = updateFilePathFor(fileName);
 
   auto *out = new QFile(abs);
   if (!out->open(QIODevice::WriteOnly | QIODevice::Truncate)) {

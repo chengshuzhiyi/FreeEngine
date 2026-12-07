@@ -292,28 +292,7 @@ Popup {
     xhr.send();
   }
 
-  function startUpdate(tag, url, name, algo, hash, bytes) {
-    if (downloading || installing) return;
-    downloading = true;
-    installing = false;
-    progress = 0;
-    fallbackUrl = "";
-    statusError = false;
-    statusText = qsTr("正在下载 %1…").arg(tag);
-    Backend.downloadUpdate(url, name, algo || "", hash || "",
-                           bytes > 0 ? bytes : -1);
-  }
-
-  function onDownloadFinished(ok, path, err) {
-    if (!downloading) return;
-
-    if (!ok) {
-      downloading = false;
-      statusError = true;
-      statusText = qsTr("下载失败：%1").arg(err);
-      return;
-    }
-
+  function installFrom(path) {
     statusText = qsTr("正在安装…");
     installing = true;
     const started = Backend.installUpdate(path);
@@ -334,6 +313,43 @@ Popup {
       fallbackUrl = pendingUrl;
       Qt.openUrlExternally(pendingUrl);
     }
+  }
+
+  function startUpdate(tag, url, name, algo, hash, bytes) {
+    if (downloading || installing) return;
+    const size = bytes > 0 ? bytes : -1;
+
+    // 旧客户端没有这两个接口：直接退回「总是下载」，避免调用未定义方法报错
+    const canVerify = typeof Backend.verifyUpdateFile === "function"
+      && typeof Backend.updateFilePath === "function";
+
+    // 本地已有同哈希的安装包时直接安装；缺失或远端文件已变化才重新下载
+    if (canVerify && Backend.verifyUpdateFile(name, algo || "", hash || "", size)) {
+      installFrom(Backend.updateFilePath(name));
+      return;
+    }
+
+    downloading = true;
+    installing = false;
+    progress = 0;
+    fallbackUrl = "";
+    statusError = false;
+    statusText = qsTr("正在下载 %1…").arg(tag);
+    Backend.downloadUpdate(url, name, algo || "", hash || "",
+                           bytes > 0 ? bytes : -1);
+  }
+
+  function onDownloadFinished(ok, path, err) {
+    if (!downloading) return;
+
+    if (!ok) {
+      downloading = false;
+      statusError = true;
+      statusText = qsTr("下载失败：%1").arg(err);
+      return;
+    }
+
+    installFrom(path);
   }
 
   onAboutToShow: {

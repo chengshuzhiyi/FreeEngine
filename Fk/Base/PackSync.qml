@@ -350,6 +350,7 @@ QtObject {
     Config.serverPackCatalog = [];
     Config.serverPackSyncSupported = false;
     inStartedGame = false;
+    justReconnected = false;
     downloadedNames = ({});
     unlistedDisabledCount = 0;
     unlistedReenabledCount = 0;
@@ -393,6 +394,7 @@ QtObject {
     "PackSyncEnable": "启用",
     "PackSyncFix": "修复",
     "PackSyncRemove": "删除",
+    "PackSyncRemoveConfirm": "确定删除扩展包 %1？删除后需要重新下载才能进入使用该扩展的服务器/房间。",
     "PackSyncRequiredTag": "必需",
     "PackSyncStatusMissing": "未安装",
     "PackSyncStatusOutdated": "版本不一致",
@@ -488,6 +490,7 @@ QtObject {
     "PackSyncEnable": "Enable",
     "PackSyncFix": "Fix",
     "PackSyncRemove": "Remove",
+    "PackSyncRemoveConfirm": "Remove expansion pack %1? You will need to download it again to join servers/rooms that use it.",
     "PackSyncRequiredTag": "Required",
     "PackSyncStatusMissing": "Not Installed",
     "PackSyncStatusOutdated": "Outdated",
