@@ -10,7 +10,7 @@
 branch:
   - buttons:
       # ---------------------------------------------------------------
-      # 1) 发布：按需构建 Linux / Android / Windows
+      # 1) 发布：按需构建 Linux / Android / Arch / deb / 原生便携包
       # ---------------------------------------------------------------
       - name: 重新构建
         description: 重新构建发布
@@ -32,29 +32,22 @@ branch:
           # 多选：至少勾选一项
           # 结果以逗号分隔注入环境变量 BUILD_TARGETS，如 "linux,android"
           BUILD_TARGETS:
-            name: 构建哪些端
-            description: 至少选择一项。Windows 需使用下方独立的「构建 Windows 包」按钮
+            name: 构建哪些产物
+            description: 至少选择一项。Windows 使用下方独立的「构建 Windows 包」按钮
             type: select
             multiple: true
             required: true
             options:
-              - name: Linux 便携包
+              - name: Linux 便携包（x86_64）
                 value: linux
               - name: Android APK
                 value: android
-
-          # 仅在勾选 Linux 时生效；结果注入 BUILD_LINUX_ARCH，如 "x86_64,aarch64"
-          BUILD_LINUX_ARCH:
-            name: Linux 架构
-            description: 勾选 Linux 便携包时有效。可多选，留空默认两者都编
-            type: select
-            multiple: true
-            required: false
-            options:
-              - name: x86_64（amd64 原生）
-                value: x86_64
-              - name: aarch64（arm64 交叉编译）
-                value: aarch64
+              - name: Arch 包（amd64 + arm64）
+                value: arch
+              - name: deb 包（amd64 + arm64）
+                value: deb
+              - name: 原生便携包（amd64 + arm64）
+                value: portable
 
           CREATE_RELEASE:
             name: 是否创建 Release
@@ -86,45 +79,7 @@ branch:
             placeholder: v0.5.25
 
       # ---------------------------------------------------------------
-      # 3) 构建 Arch 包（amd64 + arm64 原生）
-      # ---------------------------------------------------------------
-      - name: 构建 Arch 包
-        description: 在 amd64/arm64 原生节点上分别 makepkg，产出两个 .pkg.tar.zst
-        event: web_trigger_build_arch
-        groupName: 打包
-        permissions:
-          roles:
-            - master
-            - developer
-        inputs:
-          RELEASE_TAG:
-            name: 发布标签
-            description: 必填。用于校验版本、创建/更新 Release 并上传附件
-            type: input
-            required: true
-            placeholder: v0.5.28
-
-      # ---------------------------------------------------------------
-      # 4) 构建 deb + 两个便携包（amd64 + arm64 原生）
-      # ---------------------------------------------------------------
-      - name: 构建 deb / 便携包
-        description: 产出 FreeEngine-<tag>-amd64.deb / arm64.deb 和两个 linux 便携包
-        event: web_trigger_build_deb
-        groupName: 打包
-        permissions:
-          roles:
-            - master
-            - developer
-        inputs:
-          RELEASE_TAG:
-            name: 发布标签
-            description: 必填。用于校验版本、创建/更新 Release 并上传附件
-            type: input
-            required: true
-            placeholder: v0.5.28
-
-      # ---------------------------------------------------------------
-      # 5) 构建 CI 环境镜像（首次部署或依赖变更后运行一次）
+      # 3) 构建 CI 环境镜像（首次部署或依赖变更后运行一次）
       #    产物：docker.cnb.cool/chenshuzhiyi/freekill/build-env:<QT_VERSION>
       #    必须先跑这个，发布流水线才能用 image 引用它
       # ---------------------------------------------------------------
