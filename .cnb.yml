@@ -416,14 +416,13 @@ $:
             }
 
   # 手动重建静态更新清单（客户端更新面板优先读取）
+  # 不引入 secrets：本流水线只需要内置的 CNB_TOKEN / CNB_REPO_SLUG
   web_trigger_publish_manifest:
     - name: publish-manifest
       git:
         enable: true
         submodules:
           enable: false
-      imports:
-        - https://cnb.cool/chenshuzhiyi/secrets/-/blob/main/freekill-release.yml
       docker:
         image: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}/build-env:6.10.3
       stages:
