@@ -82,39 +82,7 @@ $:
             done
             ls -la ./FreeEngine-*.apk ./FreeEngine-*.tar.gz 2>/dev/null || true
 
-            git fetch --tags --force 2>/dev/null || true
-            PREV_TAG=$(git tag --sort=-creatordate | awk -v cur="$CURRENT_TAG" '$0==cur{found=1;next} found{print;exit}')
-            echo "Current tag: $CURRENT_TAG, Previous tag: ${PREV_TAG:-<first>}"
-            TAG_ALT="${CURRENT_TAG#v}"
-
-            fk_find_ver_line() {
-              # 转义点号，POSIX sh 不支持 ${var//a/b}
-              fk_v=$(printf '%s' "$1" | sed 's/\./\\./g')
-              grep -nE "^#{1,6}[[:space:]]+v?${fk_v}([[:space:]]|\$)" CHANGELOG.md 2>/dev/null \
-                | head -1 | cut -d: -f1
-            }
-
-            START=""
-            END=""
-            if [ -f CHANGELOG.md ]; then
-              START=$(fk_find_ver_line "$TAG_ALT")
-            fi
-            if [ -n "$START" ]; then
-              if [ -n "$PREV_TAG" ]; then
-                END=$(fk_find_ver_line "${PREV_TAG#v}")
-              fi
-              if [ -n "$END" ] && [ "$END" -gt "$START" ]; then
-                sed -n "${START},$((END-1))p" CHANGELOG.md > .release_desc.md
-              else
-                sed -n "${START},\$p" CHANGELOG.md \
-                  | awk 'NR==1{print;next} /^#{1,6}[[:space:]]/{exit} {print}' \
-                  > .release_desc.md
-              fi
-            else
-              echo "[!] CHANGELOG.md 中没有 ${TAG_ALT} 的版本标题" >&2
-              echo "${CURRENT_TAG}" > .release_desc.md
-            fi
-            echo "Changelog: $(wc -l < .release_desc.md) lines"
+            RELEASE_TAG="${CURRENT_TAG}" sh distro/cnb/release-desc.sh
 
         - name: create-release
           type: git:release
@@ -140,7 +108,7 @@ $:
             set -eu
             RELEASE_TAG="${CNB_BRANCH}" sh distro/cnb/publish-update-manifest.sh
 
-  # 手工触发。输入：RELEASE_TAG（必填）、BUILD_TARGETS（多选，逗号分隔）、CREATE_RELEASE
+  # 手工触发。输入：RELEASE_TAG（必填）、BUILD_TARGETS（多选，逗号分隔）
   # docker.image 声明在 pipeline 级，各 stage 共享容器，/root 下产物可跨 stage 传递
   web_trigger_build_release:
     - name: rebuild (manual)
@@ -243,49 +211,17 @@ $:
             fi
             ls -la ./FreeEngine-*.tar.gz ./FreeEngine-*.apk 2>/dev/null || true
 
-            git fetch --tags --force 2>/dev/null || true
-            PREV_TAG=$(git tag --sort=-creatordate | awk -v cur="$CURRENT_TAG" '$0==cur{found=1;next} found{print;exit}')
-            echo "Current tag: $CURRENT_TAG, Previous tag: ${PREV_TAG:-<first>}"
-            TAG_ALT="${CURRENT_TAG#v}"
-
-            fk_find_ver_line() {
-              # 转义点号，POSIX sh 不支持 ${var//a/b}
-              fk_v=$(printf '%s' "$1" | sed 's/\./\\./g')
-              grep -nE "^#{1,6}[[:space:]]+v?${fk_v}([[:space:]]|\$)" CHANGELOG.md 2>/dev/null \
-                | head -1 | cut -d: -f1
-            }
-
-            START=""
-            END=""
-            if [ -f CHANGELOG.md ]; then
-              START=$(fk_find_ver_line "$TAG_ALT")
-            fi
-            if [ -n "$START" ]; then
-              if [ -n "$PREV_TAG" ]; then
-                END=$(fk_find_ver_line "${PREV_TAG#v}")
-              fi
-              if [ -n "$END" ] && [ "$END" -gt "$START" ]; then
-                sed -n "${START},$((END-1))p" CHANGELOG.md > .release_desc.md
-              else
-                sed -n "${START},\$p" CHANGELOG.md \
-                  | awk 'NR==1{print;next} /^#{1,6}[[:space:]]/{exit} {print}' \
-                  > .release_desc.md
-              fi
-            else
-              echo "[!] CHANGELOG.md 中没有 ${TAG_ALT} 的版本标题" >&2
-              echo "${CURRENT_TAG}" > .release_desc.md
-            fi
-            echo "Changelog: $(wc -l < .release_desc.md) lines"
+            RELEASE_TAG="${CURRENT_TAG}" sh distro/cnb/release-desc.sh
 
         # Release 始终创建/更新：附件必须挂在已存在的 Release 上。
-        # CREATE_RELEASE 仅控制是否写入 changelog 描述。
+        # 描述固定取 rename-package 裁剪出的 .release_desc.md，保证不推 tag 时也自动写 changelog。
         - name: create-release
           if: |
             case ",${BUILD_TARGETS:-}," in
               *linux*|*android*) ;;
               *) exit 1 ;;
             esac
-            test -n "$RELEASE_TAG" && test "$CREATE_RELEASE" = "true"
+            test -n "$RELEASE_TAG"
           type: git:release
           options:
             tag: ${RELEASE_TAG}
@@ -293,20 +229,6 @@ $:
             descriptionFromFile: .release_desc.md
             latest: true
             # true = 仅更新；默认 false 会先删后建，导致附件丢失
-            overlying: true
-
-        # 未勾选：只保证 Release 存在，不覆盖已有描述与附件
-        - name: create-release-plain
-          if: |
-            case ",${BUILD_TARGETS:-}," in
-              *linux*|*android*) ;;
-              *) exit 1 ;;
-            esac
-            test -n "$RELEASE_TAG" && test "$CREATE_RELEASE" != "true"
-          type: git:release
-          options:
-            tag: ${RELEASE_TAG}
-            title: ${RELEASE_TAG}
             overlying: true
 
         # git:release 不带附件，附件由 cnbcool/attachments 上传

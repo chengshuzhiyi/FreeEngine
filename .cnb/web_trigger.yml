@@ -49,15 +49,6 @@ branch:
               - name: 原生便携包（amd64 + arm64）
                 value: portable
 
-          CREATE_RELEASE:
-            name: 是否创建 Release
-            description: 打开则创建 Release 并上传附件；关闭则只构建产物
-            type: switch
-            default: "false"
-            options:
-              - name: 创建 Release
-                value: "true"
-
       # ---------------------------------------------------------------
       # 2) 单独构建 Windows 便携包
       #    Windows 必须跑在自托管节点（无 Docker），无法与发布流水线共用容器，

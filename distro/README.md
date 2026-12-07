@@ -183,10 +183,9 @@ imports:
 | 输入 | 说明 |
 | --- | --- |
 | `RELEASE_TAG` | 必填，如 `v0.5.25`，须与 `CMakeLists.txt` 版本一致 |
-| `BUILD_TARGETS` | 多选 `linux` / `android`，至少一项 |
-| `CREATE_RELEASE` | 打开才创建 Release 并上传附件 |
+| `BUILD_TARGETS` | 多选 `linux` / `android` / `arch` / `deb` / `portable`，至少一项 |
 
-Windows 用单独的「构建 Windows 包」按钮。按钮仅在分支详情页显示。
+Release 描述会自动从 `CHANGELOG.md` 裁剪，不需要额外开关。Windows 用单独的「构建 Windows 包」按钮。按钮仅在分支详情页显示。
 
 ## 版本一致性
 

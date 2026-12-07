@@ -41,12 +41,16 @@ $:
         ls -lh ./FreeEngine-*.pkg.tar.*
 
         '
+    - name: release-desc
+      if: case ",${BUILD_TARGETS:-}," in *,arch,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
+      script: 'RELEASE_TAG="${RELEASE_TAG}" sh distro/cnb/release-desc.sh'
     - name: ensure-release
       if: case ",${BUILD_TARGETS:-}," in *,arch,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
       type: git:release
       options:
         tag: ${RELEASE_TAG}
         title: ${RELEASE_TAG}
+        descriptionFromFile: .release_desc.md
         overlying: true
     - name: upload-release
       if: case ",${BUILD_TARGETS:-}," in *,arch,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
@@ -105,12 +109,16 @@ $:
         ls -lh ./FreeEngine-*.pkg.tar.*
 
         '
+    - name: release-desc
+      if: case ",${BUILD_TARGETS:-}," in *,arch,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
+      script: 'RELEASE_TAG="${RELEASE_TAG}" sh distro/cnb/release-desc.sh'
     - name: ensure-release
       if: case ",${BUILD_TARGETS:-}," in *,arch,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
       type: git:release
       options:
         tag: ${RELEASE_TAG}
         title: ${RELEASE_TAG}
+        descriptionFromFile: .release_desc.md
         overlying: true
     - name: upload-release
       if: case ",${BUILD_TARGETS:-}," in *,arch,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
@@ -158,12 +166,16 @@ $:
         ls -lh ./FreeEngine-*.deb
 
         '
+    - name: release-desc
+      if: case ",${BUILD_TARGETS:-}," in *,deb,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
+      script: 'RELEASE_TAG="${RELEASE_TAG}" sh distro/cnb/release-desc.sh'
     - name: ensure-release
       if: case ",${BUILD_TARGETS:-}," in *,deb,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
       type: git:release
       options:
         tag: ${RELEASE_TAG}
         title: ${RELEASE_TAG}
+        descriptionFromFile: .release_desc.md
         overlying: true
     - name: upload-release
       if: case ",${BUILD_TARGETS:-}," in *,deb,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
@@ -211,12 +223,16 @@ $:
         ls -lh ./FreeEngine-*.deb
 
         '
+    - name: release-desc
+      if: case ",${BUILD_TARGETS:-}," in *,deb,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
+      script: 'RELEASE_TAG="${RELEASE_TAG}" sh distro/cnb/release-desc.sh'
     - name: ensure-release
       if: case ",${BUILD_TARGETS:-}," in *,deb,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
       type: git:release
       options:
         tag: ${RELEASE_TAG}
         title: ${RELEASE_TAG}
+        descriptionFromFile: .release_desc.md
         overlying: true
     - name: upload-release
       if: case ",${BUILD_TARGETS:-}," in *,deb,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
@@ -260,12 +276,16 @@ $:
     - name: collect
       if: case ",${BUILD_TARGETS:-}," in *,portable,*) ;; *) exit 1 ;; esac
       script: "set -eu\nTAG=\"${RELEASE_TAG:-${CNB_BRANCH}}\"\ncp /root/FreeEngine-linux-x86_64.tar.gz \\\n  \"./FreeEngine-${TAG}-linux-x86_64.tar.gz\"\nls -lh ./FreeEngine-*.tar.gz\n"
+    - name: release-desc
+      if: case ",${BUILD_TARGETS:-}," in *,portable,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
+      script: 'RELEASE_TAG="${RELEASE_TAG}" sh distro/cnb/release-desc.sh'
     - name: ensure-release
       if: case ",${BUILD_TARGETS:-}," in *,portable,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
       type: git:release
       options:
         tag: ${RELEASE_TAG}
         title: ${RELEASE_TAG}
+        descriptionFromFile: .release_desc.md
         overlying: true
     - name: upload-release
       if: case ",${BUILD_TARGETS:-}," in *,portable,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
@@ -309,12 +329,16 @@ $:
     - name: collect
       if: case ",${BUILD_TARGETS:-}," in *,portable,*) ;; *) exit 1 ;; esac
       script: "set -eu\nTAG=\"${RELEASE_TAG:-${CNB_BRANCH}}\"\ncp /root/FreeEngine-linux-aarch64.tar.gz \\\n  \"./FreeEngine-${TAG}-linux-aarch64.tar.gz\"\nls -lh ./FreeEngine-*.tar.gz\n"
+    - name: release-desc
+      if: case ",${BUILD_TARGETS:-}," in *,portable,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
+      script: 'RELEASE_TAG="${RELEASE_TAG}" sh distro/cnb/release-desc.sh'
     - name: ensure-release
       if: case ",${BUILD_TARGETS:-}," in *,portable,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
       type: git:release
       options:
         tag: ${RELEASE_TAG}
         title: ${RELEASE_TAG}
+        descriptionFromFile: .release_desc.md
         overlying: true
     - name: upload-release
       if: case ",${BUILD_TARGETS:-}," in *,portable,*) ;; *) exit 1 ;; esac; test -n "$RELEASE_TAG"
