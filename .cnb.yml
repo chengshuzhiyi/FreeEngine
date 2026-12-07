@@ -2,8 +2,13 @@
 #
 # 触发：推送 tag / 手工触发（见 .cnb/web_trigger.yml）
 # 产物：FreeEngine-<tag>-linux-x86_64.tar.gz、FreeEngine-<tag>.apk
+#       FreeEngine-<tag>-<arch>.deb、FreeEngine-<tag>-<arch>.pkg.tar.zst
+#       （发行包流水线定义在 distro/cnb/packages.yml，通过 include 引入）
 #
 # YAML 不允许重复键，两条流水线须挂在同一个 $ 下。
+
+include:
+  - distro/cnb/packages.yml
 
 $:
   tag_push:

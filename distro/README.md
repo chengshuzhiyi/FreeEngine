@@ -41,16 +41,71 @@ Android 交叉编译时，`src/CMakeLists.txt` 从 `$FK_ANDROID_SSL_DIR/include`
 
 ## Linux 便携版
 
-`linux-build.sh` 对二进制跑 `ldd`，把第三方库按 soname 收进 `usr/lib`：
+`linux-build.sh` 产出一个**扁平布局**的便携目录，不再使用 `usr/`：
 
-- 收录：`libgit2`、`liblua5.4`、`libsqlite3`、`libssl`/`libcrypto`、Qt6、`libsoloud`
+```text
+FreeEngine-linux-<arch>/
+  FreeKill              # 主程序
+  qt.conf               # 直接 ./FreeKill 也能找到插件/QML
+  Fk/ ltk/ lua/ LunarLtk/ packages/ server/ client/ audio/ image/ fonts/ ...
+  lib/                  # Qt 库、插件、QML 模块、ICU、libgit2、liblua、OpenSSL、libsoloud
+  certs/
+```
+
+- 对二进制跑 `ldd`，把第三方库按 soname 收进 `lib/`
+- 收录：`libgit2`、`liblua5.4`、`libsqlite3`、`libssl`/`libcrypto`、Qt6、`libsoloud`、ICU
 - 排除：glibc / libstdc++ / libgcc / `libGL*` / `libvulkan*` / `libdrm*` / `libwayland-*` / `libX11` / `libxcb*`
-
-同时写入 RPATH `$ORIGIN/../lib`。
+- 主程序 RPATH 为 `$ORIGIN/lib`
+- `lib/` 下所有库和插件也写入相对 RPATH，保证直接 `./FreeKill` 能运行
 
 不使用镜像时，把 `image` 改为 `ubuntu:24.04` 并去掉 `SKIP_DEPS=1`，
 会走 `install-deps.sh` + `install-qt.sh`（aqt 按需下载）。
 Ubuntu 24.04 仓库的 qt6 是 6.4.2，低于要求，不能用系统包。
+
+## 发行包流水线（Arch / deb / 便携）
+
+新增两个手工流水线，定义在 `distro/cnb/packages.yml`：
+
+### Arch 包
+
+- 事件：`web_trigger_build_arch`
+- amd64：`cnb:arch:amd64` + `archlinux:latest`
+- arm64：`cnb:arch:arm64:v8` + `arch4edu/archlinuxarm:latest`
+- 脚本：`distro/archlinux/build-package.sh`
+  - 从当前工作区生成源码 tarball（含子模块），不依赖远端 tag
+  - 用 `makepkg` 原生构建
+- 容器内 pacman 7 需要 `DisableSandbox`（CNB 容器内核无 Landlock），
+  并补建 `alpm` 下载用户；流水线已处理
+- 产物：`FreeEngine-<tag>-x86_64.pkg.tar.*`、`FreeEngine-<tag>-aarch64.pkg.tar.*`
+
+### deb + 便携包
+
+- 事件：`web_trigger_build_deb`
+- deb：`debian:trixie`，amd64 / arm64 原生
+  - 脚本：`distro/debian/build-deb.sh`
+  - 使用系统 Qt 6.8.2，包体较小
+  - 自动补 Debian 缺的 `Qt6GuiPrivateConfig.cmake`
+  - 把 FluentWinUI3 QML 模块合并进同一个 deb，不再拆第二个包
+- 便携包：`ubuntu:24.04`，amd64 / arm64 原生
+  - 脚本：`distro/linux-portable/linux-build.sh`
+  - 使用 aqt Qt 6.10.3
+  - 打包 Qt 库、Qt 插件、全部 QML 模块、ICU、liblua5.4、libgit2、OpenSSL、sqlite 等
+  - 不打包 glibc、libstdc++、libGL/EGL、X11/Wayland 等底层/驱动库
+- 产物：
+  - `FreeEngine-<tag>-amd64.deb`
+  - `FreeEngine-<tag>-arm64.deb`
+  - `FreeEngine-<tag>-linux-x86_64.tar.gz`
+  - `FreeEngine-<tag>-linux-aarch64.tar.gz`
+
+两条流水线都使用 CNB 官方 arm64/v8 节点做原生构建，不使用交叉编译。
+
+### 命名说明
+
+- 对外发布产物统一用 `FreeEngine-*` 命名。
+- 包内部仍使用 `freekill`（Arch `pkgname` / deb `Package`），因为程序内部硬编码了
+  `/usr/bin/FreeKill` 和 `/usr/share/FreeKill`，改包名不影响安装路径。
+- 这两条目前是独立按钮流水线；如需推 tag 时也自动打包，可把这两个事件下的 job
+  追加到 `tag_push`（`include` 的数组合并规则是追加，不会覆盖原有 Android/便携流水线）。
 
 ## freekill-core（ltk / LunarLtk）
 

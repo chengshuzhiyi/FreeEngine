@@ -2,7 +2,7 @@
 # 定位 Qt6（优先 QT_ROOT_DIR / Qt6_DIR / CMAKE_PREFIX_PATH / 常见的 aqt 安装路径）。
 # 不接受低于 REQUIRED_QT_VERSION（默认 6.8）的版本：
 # Ubuntu 24.04 仓库自带的 qt6 是 6.4.2，CMake 配置阶段必然失败，这里提前报错。
-fk_locate_qt() (
+fk_locate_qt() {
   fk_min=${REQUIRED_QT_VERSION:-6.8}
   # aqt 的 kit 名：x86_64 为 gcc_64，aarch64 为 gcc_arm64
   fk_kit=gcc_64
@@ -43,7 +43,7 @@ fk_locate_qt() (
   export CMAKE_PREFIX_PATH="$fk_prefix${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
   export PATH="$fk_prefix/bin:$PATH"
   export LD_LIBRARY_PATH="$fk_prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-)
+}
 
 # 系统多架构目录名：x86_64-linux-gnu / aarch64-linux-gnu
 fk_multiarch() {
@@ -63,7 +63,7 @@ fk_qt_qml_install() (
     echo "${QT_ROOT_DIR:-/usr}/lib/$(fk_multiarch)/qt6/qml"
 )
 
-# 复制 Qt 运行时：只带可执行文件真正依赖的库 + 插件 + QML 模块（相当于 windeployqt）
+# 复制 Qt 运行时：Qt 库 + 插件 + 全部 QML 模块（自包含发行包）
 # $1 目标 lib 目录  $2 Qt 的 QT_INSTALL_QML  $3 可执行文件
 fk_deploy_qt_runtime() (
   fk_dest=$1
@@ -74,44 +74,42 @@ fk_deploy_qt_runtime() (
 
   mkdir -p "$fk_dest/plugins" "$fk_dest/qml"
 
-  # 依据 ldd 结果只拷贝实际用到的 Qt 库，避免把整个 Qt 塞进包内
-  fk_needed=$(ldd "$fk_exe" 2>/dev/null | awk '/=> \//{print $3}' | grep '/libQt6' || true)
-  if [ -z "$fk_needed" ]; then
-    echo '[!] ldd 未解析出任何 Qt 库，回退为整目录拷贝' >&2
-    cp -L "$fk_qt_lib"/libQt6*.so* "$fk_dest/" 2>/dev/null || true
-  else
-    printf '%s\n' "$fk_needed" | while read -r fk_lib; do
-      cp -L "$fk_lib" "$fk_dest/" || exit 1
-    done
-  fi
-  # Core 是运行必备，即使 ldd 没解析到也要带上
-  cp -L "$fk_qt_lib"/libQt6Core.so* "$fk_dest/" 2>/dev/null || true
+  # 便携包追求“解压即用”，Qt 库整包带上，避免 QML/插件间接依赖缺库。
+  cp -a "$fk_qt_lib"/libQt6*.so* "$fk_dest/" 2>/dev/null || true
+  # aqt 的 icu 归档在 Qt 根目录 lib 下；缺 ICU 会在启动时直接崩溃。
+  cp -a "$fk_qt_lib"/libicu*.so* "$fk_dest/" 2>/dev/null || true
 
-  # 平台、图形驱动、图像格式、图标引擎等必备插件
-  for fk_plugin in platforms libqwayland* imageformats iconengines \
-    wayland-shell-integration platformthemes; do
-    cp -rL "$fk_qt_lib"/qt6/plugins/$fk_plugin "$fk_dest/plugins/" 2>/dev/null || true
-    cp -rL "$fk_qt_lib"/plugins/$fk_plugin "$fk_dest/plugins/" 2>/dev/null || true
+  # 插件目录：系统 Qt、aqt、以及 aqt 的 lib 内布局都兼容
+  for fk_plugin_dir in \
+      "${QT_ROOT_DIR:-}/plugins" \
+      "$fk_qt_lib/plugins" \
+      "$fk_qt_lib/qt6/plugins"; do
+    [ -d "$fk_plugin_dir" ] || continue
+    for fk_plugin in platforms imageformats iconengines platformthemes \
+        platforminputcontexts wayland-shell-integration \
+        wayland-decoration-client wayland-graphics-integration-client \
+        tls networkinformation generic xcbglintegrations \
+        egldeviceintegrations sqldrivers; do
+      [ -d "$fk_plugin_dir/$fk_plugin" ] || continue
+      mkdir -p "$fk_dest/plugins/$fk_plugin"
+      cp -a "$fk_plugin_dir/$fk_plugin"/. "$fk_dest/plugins/$fk_plugin/"
+    done
   done
 
   fk_deploy_qml_modules "$fk_qml_dir" "$fk_dest"
 )
 
-# 复制项目用到的 QML 模块（宿主与交叉编译共用）
+# 复制全部 QML 模块（宿主与交叉编译共用）
 # $1 Qt 的 QT_INSTALL_QML  $2 目标 lib 目录
 fk_deploy_qml_modules() (
   fk_qml_dir=$1
   fk_dest=$2
-  for fk_mod in QtQuick QtQuick.2 QtQml QtQuick/Controls QtQuick/Templates \
-    QtQuick/Layouts QtQuick/Window QtQuick/Dialogs QtQuick/Shapes QtQuick/Effects \
-    QtQuick/Particles QtQuick/Particles.2 Qt/labs/qmlmodels Qt/labs/settings \
-    QtMultimedia QtMultimedia/Controls QtSensors; do
-    [ -d "$fk_qml_dir/$fk_mod" ] || continue
-    fk_parent=$(dirname "$fk_mod")
-    mkdir -p "$fk_dest/qml/$fk_parent"
-    cp -rL "$fk_qml_dir/$fk_mod" "$fk_dest/qml/$fk_parent/" 2>/dev/null || \
-      cp -r "$fk_qml_dir/$fk_mod" "$fk_dest/qml/$fk_parent/"
-  done
+  [ -d "$fk_qml_dir" ] || {
+    echo "[!] QML 模块目录不存在：$fk_qml_dir" >&2
+    return 0
+  }
+  mkdir -p "$fk_dest/qml"
+  cp -a "$fk_qml_dir"/. "$fk_dest/qml/"
 )
 
 # 交叉编译版 Qt 运行时部署：目标架构二进制无法在本机 ldd，
@@ -128,12 +126,26 @@ fk_deploy_qt_runtime_cross() (
   fi
 
   mkdir -p "$fk_dest/plugins" "$fk_dest/qml"
-  cp -L "$fk_qt_lib"/libQt6*.so* "$fk_dest/" 2>/dev/null || true
+  cp -a "$fk_qt_lib"/libQt6*.so* "$fk_dest/" 2>/dev/null || true
+  cp -a "$fk_qt_lib"/libicu*.so* "$fk_dest/" 2>/dev/null || true
 
-  for fk_plugin in platforms imageformats iconengines platformthemes \
-    wayland-shell-integration libqwayland*; do
-    cp -rL "$fk_qt_lib"/plugins/$fk_plugin "$fk_dest/plugins/" 2>/dev/null || true
+  for fk_plugin_dir in "$fk_qt_root/plugins" "$fk_qt_lib/plugins"; do
+    [ -d "$fk_plugin_dir" ] || continue
+    for fk_plugin in platforms imageformats iconengines platformthemes \
+        platforminputcontexts wayland-shell-integration \
+        wayland-decoration-client wayland-graphics-integration-client \
+        tls networkinformation generic xcbglintegrations \
+        egldeviceintegrations sqldrivers; do
+      [ -d "$fk_plugin_dir/$fk_plugin" ] || continue
+      mkdir -p "$fk_dest/plugins/$fk_plugin"
+      cp -a "$fk_plugin_dir/$fk_plugin"/. "$fk_dest/plugins/$fk_plugin/"
+    done
   done
 
-  fk_deploy_qml_modules "$fk_qt_lib/qml" "$fk_dest"
+  # aqt 把 qml 放在 Qt 根目录；旧布局可能放在 lib/qml
+  if [ -d "$fk_qt_root/qml" ]; then
+    fk_deploy_qml_modules "$fk_qt_root/qml" "$fk_dest"
+  else
+    fk_deploy_qml_modules "$fk_qt_lib/qml" "$fk_dest"
+  fi
 )
