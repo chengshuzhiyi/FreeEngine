@@ -1818,9 +1818,22 @@ function Player:deserialize(o)
 
   self.cardUsedHistory = o.card_history
   self.skillUsedHistory = o.skill_history
-  for _, sname in ipairs(o.skills) do self:addSkill(sname) end
+  -- 重连摘要可能包含客户端未注册的技能，跳过以免中断其余状态恢复
+  for _, sname in ipairs(o.skills) do
+    if Fk.skills[sname] then
+      self:addSkill(sname)
+    else
+      fk.qWarning(("Reconnect skipped unknown skill: %s"):format(tostring(sname)))
+    end
+  end
   self._manually_fake_skills = {}
-  for _, sname in ipairs(o.fake_skills or {}) do self:addFakeSkill(sname) end
+  for _, sname in ipairs(o.fake_skills or {}) do
+    if Fk.skills[sname] then
+      self:addFakeSkill(sname)
+    else
+      fk.qWarning(("Reconnect skipped unknown fake skill: %s"):format(tostring(sname)))
+    end
+  end
   for _, sname in ipairs(o.fake_skills or {}) do
     local skill = Fk.skills[sname]
     if skill then table.insertIfNeed(self._manually_fake_skills, skill) end

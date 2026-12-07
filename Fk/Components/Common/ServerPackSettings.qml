@@ -140,7 +140,7 @@ Item {
             compact: true
             primary: true
             accentColor: "#0D9488"
-            text: PackSync.tr("PackSyncQuitGame")
+            text: PackSync.coreChanged ? PackSync.tr("PackSyncQuitGame") : PackSync.tr("PackSyncReturnLobby")
             onClicked: PackSync.applyDownloadedPacks()
           }
         }
@@ -374,6 +374,23 @@ Item {
                 }
               }
               onClicked: PackSync.enqueueDownload([card.modelData.entry])
+            }
+
+            PackActionButton {
+              visible: card.modelData.diskStatus !== "missing" && card.modelData.name !== "freekill-core"
+              enabled: !PackSync.downloading && card.modelData.status !== "queued" && card.modelData.status !== "downloading"
+              compact: true
+              accentColor: "#DC2626"
+              Layout.alignment: Qt.AlignVCenter
+              Layout.preferredWidth: implicitWidth
+              Layout.minimumWidth: implicitWidth
+              Layout.preferredHeight: implicitHeight
+              text: PackSync.tr("PackSyncRemove")
+              onClicked: {
+                Pacman.removePack(card.modelData.name);
+                Mediator.notify(null, "RefreshPackageList", "");
+                PackSync.bumpRevision();
+              }
             }
           }
         }

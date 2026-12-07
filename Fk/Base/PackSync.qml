@@ -146,6 +146,19 @@ QtObject {
     return catalogByName(name) !== null;
   }
 
+  function _catalogHasMetadata() {
+    const cat = Config.serverPackCatalog || [];
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e) continue;
+      if ((Array.isArray(e.modes) && e.modes.length > 0)
+          || (Array.isArray(e.packages) && e.packages.length > 0)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // 判断某个游戏模式在当前服务器是否真实存在（拦截跨服残留的本地模式，避免选择服务器未安装的模式开房）
   function isModeAllowedOnServer(modeId) {
     if (!Config.serverPackSyncSupported) return true;
@@ -156,7 +169,10 @@ QtObject {
       const hidden = Config.serverHiddenPacks || [];
       return !hidden.includes(catInfo.entry.name);
     }
-    // 不在服务器目录里的模式，只有属于内置核心包且未被服务器隐藏时才允许（如标准身份模式）
+    // 不在服务器目录里的模式，检查所属扩展：
+    // 1) 内置核心包且未被服务器隐藏时允许（如标准身份模式）；
+    // 2) 若服务器刚刷新扩展尚未完成元信息预热（PackCatalog 暂不含 modes/packages），
+    //    退化为按扩展目录名是否在服务器清单内判断，避免把本服已装模式全部误隐藏。
     if (typeof Lua !== "undefined" && typeof Lua.fn === "function") {
       try {
         const ext = Lua.fn(`function(m)
@@ -175,9 +191,15 @@ QtObject {
           end
           return nil
         end`)(modeStr);
-        if (ext && _builtinExtensionSet()[String(ext)]) {
-          const hidden = Config.serverHiddenPacks || [];
-          return !hidden.includes(String(ext));
+        if (ext) {
+          const extName = String(ext);
+          if (_builtinExtensionSet()[extName]) {
+            const hidden = Config.serverHiddenPacks || [];
+            return !hidden.includes(extName);
+          }
+          if (!_catalogHasMetadata()) {
+            return isExtensionAllowedOnServer(extName);
+          }
         }
       } catch (e) {}
     }
@@ -370,6 +392,7 @@ QtObject {
     "PackSyncUpdate": "更新",
     "PackSyncEnable": "启用",
     "PackSyncFix": "修复",
+    "PackSyncRemove": "删除",
     "PackSyncRequiredTag": "必需",
     "PackSyncStatusMissing": "未安装",
     "PackSyncStatusOutdated": "版本不一致",
@@ -402,6 +425,7 @@ QtObject {
     "PackSyncServerSwitchedPill": "已同步服务器扩展配置，退出重连后生效",
     "PackSyncErrorPill": "%1 个扩展包下载失败，点击查看",
     "PackSyncQuitGame": "退出游戏重连",
+    "PackSyncReturnLobby": "返回服务器大厅",
     "PackSyncWaitGameOver": "对局结束后可退出游戏重连生效",
     "PackSyncAppliedToast": "扩展包已加载完成",
     "PackSyncQueuedToast": "已加入后台下载队列（%1 个扩展包）",
@@ -442,6 +466,7 @@ QtObject {
     "Cancel": "取消",
     "Invalid game mode": "无效的游戏模式",
     "Some players are missing expansion packs!": "有玩家缺少当前房间所需的扩展包，无法开始游戏！",
+    "Server expansion packs need to be downloaded or updated. Please download them and reconnect.": "服务器扩展包需要下载或更新，请下载完成后重新连接。",
     "Missing required expansion packs. Please download them and reconnect.": "缺少服务器必需扩展包，请下载完成后退出游戏重连。",
     "Missing required expansion packs. Please download them and quit the game and reconnect.": "缺少服务器必需扩展包，请下载完成后退出游戏重连。",
     "PackChangedFallback": "<br><br>扩展包有更新，需要退出游戏重连后生效。",
@@ -462,6 +487,7 @@ QtObject {
     "PackSyncUpdate": "Update",
     "PackSyncEnable": "Enable",
     "PackSyncFix": "Fix",
+    "PackSyncRemove": "Remove",
     "PackSyncRequiredTag": "Required",
     "PackSyncStatusMissing": "Not Installed",
     "PackSyncStatusOutdated": "Outdated",
@@ -494,6 +520,7 @@ QtObject {
     "PackSyncServerSwitchedPill": "Server pack list synced; quit and reconnect to apply",
     "PackSyncErrorPill": "%1 pack(s) failed — click for details",
     "PackSyncQuitGame": "Quit & Reconnect",
+    "PackSyncReturnLobby": "Return to Server Lobby",
     "PackSyncWaitGameOver": "Quit and reconnect after this match ends",
     "PackSyncAppliedToast": "Expansion packs loaded",
     "PackSyncQueuedToast": "Added %1 pack(s) to background download queue",
@@ -534,6 +561,7 @@ QtObject {
     "Cancel": "Cancel",
     "Invalid game mode": "Invalid game mode",
     "Some players are missing expansion packs!": "Some players are missing expansion packs required by this room!",
+    "Server expansion packs need to be downloaded or updated. Please download them and reconnect.": "Server expansion packs need to be downloaded or updated. Please download them and reconnect.",
     "Missing required expansion packs. Please download them and reconnect.": "Missing required expansion packs. Please download them and reconnect.",
     "Missing required expansion packs. Please download them and quit the game and reconnect.": "Missing required expansion packs. Please download them, then quit the game and reconnect.",
     "PackChangedFallback": "<br><br>Expansion packs have been updated. Please quit the game and reconnect to apply.",
@@ -1905,7 +1933,7 @@ QtObject {
     }
   }
 
-  // 一键生效：保存配置后直接退出游戏，由玩家重新启动客户端加载新扩展包
+  // 一键生效：核心包退出重启，普通扩展重建客户端并返回当前服务器大厅
   function applyDownloadedPacks() {
     if (downloading) return;
     if (inStartedGame) {
@@ -1914,6 +1942,20 @@ QtObject {
     }
 
     Config.saveConf();
-    Qt.quit();
+    if (coreChanged) {
+      Qt.quit();
+      return;
+    }
+
+    tasks = [];
+    completedCount = 0;
+    errorCount = 0;
+    barDismissed = false;
+    App.setBusy(true);
+    Backend.quitLobby(false);
+    resetSession();
+    justReconnected = true;
+    Backend.joinServer(Config.serverAddr, Config.serverPort);
+    ClientInstance.setLoginInfo(Config.screenName, Config.password);
   }
 }

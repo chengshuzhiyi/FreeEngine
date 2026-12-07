@@ -153,7 +153,7 @@ Item {
           compact: true
           primary: true
           accentColor: "#0D9488"
-          text: PackSync.tr("PackSyncQuitGame")
+          text: PackSync.coreChanged ? PackSync.tr("PackSyncQuitGame") : PackSync.tr("PackSyncReturnLobby")
           onClicked: PackSync.applyDownloadedPacks()
         }
 
@@ -385,7 +385,7 @@ Item {
                 && (PackSync.coreChanged || !PackSync.inStartedGame)
               primary: true
               accentColor: "#0D9488"
-              text: PackSync.tr("PackSyncQuitGame")
+              text: PackSync.coreChanged ? PackSync.tr("PackSyncQuitGame") : PackSync.tr("PackSyncReturnLobby")
               Layout.preferredWidth: implicitWidth
               Layout.minimumWidth: implicitWidth
               Layout.preferredHeight: implicitHeight

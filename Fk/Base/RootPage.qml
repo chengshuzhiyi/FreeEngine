@@ -356,7 +356,7 @@ W.PageBase {
               enabled: !PackSync.downloading && (PackSync.coreChanged || !PackSync.inStartedGame)
               primary: true
               accentColor: "#0D9488"
-              text: PackSync.tr("PackSyncQuitGame")
+              text: PackSync.coreChanged ? PackSync.tr("PackSyncQuitGame") : PackSync.tr("PackSyncReturnLobby")
               Layout.preferredWidth: implicitWidth
               Layout.minimumWidth: implicitWidth
               Layout.preferredHeight: implicitHeight
