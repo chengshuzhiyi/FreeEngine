@@ -39,6 +39,10 @@ static int transfer_progress_cb(const git_indexer_progress *stats, void *payload
 
 PackMan::PackMan(QObject *parent) : QObject(parent) {
   git_libgit2_init();
+#ifdef Q_OS_ANDROID
+  // 安卓关闭所有者校验
+  git_libgit2_opts(GIT_OPT_SET_OWNER_VALIDATION, 0);
+#endif
   db = std::make_unique<Sqlite3>("./packages/packages.db", "./packages/init.sql");
 
   QDir d("packages");

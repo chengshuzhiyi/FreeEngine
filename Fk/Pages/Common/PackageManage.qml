@@ -78,15 +78,14 @@ W.PageBase {
             }
           }
           MenuItem {
-            text: qsTr("Sync Local Packs")
+            text: PackSync.tr("Sync Local Packs")
             onTriggered: {
               if (Pacman.syncLocalPacks())
-                App.showToast(qsTr("Local packages synced."));
+                App.showToast(PackSync.tr("Local packages synced."));
               else
-                App.showToast(qsTr("A sync is in progress, please try again later."));
+                App.showToast(PackSync.tr("A sync is in progress, please try again later."));
             }
           }
-          MenuSeparator {}
           MenuItem {
             visible: Config.serverPackSyncSupported
             height: visible ? implicitHeight : 0

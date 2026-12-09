@@ -356,6 +356,23 @@ foreach ($d in $slnDlls) {
 }
 
 Copy-Item (Join-Path $RepoDir "fk_ver") $StageDir
+
+# 打包前用 Qt 的 lrelease 重新生成 qm，否则 ts 改了依旧会打包上次的旧翻译
+$lrelease = Join-Path $QtRoot "bin\lrelease.exe"
+if (Test-Path $lrelease) {
+    foreach ($tsName in @("zh_CN", "en_US", "vi_VN")) {
+        $tsFile = Join-Path $RepoDir "lang\$tsName.ts"
+        if (Test-Path $tsFile) {
+            & $lrelease $tsFile -qm (Join-Path $RepoDir "$tsName.qm") | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "[!] lrelease 失败：$tsName" -ForegroundColor Yellow
+            }
+        }
+    }
+} else {
+    Write-Host "[!] 未找到 lrelease.exe，将使用现有 qm" -ForegroundColor Yellow
+}
+
 foreach ($qm in @("zh_CN.qm", "en_US.qm", "vi_VN.qm")) {
     foreach ($base in @($RepoDir, $BuildDir)) {
         $src = Join-Path $base $qm
