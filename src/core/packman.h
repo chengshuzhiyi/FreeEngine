@@ -34,6 +34,9 @@ public:
   Q_INVOKABLE int upgradePack(const QString &pack);
   Q_INVOKABLE void removePack(const QString &pack);
   Q_INVOKABLE QString listPackages();
+  // 手动同步本地扩展包：以磁盘为准清理/登记包并刷新记录的 HEAD hash
+  // 返回 false 表示后台正在同步，本次跳过
+  Q_INVOKABLE bool syncLocalPacks();
 
   Q_INVOKABLE void forceCheckoutMaster(const QString &pack);
 

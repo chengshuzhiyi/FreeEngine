@@ -959,7 +959,6 @@ Fk:loadTranslationTable {
 Fk:loadTranslationTable {
   ["Search package..."] = "搜索扩展包…",
   ["Select packs to install"] = "选择要安装的扩展包",
-  ["Install Marvel Packs"] = "安装漫威群英传",
   ["Select All"] = "全选",
   ["Installed"] = "已安装",
   ["Install"] = "安装",
@@ -1064,6 +1063,9 @@ Fk:loadTranslationTable {
   ["PackSyncErrEmptyUrl"] = "扩展包仓库地址为空",
   ["PackSyncErrVerify"] = "下载完成后校验失败，请重试",
   ["PackSyncErrFailed"] = "下载失败或仓库不可用",
+  ["Sync Local Packs"] = "同步本地扩展包",
+  ["Local packages synced."] = "本地扩展包已同步。",
+  ["A sync is in progress, please try again later."] = "正在同步中，请稍后再试。",
   ["Download Server Packs"] = "下载服务器扩展包",
   ["Server packs available for download"] = "可下载的服务器扩展包",
   ["No server pack to download. Please connect to a server first."] = "暂无可下载的服务器扩展包，请先连接服务器。",

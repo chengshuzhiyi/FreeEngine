@@ -515,12 +515,20 @@
     <translation>搜索扩展包…</translation>
   </message>
   <message>
-    <source>Select packs to install</source>
-    <translation>选择要安装的扩展包</translation>
+    <source>Sync Local Packs</source>
+    <translation>同步本地扩展包</translation>
   </message>
   <message>
-    <source>Install Marvel Packs</source>
-    <translation>安装漫威群英传</translation>
+    <source>Local packages synced.</source>
+    <translation>本地扩展包已同步。</translation>
+  </message>
+  <message>
+    <source>A sync is in progress, please try again later.</source>
+    <translation>正在同步中，请稍后再试。</translation>
+  </message>
+  <message>
+    <source>Select packs to install</source>
+    <translation>选择要安装的扩展包</translation>
   </message>
   <message>
     <source>All</source>

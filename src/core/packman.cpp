@@ -967,6 +967,17 @@ void PackMan::syncLocalPackagesToDb() {
   }
 }
 
+bool PackMan::syncLocalPacks() {
+  // 后台同步进行中时不做并发扫描，避免把半成品目录登记进数据库
+  if (!m_syncMutex.tryLock()) return false;
+
+  syncLocalPackagesToDb();
+  m_syncMutex.unlock();
+
+  notifyUIOnGuiThread("RefreshPackageList");
+  return true;
+}
+
 void PackMan::sanitize_package_db(const QString &packname) {
   QString dirPath = QString("packages/%1").arg(packname);
   QDir dir(dirPath);

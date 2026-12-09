@@ -12,24 +12,6 @@ W.PageBase {
   id: root
 
   property var fullPackageList: []
-  property int marvelSelectedCount: 0
-
-  readonly property var marvelPacks: [
-    { display: "漫威群英传", url: "https://cnb.cool/chenshuzhiyi/dr-marvel" },
-    { display: "红骷髅的崛起", url: "https://cnb.cool/chenshuzhiyi/dr-marvel-the_rise_of_redskull" },
-    { display: "银河头号通缉犯", url: "https://cnb.cool/DRkamu.rmq/dr-marvel-the_galaxys_most_wanted" },
-    { display: "疯狂泰坦之影", url: "https://cnb.cool/chenshuzhiyi/dr-marvel-the_mad_titans_shadow" },
-    { display: "邪恶图谋", url: "https://cnb.cool/chenshuzhiyi/dr-marvel-sinister_motives" },
-    { display: "变种人纪元", url: "https://cnb.cool/DRkamu.rmq/dr-marvel-mutant_genesis" },
-    { display: "次世代进化", url: "https://cnb.cool/DRkamu.rmq/dr-marvel-next_evolution" },
-    { display: "天启时代", url: "https://cnb.cool/DRkamu.rmq/dr-marvel-age_of_apocalypse" },
-    { display: "神盾局特工", url: "https://cnb.cool/DRkamu.rmq/dr-marvel-agents_of_SHIELD" },
-    { display: "内战", url: "https://cnb.cool/chenshuzhiyi/dr-marvel-civilwar" },
-    { display: "无惧邪祟", url: "https://cnb.cool/DRkamu.rmq/dr-marvel-fear_no_evil" },
-    { display: "英雄补充包1~5循环", url: "https://cnb.cool/chenshuzhiyi/dr-marvel-herodlc" },
-    { display: "英雄补充包6~11循环", url: "https://cnb.cool/DRkamu.rmq/dr-marvel-herodlc2" },
-    { display: "剧本补充包", url: "https://cnb.cool/chenshuzhiyi/dr-marvel-scenario" }
-  ]
 
   ToolBar {
     id: bar
@@ -95,11 +77,16 @@ W.PageBase {
               }
             }
           }
-          MenuSeparator {}
           MenuItem {
-            text: qsTr("Install Marvel Packs")
-            onTriggered: Qt.callLater(() => marvelPackDialog.open())
+            text: qsTr("Sync Local Packs")
+            onTriggered: {
+              if (Pacman.syncLocalPacks())
+                App.showToast(qsTr("Local packages synced."));
+              else
+                App.showToast(qsTr("A sync is in progress, please try again later."));
+            }
           }
+          MenuSeparator {}
           MenuItem {
             visible: Config.serverPackSyncSupported
             height: visible ? implicitHeight : 0
@@ -354,145 +341,6 @@ W.PageBase {
                      .arg(data.received_bytes / 1024);
     }
     console.log(msg);
-  }
-
-  ListModel {
-    id: marvelModel
-    Component.onCompleted: {
-      for (let p of root.marvelPacks)
-        append({ packName: p.display, url: p.url, selected: false, installed: false });
-    }
-  }
-
-  // 重算可勾选的包数，并同步“全选”状态
-  function refreshMarvelCount() {
-    let n = 0, total = 0;
-    for (let i = 0; i < marvelModel.count; i++) {
-      const m = marvelModel.get(i);
-      if (m.installed)
-        continue;
-      total++;
-      if (m.selected)
-        n++;
-    }
-    marvelSelectedCount = n;
-    selectAllCb.enabled = total > 0;
-    selectAllCb.checked = total > 0 && n === total;
-  }
-
-  Popup {
-    id: marvelPackDialog
-    parent: Overlay.overlay
-    width: Math.min(parent ? parent.width * 0.9 : 400, 400)
-    height: Math.min(parent ? parent.height * 0.9 : 480, 480)
-    x: parent ? (parent.width - width) / 2 : 0
-    y: parent ? (parent.height - height) / 2 : 0
-    modal: true
-    padding: 8
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    // 打开时刷新已安装状态，已安装的包置灰不可选
-    onAboutToShow: {
-      const installed = JSON.parse(Pacman.listPackages()).map(e => e.name);
-      for (let i = 0; i < marvelModel.count; i++) {
-        marvelModel.setProperty(i, "selected", false);
-        marvelModel.setProperty(i, "installed",
-          installed.indexOf(root.nameFromUrl(marvelModel.get(i).url)) !== -1);
-      }
-      refreshMarvelCount();
-    }
-
-    background: Rectangle {
-      color: "#FAFAFB"
-      radius: 5
-      border.color: "#E7E7E8"
-      border.width: 1
-    }
-
-    contentItem: ColumnLayout {
-      width: marvelPackDialog.availableWidth
-      height: marvelPackDialog.availableHeight
-      spacing: 4
-
-      RowLayout {
-        Layout.fillWidth: true
-        Label {
-          text: qsTr("Select packs to install") + " (" + marvelModel.count + ")"
-          font.pixelSize: 14
-          font.bold: true
-          Layout.fillWidth: true
-        }
-        CheckBox {
-          id: selectAllCb
-          text: qsTr("All")
-          font.pixelSize: 13
-          onClicked: {
-            for (let i = 0; i < marvelModel.count; i++)
-              if (!marvelModel.get(i).installed)
-                marvelModel.setProperty(i, "selected", selectAllCb.checked);
-            refreshMarvelCount();
-          }
-        }
-      }
-
-      ListView {
-        id: marvelList
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        clip: true
-        spacing: 0
-        model: marvelModel
-
-        // 滚动条
-        ScrollBar.vertical: ScrollBar {
-          policy: ScrollBar.AlwaysOn
-        }
-
-        delegate: CheckBox {
-          id: packCb
-          width: parent.width
-          height: 30
-          verticalPadding: 5
-          text: model.packName + (model.installed ? " (" + qsTr("Installed") + ")" : "")
-          enabled: !model.installed
-          font.pixelSize: 13
-          onToggled: {
-            marvelModel.setProperty(index, "selected", checked);
-            refreshMarvelCount();
-          }
-          Binding { target: packCb; property: "checked"; value: model.selected }
-        }
-      }
-
-      RowLayout {
-        Layout.fillWidth: true
-        Item { Layout.fillWidth: true }
-        Button {
-          text: qsTr("Cancel")
-          font.pixelSize: 13
-          onClicked: marvelPackDialog.close()
-        }
-        Button {
-          text: qsTr("Install")
-          font.pixelSize: 13
-          enabled: root.marvelSelectedCount > 0
-          onClicked: {
-            const packs = [];
-            for (let i = 0; i < marvelModel.count; i++) {
-              const m = marvelModel.get(i);
-              if (m.selected)
-                packs.push({ name: root.nameFromUrl(m.url), url: m.url, hash: "" });
-            }
-            const base = root.marvelPacks[0];
-            const baseName = root.nameFromUrl(base.url);
-            if (packs.length && !packs.some(p => p.name === baseName))
-              packs.unshift({ name: baseName, url: base.url, hash: "" });
-            marvelPackDialog.close();
-            if (packs.length)
-              App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"), { pendingSummary: packs });
-          }
-        }
-      }
-    }
   }
 
   ListModel {
