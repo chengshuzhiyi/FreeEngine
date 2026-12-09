@@ -33,10 +33,6 @@ using namespace fkShell;
 #include <QTextStream>
 #include <QSysInfo>
 
-#ifndef FK_BUILD_ID
-#define FK_BUILD_ID FK_VERSION
-#endif
-
 #if defined(Q_OS_ANDROID)
 static bool copyPath(const QString &srcFilePath, const QString &tgtFilePath) {
   QFileInfo srcFileInfo(srcFilePath);
@@ -67,14 +63,10 @@ static bool copyPath(const QString &srcFilePath, const QString &tgtFilePath) {
 #endif
 
 static void installFkAssets(const QString &src, const QString &dest) {
-  // 用构建标识而非版本号判断：同版本覆盖安装也要重新部署 assets
-  QString buildId = QStringLiteral(FK_BUILD_ID);
-  if (buildId.isEmpty())
-    buildId = QStringLiteral(FK_VERSION);
   QFile f(dest + "/fk_ver");
   if (f.exists() && f.open(QIODevice::ReadOnly)) {
     auto ver = f.readLine().simplified();
-    if (ver == buildId) {
+    if (ver == FK_VERSION) {
       return;
     }
   }

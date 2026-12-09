@@ -9,25 +9,10 @@ cmake_minimum_required(VERSION 3.22)
 project(FreeKill VERSION 0.5.29)
 add_definitions(-DFK_VERSION=\"${CMAKE_PROJECT_VERSION}\")
 
-# 构建标识：版本号 + 提交短哈希（取不到 git 时用配置时间）。
-# 同一版本重新打包时版本号不变，若只比版本号，安卓覆盖安装会沿用旧的 assets
-# （qm 翻译、内置扩展包等都不会更新），因此用唯一的构建标识判断。
-set(FK_BUILD_COMMIT "")
-if (DEFINED ENV{CNB_COMMIT} AND NOT "$ENV{CNB_COMMIT}" STREQUAL "")
-  string(SUBSTRING "$ENV{CNB_COMMIT}" 0 8 FK_BUILD_COMMIT)
-else()
-  execute_process(
-    COMMAND git rev-parse --short=8 HEAD
-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    OUTPUT_VARIABLE FK_BUILD_COMMIT
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET)
-endif()
-if ("${FK_BUILD_COMMIT}" STREQUAL "")
-  string(TIMESTAMP FK_BUILD_COMMIT "%Y%m%d%H%M%S")
-endif()
-set(FK_BUILD_ID "${CMAKE_PROJECT_VERSION}-${FK_BUILD_COMMIT}")
-add_definitions(-DFK_BUILD_ID=\"${FK_BUILD_ID}\")
+# 写入版本号，供启动时判断是否需要复制资源。
+# 注意：CMake 的 COMMAND 不经过 shell，原来的 `echo x > fk_ver` 不会生效，
+# 这里显式写文件，否则 fk_ver 会一直是旧值导致反复复制资源。
+file(WRITE ${PROJECT_SOURCE_DIR}/fk_ver "${CMAKE_PROJECT_VERSION}\n")
 
 # 最低版本约束：代码使用了 6.8+ 的 API（GuiPrivate / qt_add_shaders 等），
 # 低于此版本会在编译期报大量难以定位的错误，这里提前给出明确提示。
@@ -110,7 +95,6 @@ add_custom_command(
   TARGET FreeKill
   POST_BUILD
   COMMENT "Generating version file fk_ver"
-  COMMAND echo ${FK_BUILD_ID} > ${PROJECT_SOURCE_DIR}/fk_ver
   COMMAND sh ${PROJECT_SOURCE_DIR}/genfkver.sh
 )
 
