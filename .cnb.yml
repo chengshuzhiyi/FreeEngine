@@ -260,18 +260,30 @@ $:
             set -eu
             RELEASE_TAG="$RELEASE_TAG" sh distro/cnb/publish-update-manifest.sh
 
-        # 同时挂到构建详情页，便于未创建 Release 时直接下载
-        - name: collect-artifact
+        # 仅构建模式下把产物上传为本次提交的构建附件（构建详情页可下载）
+        - name: upload-build-attachments-linux
           if: |
             case ",${BUILD_TARGETS:-}," in
-              *linux*|*android*) exit 0 ;;
+              *linux*) ;;
               *) exit 1 ;;
             esac
-          script: |
-            ls -la ./FreeEngine-*.tar.gz ./FreeEngine-*.apk 2>/dev/null || true
-          artifact:
-            - FreeEngine-*.tar.gz
-            - FreeEngine-*.apk
+            test "${CREATE_RELEASE:-true}" != "true" || test -z "${RELEASE_TAG:-}"
+          image: cnbcool/attachments:latest
+          settings:
+            attachments:
+              - ./FreeEngine-*.tar.gz
+
+        - name: upload-build-attachments-android
+          if: |
+            case ",${BUILD_TARGETS:-}," in
+              *android*) ;;
+              *) exit 1 ;;
+            esac
+            test "${CREATE_RELEASE:-true}" != "true" || test -z "${RELEASE_TAG:-}"
+          image: cnbcool/attachments:latest
+          settings:
+            attachments:
+              - ./*.apk
 
   # 独立于主流水线：自托管 Windows 节点无 Docker，无法与 pipeline 级 docker.image 共存
   # 节点需预装 Git / CMake / 7-Zip / Qt(mingw_64) + MinGW + OpenSSL，见 distro/README.md
@@ -304,20 +316,10 @@ $:
 
         - name: build-windows
           # script 内不要引用 $ 变量，CNB 会将其替换为流水线变量
+          # 产物（7z/zip）由 win-build.ps1 自行上传：发布模式传 Release，仅构建模式传构建附件
           script: |
             powershell -ExecutionPolicy Bypass -NoProfile -File distro\win-portable\win-build.ps1
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          artifact:
-            - _dist/FreeEngine-v*.7z
-            - _dist/FreeEngine-v*.zip
-
-        - name: collect-artifact
-          script: |
-            if (-not (Test-Path "_dist")) { Write-Host "未找到 _dist" -ForegroundColor Red; exit 1 }
-            dir "_dist\*.7z"
-            dir "_dist\*.zip"
-            copy "_dist\*.7z" ".\"
-            copy "_dist\*.zip" ".\"
 
         # 生成静态 update.json（客户端更新面板优先读取）
         - name: publish-update-manifest

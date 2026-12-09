@@ -59,15 +59,17 @@ $:
         tag: ${RELEASE_TAG}
         attachments:
         - ./FreeEngine-*.pkg.tar.*
-    - name: collect-artifact
-      if: case ",${BUILD_TARGETS:-}," in *,arch,*) ;; *) exit 1 ;; esac
-      script: 'set -eu
-
-        ls -lh ./FreeEngine-*
-
-        '
-      artifact:
-      - FreeEngine-*.pkg.tar.*
+    - name: upload-build-attachments
+      if: |
+        case ",${BUILD_TARGETS:-}," in
+          *arch*) ;;
+          *) exit 1 ;;
+        esac
+        test "${CREATE_RELEASE:-true}" != "true" || test -z "${RELEASE_TAG:-}"
+      image: cnbcool/attachments:latest
+      settings:
+        attachments:
+        - ./FreeEngine-*.pkg.tar.*
   - name: build-arch-arm64
     git:
       enable: true
@@ -127,15 +129,17 @@ $:
         tag: ${RELEASE_TAG}
         attachments:
         - ./FreeEngine-*.pkg.tar.*
-    - name: collect-artifact
-      if: case ",${BUILD_TARGETS:-}," in *,arch,*) ;; *) exit 1 ;; esac
-      script: 'set -eu
-
-        ls -lh ./FreeEngine-*
-
-        '
-      artifact:
-      - FreeEngine-*.pkg.tar.*
+    - name: upload-build-attachments
+      if: |
+        case ",${BUILD_TARGETS:-}," in
+          *arch*) ;;
+          *) exit 1 ;;
+        esac
+        test "${CREATE_RELEASE:-true}" != "true" || test -z "${RELEASE_TAG:-}"
+      image: cnbcool/attachments:latest
+      settings:
+        attachments:
+        - ./FreeEngine-*.pkg.tar.*
   - name: build-deb-amd64
     git:
       enable: true
@@ -184,15 +188,17 @@ $:
         tag: ${RELEASE_TAG}
         attachments:
         - ./FreeEngine-*.deb
-    - name: collect-artifact
-      if: case ",${BUILD_TARGETS:-}," in *,deb,*) ;; *) exit 1 ;; esac
-      script: 'set -eu
-
-        ls -lh ./FreeEngine-*
-
-        '
-      artifact:
-      - FreeEngine-*.deb
+    - name: upload-build-attachments
+      if: |
+        case ",${BUILD_TARGETS:-}," in
+          *deb*) ;;
+          *) exit 1 ;;
+        esac
+        test "${CREATE_RELEASE:-true}" != "true" || test -z "${RELEASE_TAG:-}"
+      image: cnbcool/attachments:latest
+      settings:
+        attachments:
+        - ./FreeEngine-*.deb
   - name: build-deb-arm64
     git:
       enable: true
@@ -241,15 +247,17 @@ $:
         tag: ${RELEASE_TAG}
         attachments:
         - ./FreeEngine-*.deb
-    - name: collect-artifact
-      if: case ",${BUILD_TARGETS:-}," in *,deb,*) ;; *) exit 1 ;; esac
-      script: 'set -eu
-
-        ls -lh ./FreeEngine-*
-
-        '
-      artifact:
-      - FreeEngine-*.deb
+    - name: upload-build-attachments
+      if: |
+        case ",${BUILD_TARGETS:-}," in
+          *deb*) ;;
+          *) exit 1 ;;
+        esac
+        test "${CREATE_RELEASE:-true}" != "true" || test -z "${RELEASE_TAG:-}"
+      image: cnbcool/attachments:latest
+      settings:
+        attachments:
+        - ./FreeEngine-*.deb
   - name: build-portable-amd64
     git:
       enable: true
@@ -294,15 +302,17 @@ $:
         tag: ${RELEASE_TAG}
         attachments:
         - ./FreeEngine-*.tar.gz
-    - name: collect-artifact
-      if: case ",${BUILD_TARGETS:-}," in *,portable,*) ;; *) exit 1 ;; esac
-      script: 'set -eu
-
-        ls -lh ./FreeEngine-*
-
-        '
-      artifact:
-      - FreeEngine-*.tar.gz
+    - name: upload-build-attachments
+      if: |
+        case ",${BUILD_TARGETS:-}," in
+          *portable*) ;;
+          *) exit 1 ;;
+        esac
+        test "${CREATE_RELEASE:-true}" != "true" || test -z "${RELEASE_TAG:-}"
+      image: cnbcool/attachments:latest
+      settings:
+        attachments:
+        - ./FreeEngine-*.tar.gz
   - name: build-portable-arm64
     git:
       enable: true
@@ -347,12 +357,14 @@ $:
         tag: ${RELEASE_TAG}
         attachments:
         - ./FreeEngine-*.tar.gz
-    - name: collect-artifact
-      if: case ",${BUILD_TARGETS:-}," in *,portable,*) ;; *) exit 1 ;; esac
-      script: 'set -eu
-
-        ls -lh ./FreeEngine-*
-
-        '
-      artifact:
-      - FreeEngine-*.tar.gz
+    - name: upload-build-attachments
+      if: |
+        case ",${BUILD_TARGETS:-}," in
+          *portable*) ;;
+          *) exit 1 ;;
+        esac
+        test "${CREATE_RELEASE:-true}" != "true" || test -z "${RELEASE_TAG:-}"
+      image: cnbcool/attachments:latest
+      settings:
+        attachments:
+        - ./FreeEngine-*.tar.gz

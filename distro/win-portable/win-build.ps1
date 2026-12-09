@@ -15,7 +15,7 @@
 #    CNB_TOKEN          CNB 访问令牌，需 repo-contents 读写权限
 #    CNB_REPO_SLUG      仓库路径，如 chenshuzhiyi/freekill
 #    CNB_API_ENDPOINT   API 地址，默认 https://api.cnb.cool
-#    CREATE_RELEASE     设为 false 时跳过 Release 上传，仅在构建制品里保留产物
+#    CREATE_RELEASE     设为 false 时不创建 Release，产物作为本次提交的构建附件上传
 # ============================================================
 param(
     [switch]$NoDeploy,      # 跳过 windeployqt
@@ -472,20 +472,8 @@ Write-Host "========================================" -ForegroundColor Green
 #   3. PUT  <upload_url>                             上传文件
 #      POST <verify_url>                             确认
 # ------------------------------------------------------------
-# 仅构建模式：产物只留在构建制品里，不碰 Release
-if ($env:CREATE_RELEASE -eq "false") {
-    Write-Host "[*] 仅构建模式，跳过 Release 上传" -ForegroundColor Yellow
-    return
-}
-
-if (-not $env:CNB_TOKEN -or -not $env:RELEASE_TAG -or -not $env:CNB_REPO_SLUG) {
-    Write-Host "[*] 缺少 CNB_TOKEN / RELEASE_TAG / CNB_REPO_SLUG，跳过上传" -ForegroundColor Yellow
-    return
-}
-
 $apiBase = if ($env:CNB_API_ENDPOINT) { $env:CNB_API_ENDPOINT.TrimEnd('/') } else { "https://api.cnb.cool" }
 $repo    = $env:CNB_REPO_SLUG
-$tag     = $env:RELEASE_TAG
 # 接口 produces 为 application/vnd.cnb.api+json，必须显式声明
 $headers = @{
     Authorization = "Bearer $($env:CNB_TOKEN)"
@@ -495,6 +483,52 @@ $uploads = @()
 foreach ($p in @($Archive, $ZipArchive)) {
     if ($p -and (Test-Path $p)) { $uploads += Get-Item $p }
 }
+
+# 仅构建模式：产物上传为本次提交的构建附件，不创建/更新 Release
+if ($env:CREATE_RELEASE -eq "false") {
+    if (-not $env:CNB_TOKEN -or -not $repo -or -not $env:CNB_COMMIT) {
+        Write-Host "[*] 缺少 CNB_TOKEN / CNB_REPO_SLUG / CNB_COMMIT，跳过构建附件上传" -ForegroundColor Yellow
+        return
+    }
+    foreach ($file in $uploads) {
+        Write-Host "[+] 上传 $($file.Name) 为构建附件（commit $($env:CNB_COMMIT)）"
+        try {
+            $form = @{
+                asset_name = $file.Name
+                size       = $file.Length
+                ttl        = 0
+            } | ConvertTo-Json -Compress
+
+            $slot = Invoke-RestMethod -Method Post `
+                -Uri "$apiBase/$repo/-/git/commit-assets/$($env:CNB_COMMIT)/asset-upload-url" `
+                -Headers $headers -ContentType "application/json" -Body $form -ErrorAction Stop
+            if (-not $slot.upload_url) { throw "未返回 upload_url" }
+
+            # 上传到预签名地址，不带 Authorization
+            Invoke-RestMethod -Method Put -Uri $slot.upload_url -InFile $file.FullName `
+                -ContentType "application/octet-stream" -ErrorAction Stop | Out-Null
+
+            if ($slot.verify_url) {
+                $verify = [string]$slot.verify_url
+                if ($verify -notmatch '[?&]ttl=') { $verify = $verify + '?ttl=0' }
+                Invoke-RestMethod -Method Post -Uri $verify -Headers $headers -ErrorAction Stop | Out-Null
+            }
+
+            Write-Host "[+] 已上传 $($file.Name)" -ForegroundColor Green
+        } catch {
+            Write-Host "[!] 上传 $($file.Name) 失败：$($_.Exception.Message)" -ForegroundColor Yellow
+            if ($_.ErrorDetails.Message) { Write-Host "    $($_.ErrorDetails.Message)" -ForegroundColor Yellow }
+            Write-Host "    构建产物仍保存在：$($file.FullName)" -ForegroundColor Yellow
+        }
+    }
+    return
+}
+
+if (-not $env:CNB_TOKEN -or -not $env:RELEASE_TAG -or -not $repo) {
+    Write-Host "[*] 缺少 CNB_TOKEN / RELEASE_TAG / CNB_REPO_SLUG，跳过上传" -ForegroundColor Yellow
+    return
+}
+$tag = $env:RELEASE_TAG
 
 foreach ($file in $uploads) {
     Write-Host "[+] 上传 $($file.Name) 到 Release $tag"
