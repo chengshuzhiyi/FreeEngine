@@ -222,6 +222,7 @@ $:
               *) exit 1 ;;
             esac
             test -n "$RELEASE_TAG"
+            test "${CREATE_RELEASE:-true}" != "false"
           type: git:release
           options:
             tag: ${RELEASE_TAG}
@@ -239,6 +240,7 @@ $:
               *) exit 1 ;;
             esac
             test -n "$RELEASE_TAG"
+            test "${CREATE_RELEASE:-true}" != "false"
           image: cnbcool/attachments:latest
           settings:
             tag: ${RELEASE_TAG}
@@ -253,6 +255,7 @@ $:
               *) exit 1 ;;
             esac
             test -n "$RELEASE_TAG"
+            test "${CREATE_RELEASE:-true}" != "false"
           script: |
             set -eu
             RELEASE_TAG="$RELEASE_TAG" sh distro/cnb/publish-update-manifest.sh
@@ -288,9 +291,11 @@ $:
         # 供 win-build.ps1 调 Open API 上传附件
         CNB_API_ENDPOINT: https://api.cnb.cool
       stages:
-        # 上传附件要求 Release 已存在，先创建或更新
+        # 上传附件要求 Release 已存在，先创建或更新；仅构建模式下跳过
         - name: ensure-release
-          if: test -n "$RELEASE_TAG"
+          if: |
+            test -n "$RELEASE_TAG"
+            test "${CREATE_RELEASE:-true}" != "false"
           type: git:release
           options:
             tag: ${RELEASE_TAG}
@@ -316,7 +321,9 @@ $:
 
         # 生成静态 update.json（客户端更新面板优先读取）
         - name: publish-update-manifest
-          if: test -n "$RELEASE_TAG"
+          if: |
+            test -n "$RELEASE_TAG"
+            test "${CREATE_RELEASE:-true}" != "false"
           script: |
             $ErrorActionPreference = "Stop"
             try {

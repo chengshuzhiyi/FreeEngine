@@ -15,6 +15,7 @@
 #    CNB_TOKEN          CNB 访问令牌，需 repo-contents 读写权限
 #    CNB_REPO_SLUG      仓库路径，如 chenshuzhiyi/freekill
 #    CNB_API_ENDPOINT   API 地址，默认 https://api.cnb.cool
+#    CREATE_RELEASE     设为 false 时跳过 Release 上传，仅在构建制品里保留产物
 # ============================================================
 param(
     [switch]$NoDeploy,      # 跳过 windeployqt
@@ -471,6 +472,12 @@ Write-Host "========================================" -ForegroundColor Green
 #   3. PUT  <upload_url>                             上传文件
 #      POST <verify_url>                             确认
 # ------------------------------------------------------------
+# 仅构建模式：产物只留在构建制品里，不碰 Release
+if ($env:CREATE_RELEASE -eq "false") {
+    Write-Host "[*] 仅构建模式，跳过 Release 上传" -ForegroundColor Yellow
+    return
+}
+
 if (-not $env:CNB_TOKEN -or -not $env:RELEASE_TAG -or -not $env:CNB_REPO_SLUG) {
     Write-Host "[*] 缺少 CNB_TOKEN / RELEASE_TAG / CNB_REPO_SLUG，跳过上传" -ForegroundColor Yellow
     return

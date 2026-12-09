@@ -49,6 +49,18 @@ branch:
               - name: 原生便携包（amd64 + arm64）
                 value: portable
 
+          CREATE_RELEASE:
+            name: 发布方式
+            description: 选「仅构建」时产物只挂在本次构建的制品里，不创建/更新 Release
+            type: select
+            default: "true"
+            required: true
+            options:
+              - name: 创建/更新 Release 并上传附件
+                value: "true"
+              - name: 仅构建（只在构建详情页下载制品）
+                value: "false"
+
       # ---------------------------------------------------------------
       # 2) 单独构建 Windows 便携包
       #    Windows 必须跑在自托管节点（无 Docker），无法与发布流水线共用容器，
@@ -68,6 +80,18 @@ branch:
             description: 留空则用分支名做文件名；填了会与 CMakeLists.txt 版本校验
             type: input
             placeholder: v0.5.25
+
+          CREATE_RELEASE:
+            name: 发布方式
+            description: 选「仅构建」时只在构建详情页保留 7z/zip 制品，不创建/更新 Release
+            type: select
+            default: "true"
+            required: true
+            options:
+              - name: 创建/更新 Release 并上传附件
+                value: "true"
+              - name: 仅构建（只在构建详情页下载制品）
+                value: "false"
 
       # ---------------------------------------------------------------
       # 3) 构建 CI 环境镜像（首次部署或依赖变更后运行一次）
