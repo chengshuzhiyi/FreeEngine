@@ -50,16 +50,13 @@ branch:
                 value: portable
 
           CREATE_RELEASE:
-            name: 发布方式
-            description: 选「仅构建」时产物只挂在本次构建的制品里，不创建/更新 Release
-            type: select
+            name: 创建 Release
+            description: 打开则创建 Release 并上传附件；关闭则只构建，产物可在附件内查看
+            type: switch
             default: "true"
-            required: true
             options:
-              - name: 创建/更新 Release 并上传附件
+              - name: 创建 Release
                 value: "true"
-              - name: 仅构建（只在构建详情页下载制品）
-                value: "false"
 
       # ---------------------------------------------------------------
       # 2) 单独构建 Windows 便携包
@@ -82,16 +79,13 @@ branch:
             placeholder: v0.5.25
 
           CREATE_RELEASE:
-            name: 发布方式
-            description: 选「仅构建」时只在构建详情页保留 7z/zip 制品，不创建/更新 Release
-            type: select
+            name: 创建 Release
+            description: 打开则创建 Release 并上传附件；关闭则只构建，7z/zip 留在本次构建的制品里
+            type: switch
             default: "true"
-            required: true
             options:
-              - name: 创建/更新 Release 并上传附件
+              - name: 创建 Release
                 value: "true"
-              - name: 仅构建（只在构建详情页下载制品）
-                value: "false"
 
       # ---------------------------------------------------------------
       # 3) 构建 CI 环境镜像（首次部署或依赖变更后运行一次）
