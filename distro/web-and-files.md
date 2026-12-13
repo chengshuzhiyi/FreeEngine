@@ -53,6 +53,8 @@ sh distro/android/qt-addons.sh apk build/android-build/build/outputs/apk/release
 
 Gradle 显示 `BUILD SUCCESSFUL` 时，最终 APK 检查仍有可能失败。若 check 已通过而 apk 报缺库，请检查 androiddeployqt 的输出和 QML 扫描路径，确认打包阶段能扫描 test/web/main.qml 和 test/qt-addons/main.qml。签名前应确保 APK 内包含 arm64-v8a 对应的运行库和插件。
 
+3D 模型导入还需要 Assimp 插件。Android 客户端通过 [QT_ANDROID_EXTRA_PLUGINS](https://doc.qt.io/qt-6.10/cmake-target-property-qt-android-extra-plugins.html) 显式部署目标 Qt 的 `plugins/assetimporters` 目录。若 APK 仍缺少 `libplugins_assetimporters_assimp_arm64-v8a.so`，先看 CMake 日志中 `Android Qt 3D importers (Assimp)` 指向的目录，再检查 `build/android-build/libs/arm64-v8a/`。若此处已有文件，继续排查 Gradle 打包配置。
+
 ### Windows 网页测试和安卓文件导入测试
 
 Windows 的网页测试在临时目录启动客户端，使用回环地址检查 HTML、JavaScript、WebSocket 收发。带第二个参数时会加载指定的 Fk 和 LunarLtk，验证入口、地址过滤和文件授权回调。安卓纯 Java 测试可在 Java 11 以上执行。

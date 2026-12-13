@@ -20,9 +20,10 @@ module() {
   for path do
     if [ "$action" = apk ]; then
       case "$path" in
-        *.so) printf '%s\n' "$contents" | grep -Fxq "lib/arm64-v8a/${path##*/}" && continue ;;
+        *.so) path="lib/arm64-v8a/${path##*/}" ;;
         *) continue ;;
       esac
+      printf '%s\n' "$contents" | grep -Fxq "$path" && continue
     elif [ -f "$target/$path" ]; then
       continue
     fi
@@ -47,6 +48,7 @@ check_modules() {
     qml/QtWebSockets/qmldir qml/QtWebSockets/libqml_QtWebSockets_qmlwebsocketsplugin_arm64-v8a.so
   module qtquick3d \
     lib/Qt6Quick3DAssetImport_arm64-v8a-android-dependencies.xml \
+    lib/libQt6Quick3DAssetImport_arm64-v8a.so lib/libQt6Quick3DAssetUtils_arm64-v8a.so \
     qml/QtQuick3D/qmldir qml/QtQuick3D/libqml_QtQuick3D_qquick3dplugin_arm64-v8a.so \
     qml/QtQuick3D/AssetUtils/libqml_QtQuick3D_AssetUtils_qtquick3dassetutilsplugin_arm64-v8a.so \
     qml/QtQuick3D/Particles3D/libqml_QtQuick3D_Particles3D_qtquick3dparticles3dplugin_arm64-v8a.so \

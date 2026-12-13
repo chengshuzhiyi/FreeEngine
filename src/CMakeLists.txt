@@ -266,6 +266,13 @@ elseif (ANDROID)
     QT_ANDROID_PACKAGE_SOURCE_DIR ${PROJECT_SOURCE_DIR}/android
     QT_ANDROID_EXTRA_LIBS "${LUA_LIB};${SQLITE3_LIB};${CRYPTO_LIB};${SSL_LIB};${GIT_LIB};${SSH_LIB}"
   )
+  if (NOT DEFINED FK_SERVER_ONLY)
+    # RuntimeLoader 动态加载 Assimp，扫描 QtQuick3D.AssetUtils 时可能漏掉它。
+    # androiddeployqt 保留相对路径，直接从含有 .so 的目录复制到 libs/<ABI>/。
+    set(fk_asset_importers "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}/assetimporters")
+    set_property(TARGET FreeKill APPEND PROPERTY QT_ANDROID_EXTRA_PLUGINS "${fk_asset_importers}")
+    message(STATUS "Android Qt 3D importers (Assimp): ${fk_asset_importers}")
+  endif()
   list(REMOVE_ITEM QT_LIB Qt6::QuickControls2)
 elseif (APPLE)
   set(LUA_LIB ${LUA_LIBRARIES})
