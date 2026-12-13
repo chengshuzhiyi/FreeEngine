@@ -24,13 +24,13 @@ jobs:
     - name: Install Qt
       uses: jurplel/install-qt-action@v3
       with:
-        aqtversion: '==3.1.*'
+        aqtversion: '==3.3.*'
         py7zrversion: '>=0.20.2'
-        version: '6.10.0'
+        version: '6.11.0'
         host: 'windows'
         target: 'desktop'
         arch: 'win64_mingw'
-        modules: 'qtmultimedia qt5compat qtshadertools'
+        modules: 'qtmultimedia qt5compat qtshadertools qtquick3d qtquick3dphysics qtquicktimeline qtimageformats qtwebsockets qtwebview'
         tools: 'tools_opensslv3_x64 tools_mingw1310'
 
     - name: Disable PCH
@@ -70,7 +70,9 @@ jobs:
         cp build/FreeKill.exe FreeKill-release
         cp -r Fk ltk LunarLtk FreeKill-release
         cd FreeKill-release
-        windeployqt FreeKill.exe
+        windeployqt --qmldir Fk FreeKill.exe
+        pwsh -File ../distro/win-portable/deploy-qt-addons.ps1 -QtRoot "$(qtpaths --query QT_INSTALL_PREFIX)" -TargetDir .
+        pwsh -File ../distro/win-portable/deploy-web.ps1 -QtRoot "$(qtpaths --query QT_INSTALL_PREFIX)" -TargetDir . -Mode Required
         cp -r ../.git .
         git restore .
         rm -rf .git* android doc lib lang translations src thirdparty
@@ -81,7 +83,7 @@ jobs:
         cp build/en_US.qm FreeKill-release
         cp build/libsoloud.dll FreeKill-release
         cp fk_ver FreeKill-release
-        cp ../Qt/6.10.0/mingw_64/bin/li*.dll FreeKill-release
+        cp ../Qt/6.11.0/mingw_64/bin/li*.dll FreeKill-release
         cp ../Qt/Tools/OpenSSLv3/Win_x64/bin/*.dll FreeKill-release
         7z a -t7z FreeKill-release.7z FreeKill-release -r -mx=9 -m0=LZMA2 -ms=10m -mf=on -mhc=on -mmt=on
 

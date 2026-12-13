@@ -888,13 +888,42 @@ void QmlBackend::removeRecord(const QString &fname) {
   QFile::remove("recording/" + fname);
 }
 
-void QmlBackend::playRecord(const QString &fname) {
+#ifdef Q_OS_ANDROID
+int QmlBackend::requestFileImport(const QString &purpose) {
+  static int nextId = 0;
+  const int id = ++nextId;
+  const auto activity = QNativeInterface::QAndroidApplication::context();
+  if (!activity.isValid() || !QNativeInterface::QAndroidApplication::isActivityContext())
+    return 0;
+  QJniObject::callStaticMethod<void>("org/notify/FreeKill/FileImportActivity", "open",
+      "(Landroid/app/Activity;ILjava/lang/String;)V", activity.object(), jint(id),
+      QJniObject::fromString(purpose).object<jstring>());
+  return id;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_org_notify_FreeKill_FileImportActivity_result(
+    JNIEnv *, jclass, jint id, jstring path, jstring error) {
+  const QString file = QJniObject(path).toString();
+  const QString message = QJniObject(error).toString();
+  const QString url = file.isEmpty() ? QString() : QUrl::fromLocalFile(file).toString();
+  QMetaObject::invokeMethod(QCoreApplication::instance(), [id, url, message] {
+    if (Backend) emit Backend->fileImportFinished(id, url, message);
+  }, Qt::QueuedConnection);
+}
+#endif
+
+bool QmlBackend::playRecord(const QString &fname) {
   auto replayer = new Replayer(this, fname);
+  if (!replayer->isValid()) {
+    delete replayer;
+    return false;
+  }
   setReplayer(replayer);
   connect(replayer, &Replayer::destroyed, this, [=, this] {
     setReplayer(nullptr);
   });
   replayer->start();
+  return true;
 }
 
 void QmlBackend::playBlobRecord(int id) {

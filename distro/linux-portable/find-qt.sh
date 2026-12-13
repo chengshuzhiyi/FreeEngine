@@ -31,7 +31,7 @@ fk_locate_qt() {
     if [ "$fk_lower" != "$fk_min" ] && [ "$fk_ver" != "$fk_min" ]; then
       echo "[x] Qt 版本过低：$fk_ver < $fk_min（$fk_prefix）" >&2
       echo '    请用 aqtinstall 安装 Qt 6.8+，例如：' >&2
-      echo '    aqt install-qt linux desktop 6.10.3 linux_gcc_64 -m qtmultimedia qt5compat qtshadertools' >&2
+      echo '    aqt install-qt linux desktop 6.10.3 linux_gcc_64 -m qtmultimedia qt5compat qtshadertools qtquick3d qtquick3dphysics qtquicktimeline qtimageformats qtwebsockets' >&2
       exit 1
     fi
     echo "[+] 使用 Qt6 $fk_ver：$fk_prefix"
@@ -85,7 +85,7 @@ fk_deploy_qt_runtime() (
       "$fk_qt_lib/plugins" \
       "$fk_qt_lib/qt6/plugins"; do
     [ -d "$fk_plugin_dir" ] || continue
-    for fk_plugin in platforms imageformats iconengines platformthemes \
+    for fk_plugin in platforms imageformats assetimporters iconengines platformthemes \
         platforminputcontexts wayland-shell-integration \
         wayland-decoration-client wayland-graphics-integration-client \
         tls networkinformation generic xcbglintegrations \
@@ -131,7 +131,7 @@ fk_deploy_qt_runtime_cross() (
 
   for fk_plugin_dir in "$fk_qt_root/plugins" "$fk_qt_lib/plugins"; do
     [ -d "$fk_plugin_dir" ] || continue
-    for fk_plugin in platforms imageformats iconengines platformthemes \
+    for fk_plugin in platforms imageformats assetimporters iconengines platformthemes \
         platforminputcontexts wayland-shell-integration \
         wayland-decoration-client wayland-graphics-integration-client \
         tls networkinformation generic xcbglintegrations \

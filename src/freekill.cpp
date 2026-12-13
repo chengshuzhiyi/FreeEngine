@@ -21,6 +21,9 @@ using namespace fkShell;
  #include <QSplashScreen>
  #include <QtQuick/QQuickWindow>
  #include <QSurfaceFormat>
+ #ifdef FK_HAS_WEBVIEW
+  #include <QtWebView/QtWebView>
+ #endif
  #ifndef Q_OS_ANDROID
   #include <QQuickStyle>
  #else
@@ -67,6 +70,15 @@ static void installFkAssets(const QString &src, const QString &dest) {
   if (f.exists() && f.open(QIODevice::ReadOnly)) {
     auto ver = f.readLine().simplified();
     if (ver == FK_VERSION) {
+#ifdef Q_OS_ANDROID
+      // Also upgrade the bundled UI on an in-place 0.5.29 APK rebuild.
+      // Never replace an independently managed freekill-core package.
+      if (!QFile::exists(dest + "/Fk/Files/Picker.qml") ||
+          !QFile::exists(dest + "/Fk/Pages/Common/WebPage.qml")) {
+        if (!copyPath(src + "/Fk", dest + "/Fk"))
+          qWarning() << "Could not update the bundled Android UI";
+      }
+#endif
       return;
     }
   }
@@ -326,6 +338,9 @@ int freekill_main(int argc, char *argv[]) {
   qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "d3d11va");
 #endif
 
+#ifdef FK_HAS_WEBVIEW
+  QtWebView::initialize();
+#endif
   app = new QApplication(argc, argv);
   app->connect(app, &QCoreApplication::aboutToQuit, cleanUpGlobalStates);
 #ifdef DESKTOP_BUILD

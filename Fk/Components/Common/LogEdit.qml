@@ -11,7 +11,9 @@ ListView {
 
   clip: true
 
-  highlight: Rectangle { color: "#EEEEEE"; radius: 5 }
+  property color textColor: "black"
+  property color highlightColor: "#EEEEEE"
+  highlight: Rectangle { color: root.highlightColor; radius: 5 }
   highlightMoveDuration: 500
 
   ScrollBar.vertical: ScrollBar {
@@ -36,6 +38,7 @@ ListView {
     TextEdit {
       z: -1 // 挡住我taphandler了
       text: logText
+      color: root.textColor
       width: parent.width
       clip: true
       readOnly: true

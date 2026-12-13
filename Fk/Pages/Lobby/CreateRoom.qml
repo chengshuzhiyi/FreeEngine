@@ -290,6 +290,9 @@ Item {
               // FIXME 暂且拿他俩没办法
               disabledPack: finalDisabledPack,
               disabledGenerals: boardgameName === "lunarltk" ? disabledGenerals : [],
+              // 仅传白名单包名，整包禁用已由 disabledPack 表示。
+              generalWhitelistPacks: boardgameName === "lunarltk"
+                ? Object.keys(Config.curScheme.banPkg).filter(p => Config.curScheme.banPkg[p].length > 0) : [],
             }
           ]);
         }

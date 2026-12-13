@@ -475,6 +475,7 @@ QtObject {
     "Missing required expansion packs. Please download them and reconnect.": "缺少服务器必需扩展包，请下载完成后退出游戏重连。",
     "Missing required expansion packs. Please download them and quit the game and reconnect.": "缺少服务器必需扩展包，请下载完成后退出游戏重连。",
     "PackChangedFallback": "<br><br>扩展包有更新，需要退出游戏重连后生效。",
+    "LobbyMissingPacksTip": "您有缺失的扩展包，可点击左上角头像，在“服务器扩展包”页面下载。",
   })
 
   readonly property var _fallbackEn: ({
@@ -574,6 +575,8 @@ QtObject {
     "Missing required expansion packs. Please download them and reconnect.": "Missing required expansion packs. Please download them and reconnect.",
     "Missing required expansion packs. Please download them and quit the game and reconnect.": "Missing required expansion packs. Please download them, then quit the game and reconnect.",
     "PackChangedFallback": "<br><br>Expansion packs have been updated. Please quit the game and reconnect to apply.",
+    "LobbyMissingPacksTip": "Some server packs are missing. Click the avatar at the top-right corner to download them on the \"Server Packs\" page.",
+    "Tip": "Tip",
   })
 
   function tr(key) {
@@ -1247,13 +1250,23 @@ QtObject {
     if (!Config.serverPackSyncSupported) return [];
     if (typeof Lua === "undefined" || typeof Lua.fn !== "function") return [];
     const catalogExts = [];
+    const catalogPkgs = [];
     const cat = Config.serverPackCatalog || [];
     for (let i = 0; i < cat.length; i++) {
-      if (cat[i] && cat[i].name) catalogExts.push(String(cat[i].name));
+      const e = cat[i];
+      if (!e || !e.name) continue;
+      catalogExts.push(String(e.name));
+      // 服务器目录里声明过的小包同样视为“服务器已提供”。
+      // 只靠 Fk.pkg2ext 会漏掉“由其它包内部安装”的卡牌包（pkg2ext 只登记 init.lua 返回的包），
+      // 导致服务器明明提供了该扩展，客户端却把它当成未提供的卡牌扩展而拦住开局。
+      const sps = Array.isArray(e.packages) ? e.packages : [];
+      for (let j = 0; j < sps.length; j++) {
+        if (sps[j] && sps[j].name) catalogPkgs.push(String(sps[j].name));
+      }
     }
     const hidden = (Config.serverHiddenPacks || []).map(String).join(",");
     try {
-      const csv = Lua.fn(`function(catalogCsv, hiddenCsv)
+      const csv = Lua.fn(`function(catalogCsv, pkgCsv, hiddenCsv)
         local builtinExts = { "standard", "standard_cards", "maneuvering", "test", "freekill-core" }
         local allowedExt, allowedPkg = {}, {}
         for _, e in ipairs(builtinExts) do
@@ -1261,17 +1274,22 @@ QtObject {
           for _, pk in ipairs(Fk.extensions[e] or {}) do allowedPkg[pk] = true end
         end
         for n in string.gmatch(catalogCsv, "[^,]+") do allowedExt[n] = true end
+        for n in string.gmatch(pkgCsv, "[^,]+") do allowedPkg[n] = true end
         for n in string.gmatch(hiddenCsv, "[^,]+") do allowedExt[n] = true end
         local out = {}
         for _, pk in ipairs(Fk.package_names or {}) do
           local p = Fk.packages and Fk.packages[pk]
           if p and p.type == 2 and p.cards and #p.cards > 0 and not allowedPkg[pk] then
             local ext = (Fk.pkg2ext and Fk.pkg2ext[pk]) or pk
+            -- pkg2ext 缺失时退回到包自己声明的 extensionName，再退回包名
+            if ext == pk and type(p.extensionName) == "string" and p.extensionName ~= "" then
+              ext = p.extensionName
+            end
             if not allowedExt[ext] then out[#out + 1] = pk end
           end
         end
         return table.concat(out, ",")
-      end`)(catalogExts.join(","), hidden);
+      end`)(catalogExts.join(","), catalogPkgs.join(","), hidden);
       if (typeof csv !== "string" || csv === "") return [];
       return csv.split(",").filter(n => n.length > 0);
     } catch (e) {
@@ -1330,15 +1348,6 @@ QtObject {
 
     // 1) 缺失的可选扩展：禁用扩展本身及其全部子包
     const disabledExts = {};
-    function isExtDisabled(e) {
-      if (!e || !e.name) return true;
-      if (disabledExts[e.name] || preDisabled[e.name]) return true;
-      const pkgs = Array.isArray(e.packages) ? e.packages : [];
-      for (let j = 0; j < pkgs.length; j++) {
-        if (pkgs[j] && preDisabled[pkgs[j].name]) return true;
-      }
-      return false;
-    }
     function disableExt(e) {
       if (!e || !e.name || disabledExts[e.name]) return;
       disabledExts[e.name] = true;
@@ -1347,6 +1356,22 @@ QtObject {
       for (let j = 0; j < pkgs.length; j++) {
         if (pkgs[j] && pkgs[j].name) add(pkgs[j].name);
       }
+    }
+
+    // 只把扩展的卡牌子包加入禁用表即可
+    function disableExtCardPacks(e) {
+      if (!e || !e.name || disabledExts[e.name]) return;
+      const pkgs = Array.isArray(e.packages) ? e.packages : [];
+      let any = false;
+      for (let j = 0; j < pkgs.length; j++) {
+        const sp = pkgs[j];
+        if (sp && sp.name && sp.type === "card") {
+          add(sp.name);
+          any = true;
+        }
+      }
+      // 元数据里拿不到卡牌子包时退回整扩展禁用，保证 card.id 仍然对齐
+      if (!any) disableExt(e);
     }
 
     for (let i = 0; i < plan.optional.length; i++) {
@@ -1367,8 +1392,9 @@ QtObject {
       disableExt(e);
     }
 
-    // 3) LunarLTK 卡牌编号对齐：只要有前置卡牌包被禁用，
-    //    序号更大的卡牌包必须一并禁用，否则 card.id 会与服务端错位。
+    // 3) 卡牌编号对齐：前置卡牌包在本机不可用时，序号更大的卡牌包必须一并禁用，
+    //  否则 card.id 会与服务端错位。只按“本机是否就绪”判断，不看房间禁用名单 （禁武将包不会改变卡牌编号）。
+    //  注意只禁用卡牌子包，武将等其它子包本机就绪时保持启用，不能因对齐把整包武将连带禁掉。
     const ordered = [];
     for (let i = 0; i < cat.length; i++) {
       const e = cat[i];
@@ -1384,13 +1410,13 @@ QtObject {
 
     let maxKeptOrder = -1;
     for (let i = 0; i < ordered.length; i++) {
-      if (isExtDisabled(ordered[i].entry)) break;
+      const e = ordered[i].entry;
+      if (effectiveStatus(e, map) !== "ready") break;
       maxKeptOrder = ordered[i].order;
     }
     for (let i = 0; i < ordered.length; i++) {
       if (ordered[i].order <= maxKeptOrder) continue;
-      if (isExtDisabled(ordered[i].entry)) continue;
-      disableExt(ordered[i].entry);
+      disableExtCardPacks(ordered[i].entry);
     }
 
     return out;

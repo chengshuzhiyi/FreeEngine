@@ -1,15 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import QtQuick.Controls
-
+import QtQuick.Layouts
 import Fk
+import Fk.Components.Settings as S
 
-Item {
+Rectangle {
   id: root
-
-  // radius: 8
-  height: 84 - 8
-  width: 280 - 4 - 8
-
   required property int roomId
   required property string roomName
   required property string gameMode
@@ -17,142 +13,107 @@ Item {
   required property int capacity
   required property bool hasPassword
   required property bool outdated
-
   required property var timer
-
+  signal join(int roomId, int count, int limit, string password)
+  signal watch(int roomId, string password)
   readonly property bool modeMissingPacks: {
-    const _rev = PackSync.revision;
-    if (!Config.serverPackSyncSupported) return false;
-    return PackSync.missingPacksForMode(gameMode).length > 0;
+    const revision = PackSync.revision
+    return Config.serverPackSyncSupported && PackSync.missingPacksForMode(gameMode).length > 0
   }
-
+  height: 104
+  radius: S.Theme.radius
+  color: outdated ? S.Theme.disabled : S.Theme.panel
+  border.color: hover.hovered ? S.Theme.jade : S.Theme.rule
+  HoverHandler { id: hover }
+  Behavior on border.color { enabled: S.Theme.animated; ColorAnimation { duration: 110 } }
   Rectangle {
-    id: roomInfoRect
-    width: Math.min(parent.width, roomInfoRow.implicitWidth + 10)
-    height: roomInfoRow.implicitHeight - 2 + 16
-    radius: 6
-    color: outdated ? "#CCCCCC" : "#D4E5F6"
-    Row {
-      id: roomInfoRow
-      x: 5; y: 0
-      spacing: 5
+    x: root.radius
+    height: 2
+    width: hover.hovered ? Math.max(0, parent.width - 2 * x) : 0
+    color: S.Theme.jade
+    Behavior on width { enabled: S.Theme.animated; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+  }
+  ColumnLayout {
+    anchors.fill: parent
+    anchors.margins: 10
+    spacing: 3
+    RowLayout {
+      Layout.fillWidth: true
+      spacing: 7
       Text {
-        text: PackSync.resolveGameModeName(gameMode) + ' #' + roomId
-        width: Math.min(implicitWidth, root.width - (missTagRect.visible ? missTagRect.width + 15 : 10))
-        elide: Text.ElideRight
-        font.strikeout: outdated
-        anchors.verticalCenter: parent.verticalCenter
+        text: "#" + root.roomId
+        color: S.Theme.gold
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
       }
-      Rectangle {
-        id: missTagRect
-        visible: !outdated && root.modeMissingPacks
-        height: 15
-        width: missTagTxt.implicitWidth + 8
-        radius: 4
-        color: "#F59E0B"
-        anchors.verticalCenter: parent.verticalCenter
-        Text {
-          id: missTagTxt
-          anchors.centerIn: parent
-          text: PackSync.tr("PackSyncMissingTag")
-          font.pixelSize: 10
-          font.bold: true
-          color: "#FFFFFF"
+      Text {
+        Layout.fillWidth: true
+        text: PackSync.resolveGameModeName(root.gameMode)
+        textFormat: Text.PlainText
+        color: S.Theme.jade
+        font.strikeout: root.outdated
+        font.pixelSize: 13
+        elide: Text.ElideRight
+      }
+      Text {
+        visible: !root.outdated && root.modeMissingPacks
+        text: PackSync.tr("PackSyncMissingTag")
+        font.pixelSize: 11
+        color: S.Theme.secondary
+      }
+      S.Icon { name: "lock"; size: 15; visible: root.hasPassword }
+    }
+    Text {
+      Layout.fillWidth: true
+      text: root.roomName
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      color: S.Theme.ink
+      font.strikeout: root.outdated
+      font.weight: Font.DemiBold
+      font.pixelSize: 17
+    }
+    RowLayout {
+      Layout.fillWidth: true
+      spacing: 6
+      Text {
+        text: root.playerNum + "/" + root.capacity
+        font.pixelSize: 15
+        font.weight: Font.DemiBold
+        color: root.playerNum >= root.capacity ? S.Theme.danger : S.Theme.muted
+      }
+      Item { Layout.fillWidth: true; visible: !passwordEdit.visible }
+      S.Field {
+        id: passwordEdit
+        objectName: "roomPassword_" + root.roomId
+        visible: root.hasPassword && !root.outdated
+        Layout.preferredHeight: 32
+        placeholderText: Lua.tr("Room Password")
+        font.pixelSize: 12
+        echoMode: TextInput.Password
+        onAccepted: if (enterButton.enabled) enterButton.clicked()
+      }
+      S.Button {
+        id: enterButton
+        objectName: "joinRoom_" + root.roomId
+        compact: true
+        primary: true
+        text: Lua.tr("Enter")
+        enabled: !root.outdated && !root.timer.running && root.playerNum < root.capacity
+        onClicked: {
+          root.timer.start()
+          root.join(root.roomId, root.playerNum, root.capacity, root.hasPassword ? passwordEdit.text : "")
         }
       }
-    }
-  }
-
-  Rectangle {
-    id: roomMainRect
-    anchors.top: roomInfoRect.bottom
-    anchors.topMargin: -16
-    radius: 6
-    width: parent.width
-    height: parent.height - roomInfoRect.height - anchors.topMargin
-    color: outdated ? "#CCCCCC" : "#D4E5F6"
-
-    Text {
-      id: roomNameText
-      horizontalAlignment: Text.AlignLeft
-      width: parent.width - 16
-      height: contentHeight
-      maximumLineCount: 1
-      wrapMode: Text.WrapAnywhere
-      textFormat: Text.PlainText
-      text: roomName
-      // color: outdated ? "gray" : "black"
-      font.pixelSize: 16
-      font.strikeout: outdated
-      // elide: Label.ElideRight
-      anchors.top: parent.top
-      anchors.left: parent.left
-      anchors.leftMargin: 8
-      anchors.topMargin: 4
-    }
-
-    Image {
-      source: Cpp.path + "/image/button/skill/locked.png"
-      visible: hasPassword
-      scale: 0.8
-      anchors.top: parent.top
-      anchors.topMargin: -28
-      anchors.right: parent.right
-      anchors.rightMargin: -14
-    }
-
-    Text {
-      id: capacityText
-      color: (playerNum >= capacity) ? "red" : "black"
-      text: playerNum + "/" + capacity
-      font.pixelSize: 18
-      font.bold: true
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: 4
-      anchors.left: parent.left
-      anchors.leftMargin: 8
-    }
-
-    TextField {
-      id: passwordEdit
-      visible: hasPassword && !outdated
-      width: parent.width - capacityText.width - enterButton.width - observeButton.width - 8
-      height: capacityText.height + 8
-      anchors.left: capacityText.right
-      anchors.leftMargin: 2
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: 0
-      onTextChanged: root.password = text;
-    }
-
-    ToolButton {
-      id: enterButton
-      text: Lua.tr("Enter")
-      enabled: !outdated && !timer.running && playerNum < capacity
-      font.pixelSize: 16
-      font.bold: true
-      anchors.bottom: parent.bottom
-      anchors.right: observeButton.left
-      anchors.bottomMargin: -4
-      onClicked: {
-        timer.start();
-        enterRoom(roomId, playerNum, capacity,
-        hasPassword ? passwordEdit.text : "");
-      }
-    }
-
-    ToolButton {
-      id: observeButton
-      text: Lua.tr("Observe")
-      enabled: !outdated && !timer.running
-      font.pixelSize: 16
-      font.bold: true
-      anchors.bottom: parent.bottom
-      anchors.right: parent.right
-      anchors.bottomMargin: -4
-      onClicked: {
-        timer.start();
-        observeRoomOnly(roomId, hasPassword ? passwordEdit.text : "");
+      S.Button {
+        objectName: "watchRoom_" + root.roomId
+        compact: true
+        text: Lua.tr("Observe")
+        enabled: !root.outdated && !root.timer.running
+        onClicked: {
+          root.timer.start()
+          root.watch(root.roomId, root.hasPassword ? passwordEdit.text : "")
+        }
       }
     }
   }

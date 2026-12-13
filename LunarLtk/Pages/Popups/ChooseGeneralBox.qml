@@ -19,7 +19,14 @@ GraphicsBox {
 
   property var draggingCard: null
 
-  onShown: arrangeCards();
+  scale: opponentList.visible && parent
+      ? Math.min(1, (parent.width - 24) / width, (parent.height - 24) / height) : 1
+
+  onShown: {
+    if (opponentList.visible && parent)
+      y = Math.round((parent.height - height) / 2);
+    arrangeCards();
+  }
 
   Connections {
     target: root.dataModel
@@ -40,6 +47,20 @@ GraphicsBox {
     anchors.fill: parent
     anchors.margins: 40
     anchors.bottomMargin: 20
+
+    Text {
+      id: opponentList
+      readonly property var opponents: root.dataModel.extraData?.opponentGenerals ?? []
+      visible: opponents.length > 0
+      width: generalArea.width
+      bottomPadding: 8
+      text: opponents.length ? Lua.tr("2v2_opponent_pool") + opponents.map(name => Lua.tr(name)).join("、") : ""
+      textFormat: Text.PlainText
+      color: "#f2c6ac"
+      font.pixelSize: 16
+      wrapMode: Text.Wrap
+      horizontalAlignment: Text.AlignHCenter
+    }
 
     Item {
       id: generalArea

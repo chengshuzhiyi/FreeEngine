@@ -17,6 +17,7 @@ FROM ubuntu:24.04
 # tzdata 在容器内会因 /etc/localtime 是挂载点而配置失败，
 # 提前用 dpkg-divert 让它的 postinst 直接返回成功。
 ARG QT_VERSION=6.10.3
+ARG QT_CLIENT_MODULES="qtmultimedia qt5compat qtshadertools qtquick3d qtquick3dphysics qtquicktimeline qtimageformats qtwebsockets"
 ARG NDK_VERSION=27.2.12479018
 
 # 架构相关名称，由 TARGETARCH 推导（buildx 多架构构建时自动注入 amd64/arm64）
@@ -83,9 +84,8 @@ RUN apt-get update \
 # icu 缺失会导致运行时崩溃，qtsvg 缺失会丢图标，不可省略。
 RUN python3 -m pip install --break-system-packages -q aqtinstall \
     && aqt install-qt linux desktop "${QT_VERSION}" "linux_${QT_KIT}" \
-        -m qtmultimedia qt5compat qtshadertools \
-        --archives qtbase qtdeclarative qtshadertools qtmultimedia \
-                   qt5compat qtsvg icu qttools qttranslations \
+        -m ${QT_CLIENT_MODULES} \
+        --archives qtbase qtdeclarative qtsvg icu qttools qttranslations ${QT_CLIENT_MODULES} \
         --timeout 3600 \
         -O /opt/Qt \
     && rm -rf /root/.cache/pip \
@@ -94,12 +94,11 @@ RUN python3 -m pip install --break-system-packages -q aqtinstall \
 # Android 目标（宿主机 Qt 已在上一步装好，这里补 android_arm64_v8a）
 # 注意 aqt 的 android 架构名是 android_arm64_v8a，不是 android_arm64v8
 RUN aqt install-qt linux android "${QT_VERSION}" android_arm64_v8a \
-        -m qtmultimedia qt5compat qtshadertools \
-        --archives qtbase qtdeclarative qtshadertools qtmultimedia \
-                   qt5compat qtsvg icu qttools qttranslations \
+        -m ${QT_CLIENT_MODULES} qtwebview \
+        --archives qtbase qtdeclarative qtsvg icu qttools qttranslations ${QT_CLIENT_MODULES} qtwebview \
         --timeout 3600 \
         -O /opt/Qt \
-    && ls -d /opt/Qt/${QT_VERSION}/android_arm64_v8a/lib/cmake/Qt6
+    && test -f /opt/Qt/${QT_VERSION}/android_arm64_v8a/qml/QtWebView/qmldir
 
 # ---------- 2b. arm64 交叉编译（Linux 便携包 aarch64）----------
 # 在 amd64 镜像里交叉编出 arm64 便携包，不依赖 arm64 构建节点。
@@ -183,9 +182,8 @@ RUN cd /usr/lib/aarch64-linux-gnu \
 # host 名必须是 linux_arm64（arm64 专用），arch 名 linux_gcc_arm64，
 # 安装目录取 arch 名：/opt/Qt-arm64/<ver>/gcc_arm64
 RUN aqt install-qt linux_arm64 desktop "${QT_VERSION}" "linux_gcc_arm64" \
-        -m qtmultimedia qt5compat qtshadertools \
-        --archives qtbase qtdeclarative qtshadertools qtmultimedia \
-                   qt5compat qtsvg icu qttools qttranslations \
+        -m ${QT_CLIENT_MODULES} \
+        --archives qtbase qtdeclarative qtsvg icu qttools qttranslations ${QT_CLIENT_MODULES} \
         --timeout 3600 \
         -O /opt/Qt-arm64 \
     && ls -d /opt/Qt-arm64/${QT_VERSION}/gcc_arm64/lib/cmake/Qt6
@@ -271,6 +269,12 @@ allprojects { project ->
 FK_GRADLE_INIT
 
 # ---------- 5. 自检 ----------
+RUN set -eu; for kit in "$QT_ROOT_DIR" "/opt/Qt/$QT_VERSION/android_arm64_v8a" "/opt/Qt-arm64/$QT_VERSION/gcc_arm64"; do \
+        for module in QtQuick3D/AssetUtils QtQuick3D/Physics QtQuick3D/Particles3D QtQuick/Particles QtQuick/Timeline QtQuick/VectorImage QtWebSockets; do \
+            test -f "$kit/qml/$module/qmldir"; \
+        done; \
+        ls "$kit"/plugins/assetimporters/*assimp*.so "$kit"/plugins/imageformats/*qwebp*.so; \
+    done
 # 关键点：必须验证 Qt 自带工具的运行时库齐全，否则缺失要等到 FreeKill 配置阶段才暴露
 # （例如 qmlimportscanner 缺 libglib-2.0.so.0 会直接 abort）。
 # qmlimportscanner 不支持 --help（会返回非零），因此用 ldd 检查动态库是否可解析。

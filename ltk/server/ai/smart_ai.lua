@@ -451,16 +451,19 @@ function SmartAI:handleAskForUseCard(data)
           self:selectCard(id, true)
           return self:doOKButton()
         end
+      else
+        return ""
       end
     else
-      if to and self:isFriend(to) then
+      if from and to and self:isEnemy(from) and self:isFriend(to) then
         for _, id in ipairs(card_ids) do
           self:selectCard(id, true)
           return self:doOKButton()
         end
+      else
+        return ""
       end
     end
-    return ""
   elseif pattern:startsWith("peach") then
     local to = prompt:startsWith("#AskForPeachesSelf") and self.player.id or prompt:split(":")[2]
     if to then
@@ -470,45 +473,47 @@ function SmartAI:handleAskForUseCard(data)
           self:selectCard(cd, true)
           return self:doOKButton()
         end
+      else
+        return ""
       end
+    else
+      return ""
     end
-    return ""
   end
 
   local skill_ai_list = {}
   for _, id in ipairs(card_ids) do
     local cd = Fk:getCardById(id)
-    local ai = fk.ai_skills[cd.skill.name]
+    local ai = self:findStrategyOfSkill(AI.CardSkillStrategy, cd.skill.name)
     if ai then
       table.insertIfNeed(skill_ai_list, ai)
     end
   end
   for _, sname in ipairs(self:getEnabledSkills()) do
-    local ai = fk.ai_skills[sname]
+    local ai = self:findStrategyOfSkill(AI.ActiveStrategy, sname)
     if ai then
       table.insertIfNeed(skill_ai_list, ai)
     end
   end
   if self._debug then
     verbose(1, "======== %s: 开始计算出牌阶段 ========", tostring(self))
-    verbose(1, "待选技能：[%s]", table.concat(table.map(skill_ai_list, function(ai) return ai.skill.name end), ", "))
+    verbose(1, "待选技能：[%s]", table.concat(table.map(skill_ai_list, function(ai) return ai.skill_name end), ", "))
   end
 
   local value_func = function(ai)
     if not ai then return -500 end
-    local val = ai:getEstimatedBenefit(self)
-    return val or 0
+    return ai.use_priority or ai.use_value or 0
   end
 
   local best_ret, best_val = "", -100000
   for _, ai, val in fk.sorted_pairs(skill_ai_list, value_func) do
     if self._debug then
-      verbose(1, "[*] 考虑 %s (预估收益%g)", ai.skill.name, val)
+      verbose(1, "[*] 考虑 %s (预估收益%g)", ai.skill_name, val)
     end
-    self:selectSkill(ai.skill.name, true)
-    local ret, real_val = ai:think(self)
+    self:selectSkill(ai.skill_name, true)
+    local ret, real_val = ai:makeReply(self)
     if self._debug then
-      verbose(1, "%s: 思考结果是%s, 收益是%s", ai.skill.name, json.encode(ret), json.encode(real_val))
+      verbose(1, "%s: 思考结果是%s, 收益是%s", ai.skill_name, json.encode(ret), json.encode(real_val))
     end
     real_val = real_val or -100000
     -- if ret and ret ~= "" then return ret end

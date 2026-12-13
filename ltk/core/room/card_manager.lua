@@ -151,11 +151,16 @@ function CardManager:applyMoveInfo(data, info)
   end
 
   if pile then
-    local putIndex = data.drawPilePosition or 1
+    local defaultIndex = 1
+    if data.toArea ~= Card.DrawPile then
+      defaultIndex = #pile + 1
+    end
+
+    local putIndex = data.drawPilePosition or defaultIndex
     if putIndex == -1 then
       putIndex = #pile + 1
     elseif putIndex < 1 or putIndex > #pile + 1 then
-      putIndex = 1
+      putIndex = defaultIndex
     end
     table.insert(toAreaIds, putIndex, info.cardId)
   else

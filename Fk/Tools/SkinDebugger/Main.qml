@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import "../../Files" as Files
 import QtQuick.Window
 import Qt5Compat.GraphicalEffects
 import Qt.labs.folderlistmodel
@@ -268,7 +269,13 @@ ApplicationWindow {
         id: fileDialog
         title: root.dialogPurpose === "atlas" ? "选择当前层的 .atlas 图集" : "选择当前层的骨骼文件"
         nameFilters: root.dialogPurpose === "atlas" ? ["Spine 图集 (*.atlas)"] : ["Spine 骨骼 (*.skel *.json)"]
-        onAccepted: {
+    }
+    Files.Picker {
+        id: skinPicker
+        nativeDialog: fileDialog
+        purpose: root.dialogPurpose
+        onFailed: (error) => root.message = error
+        onChosen: function(selectedFile) {
             if (root.dialogPurpose === "atlas") root.adjust({atlas: String(selectedFile)});
             else root.loadSkeleton(String(selectedFile), root.selected, true);
         }
@@ -276,9 +283,13 @@ ApplicationWindow {
     FolderDialog {
         id: folderDialog
         title: "选择包含骨骼、图集与 PNG 的文件夹"
-        onAccepted: {
-            root.loadFolder(selectedFolder);
-        }
+    }
+    Files.Picker {
+        id: folderPicker
+        nativeDialog: folderDialog
+        purpose: "skin"
+        onFailed: (error) => root.message = error
+        onChosen: (folder) => root.loadFolder(folder)
     }
     FolderListModel {
         id: folderFiles
@@ -318,7 +329,7 @@ ApplicationWindow {
                 Label { text: "导入 → 拖动与缩放 → 复制到皮肤配置"; color: "#a6b8d0"; font.pixelSize: 12 }
             }
             Item { Layout.fillWidth: true }
-            ActionButton { text: "选择皮肤文件夹"; onClicked: folderDialog.open() }
+            ActionButton { text: "选择皮肤文件夹"; onClicked: folderPicker.open() }
             ActionButton {
                 text: "打开谋庞统示例"
                 onClicked: {
@@ -375,8 +386,8 @@ ApplicationWindow {
                     }
                 }
                 RowLayout {
-                    ActionButton { text: "打开骨骼"; Layout.fillWidth: true; onClicked: { root.dialogPurpose = "skeleton"; fileDialog.open(); } }
-                    ActionButton { text: "指定图集"; Layout.fillWidth: true; onClicked: { root.dialogPurpose = "atlas"; fileDialog.open(); } }
+                    ActionButton { text: "打开骨骼"; Layout.fillWidth: true; onClicked: { root.dialogPurpose = "skeleton"; skinPicker.open(); } }
+                    ActionButton { text: "指定图集"; Layout.fillWidth: true; onClicked: { root.dialogPurpose = "atlas"; skinPicker.open(); } }
                 }
                 Label { text: "骨骼路径"; color: "#9eafc8" }
                 TextField {

@@ -125,6 +125,15 @@ function ServerPlayerBase:reconnect()
   end
 end
 
+local player_state_names = {
+  [fk.Player_Online] = "online",
+  [fk.Player_Trust] = "trust",
+  [fk.Player_Run] = "run",
+  [fk.Player_Leave] = "leave",
+  [fk.Player_Robot] = "robot",
+  [fk.Player_Offline] = "offline",
+}
+
 function ServerPlayerBase:serialize()
   local klass = self.class.super --[[@as Base.Player]]
   local o = klass.serialize(self)
@@ -141,6 +150,7 @@ function ServerPlayerBase:serialize()
     sp:getTotalGameTime(),
     game_data,
   }
+  o.net_state = player_state_names[sp:getState()] or "invalid"
   return o
 end
 
@@ -233,6 +243,22 @@ function ServerPlayerBase:getGlobalSaveState(key)
     fk.qWarning("Failed to decode global save data: " .. result)
     return {}
   end
+end
+
+local SaveTable = require "server.save_table"
+
+--- 绑定当前玩家当前游戏模式的扩展存档表。
+---@param schema SaveSchema
+---@return SaveTable
+function ServerPlayerBase:saveTable(schema)
+  return SaveTable.new(self._splayer, self.room, "mode", schema)
+end
+
+--- 绑定玩家跨模式的扩展存档表。
+---@param schema SaveSchema
+---@return SaveTable
+function ServerPlayerBase:globalSaveTable(schema)
+  return SaveTable.new(self._splayer, self.room, "player", schema)
 end
 
 return ServerPlayerBase

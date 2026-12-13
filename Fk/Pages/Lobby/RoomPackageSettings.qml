@@ -247,7 +247,8 @@ Flickable {
               text: name
               checked: pkg_enabled
 
-              onCheckedChanged: {
+              // 必须用 onClicked：onCheckedChanged 会被“全选/反选”等程序性改动触发
+              onClicked: {
                 if (loading) return;
                 const packs = Config.curScheme.banCardPkg;
                 if (checked) {
@@ -257,6 +258,8 @@ Flickable {
                   packs.push(orig_name);
                 }
                 Ltk.updatePackageEnable(orig_name, checked);
+                cpacklist.setProperty(index, "pkg_enabled", checked);
+                checked = Qt.binding(() => pkg_enabled); // 恢复绑定，让“全选/反选”能刷新勾选
                 Config.curSchemeChanged();
               }
             }
@@ -504,20 +507,7 @@ Flickable {
       allowedCard.push(orig);
     }
 
-    if (Config.curScheme.banCardPkg.length === 0) {
-      let visibleCount = 0;
-      for (orig of allowedCard) {
-        if (visibleCount >= 2) {
-          Config.curScheme.banCardPkg.push(orig);
-          Ltk.updatePackageEnable(orig, false);
-        } else {
-          Ltk.updatePackageEnable(orig, true);
-        }
-        visibleCount++;
-      }
-      Config.curSchemeChanged();
-    }
-
+    // 卡牌包默认全部启用，勾选状态完全由玩家方案的 banCardPkg 决定
     for (orig of allowedCard) {
       cpacklist.append({
         name: Lua.tr(orig),

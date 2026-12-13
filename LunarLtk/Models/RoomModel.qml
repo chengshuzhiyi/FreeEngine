@@ -162,6 +162,10 @@ QtObject {
       state = "leave";
     }
     model.netstate = state;
+    // 初始主视角被托管时收起请求UI，避免视角切到被控制者后仍能继续操作。
+    if (state === "trust" && id === dashboardId && !Config.observing && !Config.replaying) {
+      deActivate();
+    }
   }
 
   function arrangeSeats(_, order) {
@@ -283,6 +287,14 @@ QtObject {
       if (fromModel) {
         const i = fromModel.findIndex(e => e.uniqueId === id);
         if (i !== -1) card = fromModel.splice(i, 1)[0];
+      }
+      // 弃牌堆复用的是旧牌面，移牌前的 SetCardMark 不会更新它。
+      if (card && move.fromArea === Ltk.Card.DiscardPile &&
+          move.toArea === Ltk.Card.PlayerHand && move.to === Cpp.self.id) {
+        const marks = [];
+        for (const { k, v } of Ltk.getCardData(id).mark ?? [])
+          Ltk.setMark(marks, k, v);
+        card.marks = marks;
       }
       return card || Ltk.createCardModel(id, { known: !!data[id.toString()] });
     });
@@ -474,6 +486,7 @@ QtObject {
       prompt,
       size,
       areaCapacities: capacities,
+      freeArrange: is_free ?? false,
       areaLimits: limits,
       areaNames: names,
       pattern: pattern,

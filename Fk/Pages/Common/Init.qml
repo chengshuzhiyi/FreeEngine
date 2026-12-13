@@ -165,6 +165,15 @@ W.PageBase {
 
         Text {
           anchors.verticalCenter: parent.verticalCenter
+          text: qsTr("网页")
+          color: "#1A73E8"
+          font.pixelSize: 16
+          font.underline: true
+          W.TapHandler { onTapped: App.openWeb() }
+        }
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
           text: qsTr("FreeKill") + " v" + Cpp.version
           font.pixelSize: 16
           font.bold: true
@@ -382,6 +391,9 @@ W.PageBase {
           _mode: data.gameModeConf ?? gameModeConf,
           disabledPack: boardgameName === "lunarltk" ? disabledPack : [],
           disabledGenerals: boardgameName === "lunarltk" ? disabledGenerals : [],
+          // 仅传白名单包名，整包禁用已由 disabledPack 表示。
+          generalWhitelistPacks: boardgameName === "lunarltk"
+            ? Object.keys(Config.curScheme.banPkg).filter(p => Config.curScheme.banPkg[p].length > 0) : [],
           _quickStart: Cpp.quickStartConfig,
         }
       ]);

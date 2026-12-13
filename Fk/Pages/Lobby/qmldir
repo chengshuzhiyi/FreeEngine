@@ -16,6 +16,13 @@ BanGeneralSetting 1.0 BanGeneralSetting.qml
 # 弹窗：个人设置
 EditProfile 1.0 EditProfile.qml
 UserInfo 1.0 UserInfo.qml
+ModeStatistics 1.0 ModeStatistics.qml
+GeneralHighlights 1.0 GeneralHighlights.qml
+PlayerHome 1.0 PlayerHome.qml
+ProfileSignature 1.0 ProfileSignature.qml
+ProfileArt 1.0 ProfileArt.qml
+OnlinePlayers 1.0 OnlinePlayers.qml
+ProfilePicker 1.0 ProfilePicker.qml
 BGSetting 1.0 BGSetting.qml
 AudioSetting 1.0 AudioSetting.qml
 ControlSetting 1.0 ControlSetting.qml

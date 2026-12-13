@@ -1,91 +1,139 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
-
 import Fk
-import Fk.Widgets as W
+import Fk.Components.Settings as S
 
-W.PreferencePage {
-  groupWidth: width * 0.8
+S.Page {
+  id: page
 
-  Text {
-    text: Lua.tr("No available UI package")
-    font.bold: true
-    color: '#979797'
-    font.pixelSize: 30
-    visible: boardGameUI.visibleBoardgames.length === 0
+  // Keep the entire lookup inside Lua. No game name is interpolated into source.
+  readonly property var choices: Array.from(Lua.ev(`(function()
+    local out = {}
+    local packages = Fk:listUIPackages() or {}
+    for name in pairs(Fk.boardgames) do
+      local options = packages[name]
+      if options and #options > 0 then
+        table.sort(options)
+        table.insert(out, { name = name, packages = options })
+      end
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+  end)()`) || [])
+
+  S.StylePicker {}
+
+  S.Panel {
+    title: Lua.tr("Language")
+    symbol: "language"
+    gap: 8
+    Flow {
+      Layout.fillWidth: true
+      spacing: 8
+      Repeater {
+        model: [
+          { code: "zh_CN", label: "简体中文" },
+          { code: "en_US", label: "English" },
+          { code: "vi_VN", label: "Tiếng Việt" }
+        ]
+        S.Button {
+          required property var modelData
+          objectName: "language_" + modelData.code
+          text: modelData.label
+          primary: Config.language === modelData.code
+          symbol: primary ? "check" : ""
+          onClicked: Config.language = modelData.code
+        }
+      }
+    }
+    Text {
+      Layout.fillWidth: true
+      text: Lua.tr("Restart to apply the language change.")
+      font.pixelSize: 13
+      color: S.Theme.muted
+      wrapMode: Text.Wrap
+    }
   }
 
-  W.PreferenceGroup {
-    id: boardGameUI
-    property list<string> visibleBoardgames: []
+  S.Panel {
     title: Lua.tr("Game UI settings")
+    symbol: "grid"
+    gap: 9
+    Rectangle {
+      visible: !page.choices.length
+      Layout.fillWidth: true
+      implicitHeight: 94
+      color: S.Theme.wash
+      radius: 7
+      Image {
+        anchors.fill: parent
+        fillMode: Image.PreserveAspectCrop
+        horizontalAlignment: Image.AlignRight
+        source: S.Theme.panorama
+      }
+      Row {
+        x: 20
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 10
+        S.Icon { name: "check"; size: 22; color: S.Theme.lightGold }
+        Text {
+          text: Lua.tr("Built-in interface")
+          color: "#ffffff"
+          font.pixelSize: 16
+          font.weight: Font.DemiBold
+        }
+      }
+    }
+    Text {
+      Layout.fillWidth: true
+      text: page.choices.length ? Lua.tr("Your selection takes effect when you enter a room.")
+            : Lua.tr("No additional interfaces installed. The built-in interface is active.")
+      color: S.Theme.muted
+      font.pixelSize: 14
+      wrapMode: Text.Wrap
+    }
     Repeater {
-      id: currentRepeater
-      model: getBoardGames()
-
-      W.ComboRow {
-        id: selfCombo
-        title: Lua.tr(modelData)
-        textRole: "translation"
-        property list<string> uipaks: currentRepeater.getUIPackagesByBoardGame(modelData)
-        visible: uipaks.length > 1
-        model: ListModel {
-          id: boardgameListModel
-          Component.onCompleted: {
-            for (let i = 0; i < uipaks.length; i++) {
-              boardgameListModel.append( {name: uipaks[i], translation: Lua.tr(uipaks[i])} )
-            }
-            if (uipaks.length > 1) {
-              boardGameUI.visibleBoardgames.push(modelData)
+      model: page.choices
+      ColumnLayout {
+        id: game
+        required property var modelData
+        readonly property var options: ["default", ...modelData.packages]
+        readonly property string current: Config.enabledUIPackages[modelData.name] || "default"
+        Layout.fillWidth: true
+        spacing: 10
+        S.Divider {}
+        Text {
+          Layout.fillWidth: true
+          text: Lua.tr(game.modelData.name)
+          textFormat: Text.PlainText
+          color: S.Theme.ink
+          font.pixelSize: 15
+          font.weight: Font.Medium
+          wrapMode: Text.Wrap
+        }
+        Flow {
+          Layout.fillWidth: true
+          spacing: 8
+          Repeater {
+            model: game.options
+            S.Button {
+              required property string modelData
+              width: Math.min(implicitWidth, game.width)
+              text: Lua.tr(modelData)
+              hint: text
+              primary: modelData === (game.options.includes(game.current) ? game.current : "default")
+              symbol: primary ? "check" : ""
+              onClicked: {
+                const next = Object.assign({}, Config.enabledUIPackages)
+                next[game.modelData.name] = modelData
+                Config.enabledUIPackages = next
+              }
             }
           }
         }
-
-        onCurrentValueChanged: {
-          if (currentValue !== undefined) {
-            Config.enabledUIPackages[modelData] = currentValue.name;
-          }  
-        }
-
-        Component.onCompleted: {
-          let index = 0
-          const config_ui = Config.enabledUIPackages[modelData] || "default"
-          if (config_ui !== "default") {
-            selfCombo.setCurrentIndex(uipaks.indexOf(config_ui))
-          } else {
-            selfCombo.setCurrentIndex(0)
-          }
-        }
-      }
-
-      function getBoardGames() {
-        return Lua.evaluate(`(function()
-          local names = {}
-          for k, v in pairs(Fk.boardgames) do
-            table.insertIfNeed(names, k)
-          end
-          return names
-        end)()`)
-      }
-
-      function getUIPackagesByBoardGame(boardgame) {
-        let list = Lua.evaluate(`(function()
-          local list = Fk:listUIPackages() or {}
-          return json.encode(list["${boardgame}"] or {})
-        end)()`);
-        let _list = JSON.parse(list);
-        _list.splice(0, 0, "default");
-        return _list
-      }
-
-      function isRowVisible(name) {
-        return Lua.evaluate(`(function()
-          return #(Fk:listUIPackages()["${name}"] or {}) > 0
-        end)()`);
       }
     }
   }

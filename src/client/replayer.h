@@ -12,6 +12,7 @@ public:
   ~Replayer();
 
   int getDuration() const;
+  bool isValid() const { return !pairs.isEmpty() && !origPlayerInfo.isEmpty(); }
   qreal getSpeed();
 
 signals:

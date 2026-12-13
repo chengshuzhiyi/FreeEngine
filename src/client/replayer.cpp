@@ -5,6 +5,7 @@
 #include "client/clientplayer.h"
 #include "core/util.h"
 #include "core/c-wrapper.h"
+#include <QtEndian>
 
 Replayer::Replayer(QObject *parent, const QString &filename) :
   QThread(parent), fileName(filename), roomSettings(""), origPlayerInfo(""),
@@ -12,15 +13,13 @@ Replayer::Replayer(QObject *parent, const QString &filename) :
 {
   setObjectName("Replayer");
 
-  auto s = filename;
-#ifdef Q_OS_WIN
-  if (s.startsWith("file:///"))
-    s.replace(0, 8, "file://");
-#endif
-  QFile file(QUrl(s).path());
-  file.open(QIODevice::ReadOnly);
-  QByteArray raw = file.readAll();
-  file.close();
+  const QUrl url(filename);
+  // Keep Android content:// authorities and plain paths containing # or %.
+  QFile file(url.isLocalFile() ? url.toLocalFile() : filename);
+  if (!file.open(QIODevice::ReadOnly)) return;
+  constexpr int limit = 64 * 1024 * 1024;
+  const QByteArray raw = file.read(limit + 1);
+  if (raw.size() > limit) return;
   loadRawData(raw);
 }
 
@@ -31,11 +30,14 @@ Replayer::Replayer(QObject *parent, int id) :
   setObjectName("Replayer");
   auto result = ClientInstance->database().select(QString(
     "SELECT hex(recording) as r FROM myGameRecordings WHERE id = %1;").arg(id));
+  if (result.isEmpty()) return;
   auto raw = QByteArray::fromHex(result[0]["r"].toLatin1());
   loadRawData(raw);
 }
 
 void Replayer::loadRawData(const QByteArray &raw) {
+  if (raw.size() < 5 || qFromBigEndian<quint32>(raw.constData()) > 256u * 1024 * 1024)
+    return;
   auto data = qUncompress(raw);
 
   auto doc = QCborValue::fromCbor(data);
@@ -53,12 +55,17 @@ void Replayer::loadRawData(const QByteArray &raw) {
   roomSettings = arr[2].toByteArray();
   recordType = arr[5].toByteArray();
 
-  for (auto v : arr) {
+  auto playerInfoRaw = arr[3].toByteArray();
+  auto playerInfo = QCborValue::fromCbor(playerInfoRaw).toArray();
+  if (roomSettings.isEmpty() || playerInfo.size() < 3) return;
+  for (qsizetype i = 10; i < arr.size(); ++i) {
+    auto v = arr.at(i);
     if (!v.isArray()) {
       continue;
     }
 
     auto a = v.toArray();
+    if (a.size() < 4 || !a[0].isInteger() || !a[1].isBool() || !a[2].isByteArray()) continue;
     Pair *pair = new Pair;
     pair->elapsed = a[0].toInteger();
     pair->isRequest = a[1].toBool();
@@ -67,12 +74,11 @@ void Replayer::loadRawData(const QByteArray &raw) {
     pairs << pair;
   }
 
+  if (pairs.isEmpty()) return;
   connect(this, &Replayer::command_parsed, this, [](const QByteArray &c, const QByteArray &j) {
     ClientInstance->callLua(c, j);
   });
 
-  auto playerInfoRaw = arr[3].toByteArray();
-  auto playerInfo = QCborValue::fromCbor(playerInfoRaw).toArray();
   auto self = ClientInstance->getSelf();
   origPlayerInfo = QCborArray({
     self->getId(), self->getScreenName(), self->getAvatar()
@@ -90,6 +96,7 @@ Replayer::~Replayer() {
 }
 
 int Replayer::getDuration() const {
+  if (!isValid()) return 0;
   qint64 ret = (pairs.last()->elapsed - pairs.first()->elapsed) / 1000.0;
   return (int)ret;
 }
@@ -148,7 +155,7 @@ void Replayer::run() {
   qint64 last = 0;
   qint64 start = 0;
 
-  if (roomSettings == "") {
+  if (!isValid()) {
     emit ClientInstance->toast_message("Invalid replay file.");
     deleteLater();
     return;

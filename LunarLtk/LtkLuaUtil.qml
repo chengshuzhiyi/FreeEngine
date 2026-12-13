@@ -613,6 +613,7 @@ QtObject {
         skelType: skin.files.includes(skin.body + ".skel") ? ".skel" : ".json",
         bgScale: extraData.bg_scale ?? (extraData.scale ?? 1),
         bodyScale: extraData.body_scale ?? (extraData.scale ?? 1),
+        bodyRotation: extraData.body_rotation ?? 0,
         frontScale: extraData.front_scale ?? (extraData.scale ?? 1),
         bgXOffset: extraData.bg_x_offset ?? (extraData.x_offset ?? 0.5),
         bgYOffset: extraData.bg_y_offset ?? (extraData.y_offset ?? 0.5),

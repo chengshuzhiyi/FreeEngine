@@ -62,7 +62,7 @@ local callRpc = function(method, params)
     elseif packet[jsonrpc.key_error] then
       local errmsg = ("method=%s params=%s ec=%d msg=%s"):format(
         method,
-        json.encode(params),
+        (method == "SaveTable_request" and "[save table]" or json.encode(params)),
         packet[jsonrpc.key_error][jsonrpc.key_error_code],
         packet[jsonrpc.key_error][jsonrpc.key_error_message]
       )
@@ -219,6 +219,10 @@ local _Task_decreaseRefCount = function(self)
   callRpc("Task_decreaseRefCount", { self.id })
 end
 
+local function saveTableRequest(self, scope, payload)
+  return callRpc("SaveTable_request", { self.connId or self.id, scope, payload })
+end
+
 local _Task_saveGlobalState = function(self, key, jsonData)
   local ret, err = callRpc("Task_saveGlobalState", { self.id, tostring(key), tostring(jsonData) })
   if err ~= nil then
@@ -264,6 +268,7 @@ local _Task_MT = {
 
     delay = _Task_delay,
     decreaseRefCount = _Task_decreaseRefCount,
+    saveTableRequest = saveTableRequest,
     saveGlobalState = _Task_saveGlobalState,
     getGlobalSaveState = _Task_getGlobalSaveState,
     savePlayerGlobalState = _Task_savePlayerGlobalState,
@@ -276,6 +281,7 @@ fk.Task = function(t)
   return setmetatable({
     id = t.id,
     taskType = t.taskType,
+    saveTables = t.saveTables,
     data = t.data,
   }, _Task_MT)
 end
@@ -397,6 +403,7 @@ local _ServerPlayer_MT = {
 
     saveState = _ServerPlayer_saveState,
     getSaveState = _ServerPlayer_getSaveState,
+    saveTableRequest = saveTableRequest,
     saveGlobalState = _ServerPlayer_saveGlobalState,
     getGlobalSaveState = _ServerPlayer_getGlobalSaveState,
   }, _Player_MT),
@@ -405,6 +412,7 @@ local _ServerPlayer_MT = {
 fk.ServerPlayer = function(t)
   return setmetatable({
     connId = t.connId,
+    saveTables = t.saveTables,
 
     id = t.id,
     screenName = t.screenName,
@@ -527,6 +535,9 @@ local _Room_MT = {
 
     updatePlayerWinRate = _Room_updatePlayerWinRate,
     updateGeneralWinRate = _Room_updateGeneralWinRate,
+    recordProfileGeneral = os.getenv("FK_PROFILE_GENERALS") == "1" and function(self, id, mode, general, result)
+      callRpc("Room_recordProfileGeneral", { self.id, id, mode, general, result })
+    end or nil,
     gameOver = _Room_gameOver,
     setRequestTimer = _Room_setRequestTimer,
     destroyRequestTimer = _Room_destroyRequestTimer,
@@ -542,6 +553,7 @@ local _Room_MT = {
     addNpc = _Room_addNpc,
     removeNpc = _Room_removeNpc,
 
+    saveTableRequest = saveTableRequest,
     saveGlobalState = _Room_saveGlobalState,
     getGlobalSaveState = _Room_getGlobalSaveState,
     invitePlayer = _Room_invitePlayer,
@@ -565,6 +577,7 @@ fk.Room = function(t)
     id = t.id,
     players = fk.QList(players),
     ownerId = t.ownerId,
+    saveTables = t.saveTables,
     --[[ mut ]] observers = fk.QList(observers),
     timeout = t.timeout,
 

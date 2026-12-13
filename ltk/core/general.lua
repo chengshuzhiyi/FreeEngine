@@ -175,10 +175,13 @@ function General:getSkillNameList(include_lord, include_related)
   for _, skill in ipairs(skills) do
     if include_lord or not skill:hasTag(Skill.Lord) then
       table.insertIfNeed(ret, skill.name)
-      if include_related then
+      if include_related and skill.skeleton then
         table.insertTableIfNeed(ret, skill.skeleton.related_skills)
         for _, rs in ipairs(skill.skeleton.related_skills) do -- 最多两层相关技能
-          table.insertTableIfNeed(ret, Fk.skill_skels[rs].related_skills)
+          local skel = Fk.skill_skels[rs]
+          if skel then
+            table.insertTableIfNeed(ret, skel.related_skills)
+          end
         end
       end
     end

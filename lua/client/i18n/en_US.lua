@@ -1,6 +1,16 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 
 Fk:loadTranslationTable({
+  -- Player settings
+  ["Player settings"] = "Settings",
+  ["Userinfo Settings"] = "Profile",
+  ["BG Settings"] = "Backgrounds",
+  ["Control Settings"] = "Gameplay",
+  ["Audio Settings"] = "Audio",
+  ["UI settings"] = "Interface",
+  ["Game UI settings"] = "Game interface",
+  ["PackSyncRemoveConfirm"] = "Remove pack %1? You will need to download it again for rooms that use it.",
+
   -- Lobby
   ["Room List"] = "Room List (currently have %1 rooms)",
   -- ["Enter"] = "进入",

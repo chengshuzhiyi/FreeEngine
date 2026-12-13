@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import "../../Files" as Files
 
 import Fk
 import Fk.Components.Common
@@ -49,8 +50,7 @@ Item {
           anchors.topMargin: 12
           Text {
             text: {
-              const win = winner.split("+").indexOf(role) !== -1;
-              const winStr = win ? Lua.tr("Game Win") : Lua.tr("Game Lose");
+              const winStr = Lua.tr(resultKey);
               return "<b>" + Lua.tr(_general) + "</b> " + Lua.tr(role)
                    + " " + winStr;
             }
@@ -150,10 +150,8 @@ Item {
             enabled: list.currentIndex !== -1
             Layout.fillWidth: true
             onClicked: {
-              Config.observing = true;
-              Config.replaying = true;
               const mdata = model.get(list.currentIndex);
-              Backend.playRecord("recording/" + mdata.fileName);
+              root.startReplay("recording/" + mdata.fileName);
             }
           }
 
@@ -179,7 +177,7 @@ Item {
           text: Lua.tr("Replay from File")
           Layout.fillWidth: true
           onClicked: {
-            fdialog.open();
+            picker.open();
           }
         }
       }
@@ -189,12 +187,36 @@ Item {
   FileDialog {
     id: fdialog
     nameFilters: ["FK Rep Files (*.fk.rep)"];
-    onAccepted: {
-      Config.observing = true;
-      Config.replaying = true;
-      let str = selectedFile.toString(); // QUrl -> string
-      Backend.playRecord(str);
+  }
+  Files.Picker {
+    id: picker
+    purpose: "replay"
+    nativeDialog: fdialog
+    onChosen: (file) => root.startReplay(file.toString())
+    onFailed: (message) => App.showToast(message)
+  }
+
+  function startReplay(file) {
+    Config.observing = true
+    Config.replaying = true
+    if (Backend.playRecord(file) === false) {
+      Config.observing = false
+      Config.replaying = false
+      App.showToast(qsTr("录像无法读取或格式不正确，请选择有效的 .fk.rep 文件。"))
     }
+  }
+
+  function replayResult(result, role, winner) {
+    // Bookmarks use the same result as GameDataOverview, even for ID-based winners.
+    switch (Number(result)) {
+    case 1: return "Game Win";
+    case 2: return "Game Lose";
+    case 3: return "Game Draw";
+    }
+    if (!winner) return "Game Draw";
+    // A standalone file has no reliable link to the player who recorded it.
+    if (/^-?\d+(\+-?\d+)*$/.test(winner) || !role || role === "unknown") return "unknown";
+    return winner.split("+").includes(role) ? "Game Win" : "Game Lose";
   }
 
   function updateList() {
@@ -207,7 +229,9 @@ Item {
       // s: <time>.<screenName>.<mode>.<general>.<role>.<winner>.fk.rep
       const [t, name, mode, general, role, winner] = d;
       const safeFileName = s.replace(/'/g, "''");
-      const query = Cpp.sqlquery(`SELECT * FROM starredRecording WHERE replay_name = '${safeFileName}';`)[0] ?? {};
+      const query = Cpp.sqlquery(`SELECT s.*, d.result FROM starredRecording AS s
+        LEFT JOIN myGameData AS d ON d.id = s.id
+        WHERE s.replay_name = '${safeFileName}';`)[0] ?? {};
       if (query.id === "#null") {
         query.id = null;
       } else {
@@ -223,7 +247,7 @@ Item {
         gameMode: mode,
         _general: general,
         role: role,
-        winner,
+        resultKey: replayResult(query.result, role, winner),
         query,
       })
     });

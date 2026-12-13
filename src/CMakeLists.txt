@@ -213,6 +213,13 @@ if (NOT DEFINED FK_SERVER_ONLY)
     Qt6::ShaderTools
     Qt6::GuiPrivate
   )
+  if (TARGET Qt6::WebView AND (WIN32 OR ANDROID))
+    list(APPEND QT_LIB Qt6::WebView)
+    add_compile_definitions(FK_HAS_WEBVIEW)
+  endif()
+  if (TARGET Qt6::WebSockets)
+    list(APPEND QT_LIB Qt6::WebSockets)
+  endif()
 endif()
 
 if (WIN32)

@@ -158,6 +158,23 @@ if [ -z "${APK_PATH:-}" ] || [ ! -f "$APK_PATH" ]; then
   echo '[x] 未找到构建出的 APK' >&2
   exit 1
 fi
+# androiddeployqt 会扫描项目中的 test/qt-addons/main.qml，包括仅拓展包使用的 import。
+# 检查最终 APK，防止只装了 SDK 而漏打 QML 插件或运行时加载的导入器。
+if [ -f "$QT_ROOT_DIR/qml/QtQuick3D/Physics/qmldir" ]; then
+  apk_files=$(unzip -Z1 "$APK_PATH")
+  for plugin in qml_QtQuick3D_qquick3dplugin qml_QtQuick3D_AssetUtils_qtquick3dassetutilsplugin \
+      qml_QtQuick3D_Physics_qquick3dphysicsplugin qml_QtQuick3D_Particles3D_qtquick3dparticles3dplugin \
+      qml_QtQuick_Timeline_qtquicktimelineplugin qml_QtQuick_Particles_particlesplugin \
+      qml_QtQuick_VectorImage_qquickvectorimageplugin plugins_assetimporters_assimp plugins_imageformats_qwebp; do
+    case "$apk_files" in
+      *"/lib${plugin}_arm64-v8a.so"*) ;;
+      *) echo "[x] APK 缺少 Qt 插件 $plugin" >&2; exit 1 ;;
+    esac
+  done
+else
+  echo '[!] 当前 Android SDK 未安装整套 Qt 扩展，请更新构建镜像' >&2
+fi
+bash "$SOURCE_DIR/distro/android/check-web.sh" "$APK_PATH"
 cp "$APK_PATH" "$ROOT_DIR/FreeKill-unsigned.apk"
 rm -f "$SOURCE_DIR/CMakeLists.txt.bak"
 echo "[*] 构建完成！输出文件：$ROOT_DIR/FreeKill-unsigned.apk"

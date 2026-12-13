@@ -8,17 +8,16 @@
 # 可用环境变量：
 #   QT_VERSION        默认 6.10.3
 #   QT_HOST_ARCH      桌面架构，默认 linux_gcc_64
-#   QT_ANDROID_ARCH   Android 架构，默认 android_arm64-v8a
+#   QT_ANDROID_ARCH   Android 架构，默认 android_arm64_v8a
 #
-# 只装 qtbase / qtdeclarative / qttools 及其必需附加模块（multimedia / 5compat /
-# shadertools / svg / icu / translations），跳过 webengine 等数百 MB 的无用模块。
+# 包括拓展包动态导入的 3D、时间轴和图片格式模块。
 set -eu
 
 TARGET=${1:?用法: install-qt.sh <desktop|android> <安装根目录>}
 QT_DIR=${2:?缺少安装根目录}
 
 QT_VERSION=${QT_VERSION:-6.10.3}
-QT_ANDROID_ARCH=${QT_ANDROID_ARCH:-android_arm64-v8a}
+QT_ANDROID_ARCH=${QT_ANDROID_ARCH:-android_arm64_v8a}
 
 # 桌面架构：aqt 的 kit 名为 linux_gcc_64 / linux_gcc_arm64
 if [ -z "${QT_HOST_ARCH:-}" ]; then
@@ -59,8 +58,17 @@ case "$TARGET" in
     ;;
 esac
 
-# 已装过就跳过，配合 docker.volumes 缓存可让后续构建秒过
-if [ -f "$TARGET_DIR/lib/cmake/Qt6/Qt6Config.cmake" ]; then
+# 旧镜像已有 Qt6Config.cmake，但可能缺少拓展包依赖。
+fk_qt_ready() {
+  for module in Qt6 Qt6Quick3D Qt6Quick3DPhysics Qt6QuickTimeline Qt6WebSockets; do
+    [ -f "$TARGET_DIR/lib/cmake/$module/${module}Config.cmake" ] || return 1
+  done
+  for webp in "$TARGET_DIR"/plugins/imageformats/*qwebp*.so; do
+    [ -f "$webp" ] && return 0
+  done
+  return 1
+}
+if fk_qt_ready; then
   echo "[*] Qt $QT_VERSION $TARGET 已存在，跳过安装：$TARGET_DIR"
   exit 0
 fi
@@ -81,22 +89,18 @@ echo "[+] 安装 Qt $QT_VERSION $TARGET（$ARCH）到 $QT_DIR"
 #   icu            Qt6 运行时强依赖，缺了会启动崩溃
 #   qttools        lrelease / LinguistTools（翻译文件）
 #   qttranslations Qt 自身控件的中文翻译
-# Android 目标额外需要 android_arm64_v8a 的预编译产物
-if [ "$TARGET" = "android" ]; then
-  AQT_ARCHIVES="qtbase qtdeclarative qtshadertools qtmultimedia qt5compat qtsvg icu qttools qttranslations"
-else
-  AQT_ARCHIVES="qtbase qtdeclarative qtshadertools qtmultimedia qt5compat qtsvg icu qttools qttranslations"
-fi
+AQT_MODULES="qtmultimedia qt5compat qtshadertools qtquick3d qtquick3dphysics qtquicktimeline qtimageformats qtwebsockets"
+AQT_ARCHIVES="qtbase qtdeclarative qtsvg icu qttools qttranslations $AQT_MODULES"
 
 # shellcheck disable=SC2086
 aqt install-qt "$AQT_HOST" "$TARGET" "$QT_VERSION" "$ARCH" \
-  -m qtmultimedia qt5compat qtshadertools \
+  -m $AQT_MODULES \
   --archives $AQT_ARCHIVES \
   --timeout 3600 \
   -O "$QT_DIR"
 
-if [ ! -f "$TARGET_DIR/lib/cmake/Qt6/Qt6Config.cmake" ]; then
-  echo "[x] Qt 安装后仍找不到 $TARGET_DIR/lib/cmake/Qt6/Qt6Config.cmake" >&2
+if ! fk_qt_ready; then
+  echo "[x] Qt 安装后仍缺少客户端模块，请检查 $TARGET_DIR" >&2
   exit 1
 fi
 echo "[*] Qt 就绪：$TARGET_DIR"

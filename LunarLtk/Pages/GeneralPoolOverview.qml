@@ -94,7 +94,8 @@ W.PageBase {
     Button {
       text: Lua.tr("Copy as ban scheme")
       onClicked: {
-        const disabledGenerals = Lua.client.disabled_generals;
+        const disabledGenerals = new Set(Lua.client.disabled_generals);
+        const whitelistPacks = Lua.client.getSettings("generalWhitelistPacks");
         const disabledPack = Lua.client.disabled_packs;
         const allPack = Ltk.getAllGeneralPack();
         const scheme = {
@@ -108,15 +109,15 @@ W.PageBase {
             scheme.banPkg[pkname] = [];
             continue;
           }
-          let generals = Ltk.getGenerals(pkname);
-          let enabled_generals = generals.filter(g => !disabledGenerals.includes(g));
-          let disabled_generals = generals.filter(g => !enabled_generals.includes(g));
-          if (enabled_generals.length > generals.length * 0.4) {
-            if (disabled_generals.length > 0) {
-              scheme.normalPkg[pkname] = disabled_generals;
-            }
-          } else {
-            scheme.banPkg[pkname] = enabled_generals;
+          const generals = Ltk.getGenerals(pkname);
+          const banned = generals.filter(g => disabledGenerals.has(g));
+          // 旧房间没有方案类型。部分开放的包按白名单复制，避免更新后自动解禁新武将。
+          const whitelist = whitelistPacks == null ? banned.length > 0
+            : whitelistPacks.includes?.(pkname) === true;
+          if (whitelist) {
+            scheme.banPkg[pkname] = generals.filter(g => !disabledGenerals.has(g));
+          } else if (banned.length > 0) {
+            scheme.normalPkg[pkname] = banned;
           }
         }
         Backend.copyToClipboard(JSON.stringify(scheme));

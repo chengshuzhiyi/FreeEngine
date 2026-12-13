@@ -79,24 +79,24 @@ jobs:
     - name: Install Qt for Host
       uses: jurplel/install-qt-action@v3
       with:
-        aqtversion: '==3.1.*'
+        aqtversion: '==3.3.*'
         py7zrversion: '>=0.20.2'
         version: '6.10.3'
         host: 'linux'
         target: 'desktop'
         arch: 'linux_gcc_64'
-        modules: 'qtmultimedia qt5compat qtshadertools'
+        modules: 'qtmultimedia qt5compat qtshadertools qtquick3d qtquick3dphysics qtquicktimeline qtimageformats qtwebsockets'
 
     - name: Install Qt for Android
       uses: jurplel/install-qt-action@v3
       with:
-        aqtversion: '==3.1.*'
+        aqtversion: '==3.3.*'
         py7zrversion: '>=0.20.2'
         version: '6.10.3'
         host: 'linux'
         target: 'android'
         arch: 'android_arm64_v8a'
-        modules: 'qtmultimedia qt5compat qtshadertools'
+        modules: 'qtmultimedia qt5compat qtshadertools qtquick3d qtquick3dphysics qtquicktimeline qtimageformats qtwebsockets qtwebview'
 
     - name: Copy android assets
       run: |
@@ -131,6 +131,9 @@ jobs:
     - name: Build project
       working-directory: ${{github.workspace}}/build
       run: make -j2
+
+    - name: Check Android Web plugins
+      run: bash distro/android/check-web.sh build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
 
     - name: Upload APK
       uses: actions/upload-artifact@v4

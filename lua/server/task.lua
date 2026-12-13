@@ -113,4 +113,13 @@ function Task:getGlobalSaveState(key)
   end
 end
 
+local SaveTable = require "server.save_table"
+
+--- 绑定服务器共享的扩展存档表。
+---@param schema SaveSchema
+---@return SaveTable
+function Task:globalSaveTable(schema)
+  return SaveTable.new(self.cTask, nil, "task", schema)
+end
+
 return Task

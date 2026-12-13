@@ -10,6 +10,7 @@
 ---@field special_anim? string @ 旧版技能动画别名，skill_anim 优先
 ---@field bg_scale? number
 ---@field body_scale? number
+---@field body_rotation? number @ 绕人物骨骼原点旋转，单位为度，正值为顺时针
 ---@field front_scale? number
 ---@field bg_x_offset? number
 ---@field bg_y_offset? number

@@ -226,8 +226,10 @@ function ServerPlayer:gainAnExtraTurn(delay, skillName, phases, extra_data)
   end
 
 
-  local current = room.current
-  room:setCurrent(self)
+  local current
+  if room.logic:getCurrentEvent():findParent(GameEvent.Turn) then
+    current = room.current
+  end
 
   room:addTableMark(self, "_extra_turn_count", skillName)
 
@@ -242,7 +244,9 @@ function ServerPlayer:gainAnExtraTurn(delay, skillName, phases, extra_data)
     room:setPlayerMark(self, "_extra_turn_count", mark)
   end
 
-  room:setCurrent(current)
+  if current then
+    room:setCurrent(current)
+  end
 end
 
 --- 当前是否处于额外的回合。

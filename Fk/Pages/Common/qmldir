@@ -4,6 +4,7 @@ Init 1.0 Init.qml
 Tutorial 1.0 Tutorial.qml
 
 About 1.0 About.qml
+WebPage 1.0 WebPage.qml
 ModesOverview 1.0 ModesOverview.qml
 PackageManage 1.0 PackageManage.qml
 PackageDownload 1.0 PackageDownload.qml

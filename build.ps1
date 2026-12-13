@@ -3,6 +3,7 @@
 #  用法: .\build.ps1 [-Clean] [-NoDeploy] [-ServerOnly] [-Run]
 # ============================================================
 param(
+    [ValidateSet('Auto', 'Required', 'Off')][string]$QtAddons = 'Auto',
     [switch]$Clean,        # 清理后重新编译
     [switch]$NoDeploy,     # 仅编译，不部署 DLL
     [switch]$ServerOnly,   # 编译纯服务器版（无 GUI）
@@ -17,7 +18,7 @@ $LibDir     = Join-Path $ScriptDir "lib\win"
 $CMakeModuleDir = Join-Path $ScriptDir "cmake"
 
 # ---- 路径配置 ----
-$QtDir      = "C:\Qt\6.11.1\mingw_64"
+$QtDir      = if ($env:QT_ROOT) { $env:QT_ROOT } else { "C:\Qt\6.11.1\mingw_64" }
 $MinGWDir   = "C:\Qt\Tools\mingw1310_64"
 $OpenSSLDir = "$MinGWDir\opt"
 $CMakeBin   = "C:\Program Files\CMake\bin"
@@ -147,6 +148,8 @@ if (-not $NoDeploy) {
         Copy-Item -Recurse "$QtDir\qml\Qt\labs\qmlmodels" "$BuildDir\qml\Qt\labs\" -Force -ErrorAction SilentlyContinue
         Copy-Item "$QtDir\bin\Qt6LabsQmlModels.dll" $BuildDir -Force -ErrorAction SilentlyContinue
         Copy-Item "$QtDir\bin\Qt6QmlMeta.dll" $BuildDir -Force -ErrorAction SilentlyContinue
+        & "$ScriptDir\distro\win-portable\deploy-qt-addons.ps1" -QtRoot $QtDir -TargetDir $BuildDir -Mode $QtAddons
+        & "$ScriptDir\distro\win-portable\deploy-web.ps1" -QtRoot $QtDir -TargetDir $BuildDir -Mode $QtAddons
     }
 }
 

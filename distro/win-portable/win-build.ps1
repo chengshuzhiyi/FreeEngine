@@ -18,6 +18,7 @@
 #    CREATE_RELEASE     设为 false 时不创建 Release，产物作为本次提交的构建附件上传
 # ============================================================
 param(
+    [ValidateSet('Auto', 'Required', 'Off')][string]$QtAddons = 'Auto',
     [switch]$NoDeploy,      # 跳过 windeployqt
     [switch]$NoCompress     # 只组装目录，不打 7z
 )
@@ -421,6 +422,8 @@ if (-not $NoDeploy) {
     if (-not (Test-Path (Join-Path $StageDir "platforms\qwindows.dll"))) {
         throw "windeployqt 未部署 platforms\qwindows.dll，程序无法启动"
     }
+    & "$ScriptDir\deploy-qt-addons.ps1" -QtRoot $QtRoot -TargetDir $StageDir -Mode $QtAddons
+    & "$ScriptDir\deploy-web.ps1" -QtRoot $QtRoot -TargetDir $StageDir -Mode $QtAddons
 }
 
 # ------------------------------------------------------------

@@ -1,0 +1,89 @@
+# 新月引擎的 Qt 客户端扩展
+
+这些模块由 FreeEngine 随客户端分发。拓展包可以直接在自己的 QML 文件中导入。现有大厅、房间和对局逻辑保持原样。客户端优先读取 `packages/freekill-core/Fk`，也支持内置的 `Fk`，两者共用同一个 Qt 运行目录。只更新 Lua 拓展包无法安装这些原生库。
+
+## 选择依据
+
+新月的界面以 Qt Quick 为主，已有 Shapes、Effects、Qt5Compat.GraphicalEffects、Multimedia、Spine 及常规 SVG 图片支持。原 Windows 0.5.29 目录只有 `Qt6Quick3DUtils.dll`，缺少 `View3D`、渲染器和 QML 插件。以下功能可以在独立组件中按需加载。
+
+| 导入或插件 | 可用于 | 取舍 |
+| --- | --- | --- |
+| [QtQuick3D](https://doc.qt.io/qt-6.11/qtquick3d-index.html) | 3D 棋盘、棋子、模型预览 | `View3D` 能嵌进原有 2D 界面。大场景控制视口大小、阴影和抗锯齿开销 |
+| [QtQuick3D.AssetUtils](https://doc.qt.io/qt-6.11/qml-qtquick3d-assetutils-runtimeloader.html) | 用 `RuntimeLoader` 加载 glTF 2.0、GLB 和 OBJ | 需要 Assimp 导入插件。优先随包提供已验证的本地模型，限制网格和贴图大小 |
+| [QtQuick3D.Helpers](https://doc.qt.io/qt-6.11/qml-qtquick3d-helpers-orbitcameracontroller.html) 和 QtQuick3D.Effects | 环绕相机、后处理 | 仅在展示窗口启用，避免全局增加绘制成本 |
+| [QtQuick3D.Physics](https://doc.qt.io/qt-6.11/qtquick3dphysics-index.html) | 碰撞、骰子和筹码落地 | 联机时仍由服务端确定结果，客户端模拟只负责表现 |
+| [QtQuick3D.Particles3D](https://doc.qt.io/qt-6.11/qtquick3d-particles3d-qmlmodule.html) 和 [QtQuick.Particles](https://doc.qt.io/qt-6.11/qtquick-particles-qmlmodule.html) | 3D 环境粒子、2D 卡牌和技能特效 | 限制粒子数，在界面不可见时暂停发射 |
+| [QtQuick.Timeline](https://doc.qt.io/qt-6.11/qtquicktimeline-index.html) | 多属性关键帧、技能分段演出 | 同时满足模型导入库的依赖 |
+| [QtQuick.VectorImage](https://doc.qt.io/qt-6.11/qml-qtquick-vectorimage-vectorimage.html) | 可缩放的 SVG 图标、地图和标记 | Qt 6.8 起可用，保留普通 Image 作为兼容方案 |
+| [WebP 图片插件](https://doc.qt.io/qt-6.11/qtimageformats-index.html) | 透明贴图、卡图、缩略图 | 直接使用 `Image { source: "glow.webp" }`，无需额外 import |
+
+旧 Qt 3D 从 [Qt 6.8 开始弃用](https://doc.qt.io/qt-6/whatsnew68.html#deprecated-modules)。本次没有增加第二套 3D 接口。网页与网络模块见[网页和安卓文件导入](web-and-files.md)。XR、WebEngine、Graphs、空间音频和 Lottie 缺少当前必须使用它们的场景，暂不作为发布依赖。Windows 增量仅选用 Qt Image Formats 的 WebP 解码插件。
+
+## 拓展包接入
+
+将下面的内容保存为独立的 `Token3D.qml`，便可显示一个带光照的棋子。使用外部模型时，另加 `import QtQuick3D.AssetUtils`，把 `Model` 换为 `RuntimeLoader { source: "token.glb" }`，按模型单位调整相机。
+
+```qml
+import QtQuick
+import QtQuick3D
+
+View3D {
+    PerspectiveCamera { z: 280 }
+    DirectionalLight { eulerRotation: Qt.vector3d(-35, -25, 0) }
+    Model {
+        source: "#Cylinder"
+        eulerRotation.x: 24
+        scale: Qt.vector3d(1, 0.22, 1)
+        materials: PrincipledMaterial { baseColor: "#4dbed6" }
+    }
+}
+```
+
+旧客户端可能没有扩展，Qt Quick 的纯软件渲染也[不支持 3D](https://doc.qt.io/qt-6.11/qtquick3d-requirements.html)。在外层组件用文件路径延迟加载，避免整个大厅或房间因一次顶层 import 失败而无法打开。以下示例始终保留 2D 占位。
+
+```qml
+import QtQuick
+
+Item {
+    width: 200
+    height: 200
+    Rectangle {
+        anchors.centerIn: parent
+        width: 72
+        height: 40
+        radius: 20
+        color: "#4dbed6"
+        visible: token.status !== Loader.Ready
+    }
+    Loader {
+        id: token
+        anchors.fill: parent
+        active: visible && GraphicsInfo.api !== GraphicsInfo.Software
+        source: "Token3D.qml"
+    }
+}
+```
+
+## Windows 构建与增补
+
+从 FreeEngine 仓库根目录运行。使用与目标程序完全匹配的 Qt 版本、编译器及架构。以下示例适用于 Windows 0.5.29 的 Qt 6.11.0 MinGW x64。已安装 Qt 的机器可以通过 Maintenance Tool 给同一套 SDK 补选模块。
+
+```powershell
+aqt install-qt windows desktop 6.11.0 win64_mingw -O D:\Qt -m qtmultimedia qt5compat qtshadertools qtquick3d qtquick3dphysics qtquicktimeline qtimageformats qtwebsockets qtwebview
+$env:QT_ROOT = 'D:\Qt\6.11.0\mingw_64'
+$client = 'D:\FreeKill-release0529'
+.\distro\win-portable\deploy-qt-addons.ps1 -QtRoot $env:QT_ROOT -TargetDir $client
+.\test\qt-addons\run.ps1 -ClientDir $client -Screenshot .\scene.png
+.\test\qt-addons\run.ps1 -ClientDir $client -Preview
+```
+
+独立增补脚本使用 [windeployqt](https://doc.qt.io/qt-6.11/windows-deployment.html) 扫描 `test/qt-addons/main.qml` 并从 SDK 复制缺少的运行文件。已有文件内容不一致时会在复制前报错。它面向已经具备基础 Qt 运行库的发布目录。不要将不同版本的 Qt DLL 混用。程序已打开时请在下次启动后使用新插件。
+
+本地 `build.ps1` 和 `distro/win-portable/win-build.ps1` 都接受 `-QtAddons Auto|Required|Off`。默认 Auto 在缺少扩展 SDK 时警告并跳过对应组，网页组件单独部署。正式发布建议选 Required。Off 只跳过额外部署步骤，已有的文件会保留。纯服务端构建不走这一步。
+
+测试脚本让目标程序从临时目录打开示例，独立生成日志和包数据库。自动模式校验 glTF 加载、物理碰撞、关键帧、WebP、SVG 和画面中央的模型像素。预览模式支持拖动和滚轮。可用进程环境变量 `QSG_RHI_BACKEND` 切换 `d3d11` 和 `opengl` 复测。Qt 6.11.0 注册二维粒子类型时可能提示 `rotation` 和 `enabled` 属性重名。
+
+## 其他平台与发布
+
+- Linux 便携包和 Android arm64 的 Qt 6.10.3 构建镜像已加入相同 SDK 模块。已缓存的镜像需要重新构建。Linux 原生和交叉打包都会带上 `assetimporters`。Android 使用 [Qt 的 QML 根目录扫描](https://doc.qt.io/qt-6.10/cmake-target-property-qt-qml-root-path.html) 并核对 APK 内的插件名。发行版自行管理的系统 Qt 包须单独核对可用模块。
+- Qt Quick 3D、Quick 3D Physics、Quick Timeline 的官方模块页面列有商业许可和 GPLv3 选项。发布时请按选用的许可准备相应源代码、许可文本和第三方声明，包括 Assimp、PhysX、libwebp。可从 [Qt 源码归档](https://download.qt.io/archive/qt/6.11/6.11.0/submodules/) 获取同版本源码，SDK 的 `sbom` 目录列出了组件信息。

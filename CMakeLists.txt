@@ -36,6 +36,7 @@ if (NOT DEFINED FK_SERVER_ONLY)
     Concurrent
     ShaderTools
     LinguistTools
+    OPTIONAL_COMPONENTS WebView WebSockets
   )
 else ()
   add_definitions(-DFK_SERVER_ONLY)

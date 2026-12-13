@@ -494,6 +494,8 @@ function ClientBase:changeNetState(data)
     p.player:setState(fk.Player_Trust)
   elseif state == "run" then
     p.player:setState(fk.Player_Run)
+  elseif state == "leave" then
+    p.player:setState(fk.Player_Leave)
   elseif state == "robot" then
     p.player:setState(fk.Player_Robot)
   elseif state == "offline" then
@@ -638,6 +640,9 @@ function ClientBase:switchToObserver(data)
   -- FIXME: Self不能死 不是这哪来那么多乱七八糟的耦合
   if id ~= Self.id then
     self.client:removePlayer(id)
+  else
+    -- 缩容后紧接着收到 ChangeRoom，重建房间时不能等 QML 回写旁观状态。
+    self.observing = true
   end
   table.insert(self.observers, { 0, player, id })
 end
@@ -661,6 +666,7 @@ function ClientBase:switchToPlayer(data)
   -- FIXME: 呃，这都哪跟哪，client的c++代码急须重构啊
   -- v0.6 救救我们
   if p:getId() == Self.id then
+    self.observing = false
     self.client:changeSelf(p:getId())
     Self = lp
   end
@@ -781,10 +787,19 @@ function ClientBase:handleSetPlayerMark(data)
   end
 end
 
+-- The native replayer skips interactive requests. Modes can render recorded
+-- public state through a read-only view, including a reconnect snapshot.
+local function replayBanner(client, name, value)
+  if not client.replaying then return end
+  local mode = Fk.game_modes and Fk.game_modes[client:getSettings("gameMode")]
+  if mode and mode.onReplayBanner then mode.onReplayBanner(client, name, value) end
+end
+
 function ClientBase:handleSetBanner(data)
   -- jsonData: [ int id, string mark, int value ]
   local mark, value = data[1], data[2]
   self:setBanner(mark, value)
+  replayBanner(self, mark, value)
 
   if string.sub(mark, 1, 1) == "@" then
     self:notifyUI("SetBanner", data)
@@ -793,6 +808,7 @@ end
 
 function ClientBase:sendDataToUI(data)
   for k, v in pairs(self.banners) do
+    replayBanner(self, k, v)
     if k[1] == "@" then
       self:notifyUI("SetBanner", { k, v })
     end
@@ -839,6 +855,21 @@ function ClientBase:loadRoomSummary(data)
   -- 交给各种Client复写了
   self:sendDataToUI(data)
   for _, p in ipairs(self.players) do p:sendDataToUI() end
+
+  for _, pid in ipairs(data.circle) do
+    local pdata = players[pid]
+    if pdata and pdata.net_state then
+      self:changeNetState({ pid, pdata.net_state })
+      self:notifyUI("NetStateChanged", { pid, pdata.net_state })
+    end
+  end
+
+  if data.ag_data then
+    self:notifyUI("FillAG", { data.ag_data.ids, data.ag_data.disable_ids })
+    for cid, pid in pairs(data.ag_data.taken or Util.DummyTable) do
+      self:notifyUI("TakeAG", { pid, tonumber(cid) })
+    end
+  end
 end
 
 function ClientBase:reconnect(data)
@@ -853,9 +884,10 @@ function ClientBase:reconnect(data)
   local players = data.players
 
   self:stopRecording("")
-  self:notifyUI("EnterLobby", "")
 
+  -- 重连录像从录像列表直接加载房间。重建大厅会清除回放标记和返回路径。
   if not self.replaying then
+    self:notifyUI("EnterLobby", "")
     self:startRecording()
     self.record[6] = "reconnect"
     table.insert(self.record, { math.floor(os.getms() / 1000), false, "Reconnect", cbor.encode(data) })

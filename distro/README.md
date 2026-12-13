@@ -30,7 +30,7 @@ docker.cnb.cool/chenshuzhiyi/freekill/build-env:6.10.3
 | --- | --- |
 | 工具链 | gcc/g++、cmake、ninja、swig、pkg-config、patchelf |
 | 库 | lua5.4、sqlite3、readline、openssl、libgit2 |
-| Qt 6.10.3 | 桌面 + Android，含 qtbase / qtdeclarative / qtshadertools / qtmultimedia / qt5compat / qtsvg / icu / qttools / qttranslations |
+| Qt 6.10.3 | 桌面 + Android，含 qtbase / qtdeclarative / qtshadertools / qtmultimedia / qt5compat / qtsvg / icu / qttools / qttranslations 和 [Qt 客户端扩展](qt-addons.md) |
 | Android | SDK 35、build-tools 35、NDK 27.2.12479018 |
 | Android 依赖 | OpenSSL 3 + libgit2 v1.9.0（含头文件） |
 
@@ -128,7 +128,7 @@ Ubuntu 24.04 仓库的 qt6 是 6.4.2，低于要求，不能用系统包。
 | Git for Windows | 提供 `sh` |
 | CMake | 可用 Qt 自带的 `Tools\CMake_64` |
 | 7-Zip | 提供 `7z` |
-| Qt mingw_64 | 含 qtmultimedia / qt5compat / qtshadertools |
+| Qt mingw_64 | 含 qtmultimedia / qt5compat / qtshadertools，完整扩展另装 qtquick3d / qtquick3dphysics / qtquicktimeline / qtimageformats |
 | MinGW 13.1 | 含 `bin\g++.exe` |
 | OpenSSL v3 x64 | 或 MinGW 的 `opt` 目录 |
 
@@ -143,7 +143,10 @@ Ubuntu 24.04 仓库的 qt6 是 6.4.2，低于要求，不能用系统包。
 .\distro\win-portable\win-build.ps1              # 完整构建 + 打 7z
 .\distro\win-portable\win-build.ps1 -NoCompress  # 只组装目录
 .\distro\win-portable\win-build.ps1 -NoDeploy    # 跳过 windeployqt
+.\distro\win-portable\win-build.ps1 -QtAddons Required  # 缺少 Qt 扩展时中止发布
 ```
+
+已有客户端可单独增补模块。详见 [Qt 扩展选择、部署和实机测试](qt-addons.md)。
 
 ## 依赖来源
 
@@ -197,3 +200,5 @@ Release 描述会自动从 `CHANGELOG.md` 裁剪，不需要额外开关。Windo
 
 `build-*.yml`、`docker-server.yml`、`sphinx.yml` 已改为仅手动触发；
 `check-white-space.yml`、`run-test.yml` 仍随 push/PR 运行。
+
+网页组件、WebSocket 和安卓授权选取文件的构建与验证见[网页和安卓文件导入](web-and-files.md)。

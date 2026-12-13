@@ -1074,4 +1074,13 @@ function ServerRoomBase:getGlobalSaveState(key)
   end
 end
 
+local SaveTable = require "server.save_table"
+
+--- 绑定服务器共享的扩展存档表。
+---@param schema SaveSchema
+---@return SaveTable
+function ServerRoomBase:globalSaveTable(schema)
+  return SaveTable.new(self.room, self, "room", schema)
+end
+
 return ServerRoomBase

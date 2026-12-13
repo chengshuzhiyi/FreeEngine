@@ -52,6 +52,8 @@ QtObject {
   property list<string> favoriteModes: []
   property list<string> enabledResourcePacks: []
   property var enabledUIPackages
+  property string playerStyle: "jade"
+  property int playerMotion: 2
   property var enabledSkins
 
   property int preferredTimeout
@@ -141,6 +143,7 @@ QtObject {
   }
 
   property bool firstRun: true
+  property bool lobbyPackTipShown: false
 
   // Player property of client
   property string serverAddr
@@ -277,6 +280,7 @@ QtObject {
     enableSuperDrag = conf.enableSuperDrag ?? false;
     hideScreenName = conf.hideScreenName ?? false;
     firstRun = conf.firstRun ?? true;
+    lobbyPackTipShown = conf.lobbyPackTipShown ?? false;
     // disabledGenerals = conf.disabledGenerals ?? [];
     // disableGeneralSchemes = conf.disableGeneralSchemes ?? [ disabledGenerals ];
     // disableSchemeIdx = conf.disableSchemeIdx ?? 0;
@@ -294,6 +298,8 @@ QtObject {
     blockedUsers = conf.blockedUsers ?? [];
     enabledResourcePacks = conf.enabledResourcePacks ?? [];
     enabledUIPackages = conf.enabledUIPackages ?? {};
+    playerStyle = typeof conf.playerStyle === "string" ? conf.playerStyle : "jade";
+    playerMotion = [0, 1, 2].includes(conf.playerMotion) ? conf.playerMotion : 2;
     enabledSkins = conf.enabledSkins ?? {};
     autoDisabledPacks = conf.autoDisabledPacks ?? [];
   }
@@ -336,6 +342,7 @@ QtObject {
     delete conf.myTitle;
     delete conf.ownedTitles;
     conf.firstRun = firstRun;
+    conf.lobbyPackTipShown = lobbyPackTipShown;
     // conf.disabledGenerals = disabledGenerals;
     // conf.disableGeneralSchemes = disableGeneralSchemes;
     // conf.disableSchemeIdx = disableSchemeIdx;
@@ -348,6 +355,8 @@ QtObject {
     conf.blockedUsers = blockedUsers;
     conf.enabledResourcePacks = enabledResourcePacks;
     conf.enabledUIPackages = enabledUIPackages;
+    conf.playerStyle = playerStyle;
+    conf.playerMotion = playerMotion;
     conf.enabledSkins = enabledSkins;
     conf.autoDisabledPacks = autoDisabledPacks;
 

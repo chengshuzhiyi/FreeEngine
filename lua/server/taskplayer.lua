@@ -88,4 +88,13 @@ function TaskPlayer:getGlobalSaveState(key)
   end
 end
 
+local SaveTable = require "server.save_table"
+
+--- 绑定玩家跨模式的扩展存档表。
+---@param schema SaveSchema
+---@return SaveTable
+function TaskPlayer:globalSaveTable(schema)
+  return SaveTable.new(self.task.cTask, nil, "task_player", schema)
+end
+
 return TaskPlayer

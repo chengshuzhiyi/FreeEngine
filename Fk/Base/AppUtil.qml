@@ -5,6 +5,32 @@ import Fk
 // 一些Qml代码可能常用到的封装函数 省得写一堆notify
 
 QtObject {
+  function webAddress(value) {
+    let url = String(value || "").trim()
+    if (!url || /[\\\s\x00-\x1f]/.test(url)) return ""
+    if (!/^https?:\/\//i.test(url)) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^[a-z0-9.-]+:\d+(?:[\/?#]|$)/i.test(url))
+        return ""
+      url = "https://" + url
+    }
+    const parts = /^https?:\/\/(\[[a-f0-9:.]+\]|[^\/?#@:]+)(?::(\d{1,5}))?(?:[\/?#].*)?$/i.exec(url)
+    if (!parts || Number(parts[2]) > 65535) return ""
+    return url
+  }
+
+  function openWeb(link = "") {
+    const url = webAddress(link)
+    if (link && !url) {
+      showToast(qsTr("仅支持 HTTP 和 HTTPS 网页。"))
+      return
+    }
+    const component = Qt.createComponent("Fk.Pages.Common", "WebPage")
+    if (component.status === Component.Ready)
+      enterNewPage(component, { initialUrl: url })
+    else if (url) Qt.openUrlExternally(url)
+    else showToast(qsTr("未找到网页组件。"))
+  }
+
   function enterNewPage(component, prop) {
     Mediator.notify(null, Command.PushPage, {
       component,

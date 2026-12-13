@@ -492,6 +492,20 @@ end
 function Room:serialize(player)
   local o = ServerRoomBase.serialize(self, player)
   o.round_count = self:getBanner("RoundCount") or 0
+  local ag_record = self:getTag("AGrecord")
+  if player and ag_record and #ag_record > 0 then
+    for i = #ag_record, 1, -1 do
+      local current_ag = ag_record[i]
+      if table.contains(current_ag[1], player.id) then
+        o.ag_data = {
+          ids = current_ag[2],
+          disable_ids = current_ag[3],
+          taken = current_ag[4],
+        }
+        break
+      end
+    end
+  end
   return o
 end
 
@@ -3760,6 +3774,16 @@ function Room:gameOver(winners)
             if info[1] == p.id then
               general, deputyGeneral = info[2], info[3]
             end
+          end
+        end
+
+        -- Only the ASIO room proxy advertises this optional per-account RPC.
+        if type(self.room) == "table" and self.room.recordProfileGeneral then
+          if general and general ~= "" then
+            self.room:recordProfileGeneral(p.id, mode, general, result)
+          end
+          if deputyGeneral and deputyGeneral ~= "" and deputyGeneral ~= general then
+            self.room:recordProfileGeneral(p.id, mode, deputyGeneral, result)
           end
         end
 

@@ -189,12 +189,11 @@ function Round:action()
 
     data.to = data.turn_table[1]
     room.logic:trigger(fk.EventTurnChanging, data.to, data, true)
-    room:setCurrent(data.to)
 
     if data.skipped then
       data.skipped = false
     else
-      GameEvent.Turn:create(TurnData:new(room.current, "game_rule")):exec()
+      GameEvent.Turn:create(TurnData:new(data.to, "game_rule")):exec()
     end
 
     room:actExtraTurn()
@@ -237,7 +236,7 @@ function Round:main()
   room:actExtraTurn()
 
   if room:getSettings("WangzhanBattleRoyal") and
-    ((#room.players == 8 and roundCount > 3) or (#room.players > 5 and roundCount > 4)) then
+    ((#room.players == 8 and roundCount >= 3) or (#room.players > 5 and roundCount >= 4)) then
     room:addSkill("#WangzhanBattleRoyal")
     room:setBanner("@[:]WangzhanBattleRoyal", "WangzhanBattleRoyal")
   end
@@ -268,6 +267,9 @@ function Turn:prepare()
   if player.rest > 0 and player.rest < 999 then
     room:setPlayerRest(player, player.rest - 1)
     if player.rest == 0 and player.dead then
+      if room.current ~= player then
+        room:setCurrent(player)
+      end
       room:revivePlayer(player, true, "rest")
     else
       room:delay(50)
@@ -275,6 +277,10 @@ function Turn:prepare()
   end
 
   if player.dead then return true end
+
+  if room.current ~= player then
+    room:setCurrent(player)
+  end
 
   --room:sendLog{ type = "$AppendSeparator" }
 

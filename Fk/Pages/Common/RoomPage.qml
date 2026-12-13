@@ -17,7 +17,10 @@ Item {
 
   readonly property alias gameContent: gameLoader.item
   property alias gameComponent: gameLoader.sourceComponent
-  property real replayerSpeed
+  // Keep the playback controls and exit route tied to the page that opened them.
+  property bool replaySession: false
+  property bool leavingReplay: false
+  property real replayerSpeed: 1
   property int replayerElapsed
   property int replayerDuration
   property string surrenderNegotiationId: ""
@@ -25,24 +28,16 @@ Item {
 
   function refreshSurrenderNegotiationVisibility() {
     const self = Lua.selfPlayer;
-    surrenderNegotiationVisible = !!(!Config.observing && !Config.replaying &&
-      Lua.client.gameStarted && !!self && !self.dead && !self.surrendered);
-  }
-
-  function onNegotiationGameStarted() {
-    refreshSurrenderNegotiationVisibility();
+    surrenderNegotiationVisible = !!(!Config.observing && !Config.replaying && !replaySession &&
+      Lua.client.gameStarted && self && (!self.dead || self.rest > 0) && !self.surrendered);
   }
 
   function onNegotiationPlayerStateChanged(_, data) {
-    const [playerId, propertyName, value] = data;
-    if (playerId !== Cpp.self.id || (propertyName !== "dead" && propertyName !== "surrendered")) {
-      return;
+    const [playerId, propertyName] = data;
+    if (playerId === Cpp.self.id && ["dead", "rest", "surrendered"].includes(propertyName)) {
+      // PropertyUpdate is delivered after the Lua player has been updated.
+      refreshSurrenderNegotiationVisibility();
     }
-    const self = Lua.selfPlayer;
-    const dead = propertyName === "dead" ? value : self.dead;
-    const surrendered = propertyName === "surrendered" ? value : self.surrendered;
-    surrenderNegotiationVisible = !!(!Config.observing && !Config.replaying &&
-      Lua.client.gameStarted && !dead && !surrendered);
   }
 
   Image {
@@ -101,7 +96,7 @@ Item {
 
     Rectangle {
       id: replayControls
-      visible: Config.replaying
+      visible: root.replaySession
       anchors.centerIn: bottomPanel
       width: childrenRect.width + 8
       height: childrenRect.height + 8
@@ -166,6 +161,7 @@ Item {
 
         W.ButtonContent {
           plainButton: false
+          id: pauseButton
           property bool running: true
           Layout.preferredWidth: 40
           // text: Lua.tr(running ? "Pause" : "Resume")
@@ -176,6 +172,13 @@ Item {
             running = !running;
             Backend.controlReplayer("toggle");
           }
+        }
+
+        W.ButtonContent {
+          plainButton: false
+          Layout.preferredWidth: 72
+          text: Lua.tr("Quit")
+          onClicked: root.tryQuitRoom()
         }
       }
     }
@@ -532,56 +535,7 @@ Item {
       border.width: 1
     }
 
-    sourceComponent: RowLayout {
-      id: roomSettingsContent
-
-      function syncServerPackTab() {
-        const hasTab = roomSettingModel.count > 2;
-        if (Config.serverPackSyncSupported && !hasTab) {
-          roomSettingModel.append({ name: "Server Packs" });
-        } else if (!Config.serverPackSyncSupported && hasTab) {
-          if (settingBar.currentIndex >= 2) settingBar.currentIndex = 0;
-          roomSettingModel.remove(2);
-        }
-      }
-
-      Connections {
-        target: Config
-        function onServerPackSyncSupportedChanged() {
-          roomSettingsContent.syncServerPackTab();
-        }
-      }
-
-      Component.onCompleted: syncServerPackTab()
-
-      W.SideBarSwitcher {
-        id: settingBar
-        Layout.preferredWidth: 200
-        Layout.fillHeight: true
-        model: ListModel {
-          id: roomSettingModel
-          ListElement { name: "Audio Settings" }
-          ListElement { name: "Control Settings" }
-        }
-      }
-
-      SwipeView {
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        interactive: false
-        orientation: Qt.Vertical
-        currentIndex: settingBar.currentIndex
-        clip: true
-        L.AudioSetting {}
-        L.ControlSetting {}
-        Loader {
-          active: Config.serverPackSyncSupported
-          sourceComponent: Component {
-            ServerPackSettings {}
-          }
-        }
-      }
-    }
+    sourceComponent: L.EditProfile { roomMode: true }
   }
 
   Loader {
@@ -1058,9 +1012,16 @@ Item {
   }
 
   function tryQuitRoom() {
-    if (Config.replaying) {
-      App.quitPage();
+    if (root.replaySession) {
+      if (root.leavingReplay) return;
+      root.leavingReplay = true;
       Backend.controlReplayer("shutdown");
+      // A paused playback thread can be waiting on its play semaphore.
+      if (!pauseButton.running) Backend.controlReplayer("toggle");
+      RoomInvites.setRoom(false);
+      Config.replaying = false;
+      Config.observing = false;
+      App.quitPage();
     } else if (Config.observing || !Lua.client.gameStarted) {
       Cpp.notifyServer("QuitRoom", "");
     } else {
@@ -1084,6 +1045,7 @@ Item {
   }
 
   function askForSurrenderNegotiation(sender, data) {
+    if (Config.observing || Config.replaying) return;
     root.surrenderNegotiationId = data[0];
     let name = data[2];
     const room = gameLoader.item;
@@ -1110,7 +1072,7 @@ Item {
     overlay.addCallback(Command.ChangeRoomPage, changeRoomPage);
     overlay.addCallback(Command.ResetRoomPage, resetRoomPage);
     overlay.addCallback(Command.ContinueGame, continueGame);
-    overlay.addCallback(Command.StartGame, onNegotiationGameStarted);
+    overlay.addCallback(Command.StartGame, refreshSurrenderNegotiationVisibility);
     overlay.addCallback(Command.PropertyUpdate, onNegotiationPlayerStateChanged);
     overlay.addCallback(Command.GameOver, () => surrenderNegotiationVisible = false);
 

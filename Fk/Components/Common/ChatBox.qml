@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -7,13 +8,27 @@ import QtQuick.Layouts
 import Fk
 
 import LunarLtk
+import Fk.Components.Settings as S
 
 Rectangle {
+  id: chat
   color: "transparent"
   property bool isLobby: false
+  property alias textColor: chatLogBox.textColor
+  property alias highlightColor: chatLogBox.highlightColor
 
   function append(chatter) {
     chatLogBox.append({ logText: chatter })
+  }
+
+  function toggleEmoji() {
+    soundSelector.visible = false
+    emojiSelector.visible = !emojiSelector.visible
+  }
+
+  function submit() {
+    opTimer.start()
+    chatEdit.accepted()
   }
 
   function loadSkills() {
@@ -53,10 +68,12 @@ Rectangle {
       visible: false
       clip: true
       delegate: ItemDelegate {
+        id: emoji
+        required property int index
         Image {
           height: 32; width: 32
           anchors.centerIn: parent
-          source: AppPath + "/image/emoji/" + index
+          source: Cpp.path + "/image/emoji/" + emoji.index
         }
         onClicked: chatEdit.insert(chatEdit.cursorPosition,
                                    "{emoji" + index + "}");
@@ -76,13 +93,15 @@ Rectangle {
       // onVisibleChanged: {skills.clear(); loadSkills();}
 
       delegate: ItemDelegate {
+        required property string name
+        required property int idx
         width: soundSelector.width
         height: 30
         text: Lua.tr("$" + name + (idx ? idx.toString() : ""))
 
         onClicked: {
           opTimer.start();
-          const general = roomScene.getPhoto(Self.id).general;
+          const general = Lua.selfPlayer.general;
           let skill = "fastchat_m";
           if (general !== "") {
             const data = Ltk.getGeneralDetail(general);
@@ -91,10 +110,10 @@ Rectangle {
               skill = "fastchat_f";
             }
           }
-          ClientInstance.notifyServer(
+          Cpp.notifyServer(
             "Chat",
             {
-              type: isLobby ? 1 : 2,
+              type: chat.isLobby ? 1 : 2,
               msg: "$" + skill + ":" + idx
             }
           );
@@ -104,29 +123,33 @@ Rectangle {
     }
 
     RowLayout {
+      Layout.fillWidth: true
+      spacing: chat.isLobby ? 4 : 5
       Rectangle {
         Layout.fillWidth: true
-        Layout.preferredHeight: 28
-        color: "#040403"
+        Layout.preferredHeight: chat.isLobby ? 32 : 28
+        color: chat.isLobby ? S.Theme.input : "#040403"
         radius: 3
         border.width: 1
-        border.color: "#A6967A"
+        border.color: chat.isLobby ? (chatEdit.activeFocus ? S.Theme.jade : S.Theme.outline) : "#A6967A"
 
         TextInput {
           id: chatEdit
+          objectName: chat.isLobby ? "lobbyChatInput" : "roomChatInput"
           anchors.fill: parent
           anchors.margins: 6
-          color: "white"
+          color: chat.isLobby ? S.Theme.ink : "white"
+          verticalAlignment: TextInput.AlignVCenter
           clip: true
           font.pixelSize: 14
           maximumLength: 300
 
           onAccepted: {
             if (text != "") {
-              ClientInstance.notifyServer(
+              Cpp.notifyServer(
                 "Chat",
                 {
-                  type: isLobby ? 1 : 2,
+                  type: chat.isLobby ? 1 : 2,
                   msg: text
                 }
               );
@@ -139,7 +162,7 @@ Rectangle {
       MetroButton {
         id: soundBtn
         text: "🗨️"
-        visible: !isLobby
+        visible: !chat.isLobby
         enabled: !opTimer.running;
         onClicked: {
           emojiSelector.visible = false;
@@ -148,21 +171,33 @@ Rectangle {
       }
 
       MetroButton {
-        id: emojiBtn
+        visible: !chat.isLobby
         text: "😃"
-        onClicked: {
-          soundSelector.visible = false;
-          emojiSelector.visible = !emojiSelector.visible;
-        }
+        onClicked: chat.toggleEmoji()
       }
 
       MetroButton {
+        visible: !chat.isLobby
         text: "✔️"
         enabled: !opTimer.running;
-        onClicked: {
-          opTimer.start();
-          chatEdit.accepted();
-        }
+        onClicked: chat.submit()
+      }
+      S.Button {
+        visible: chat.isLobby
+        symbol: "smile"
+        compact: true
+        hint: Lua.tr("Emoji")
+        onClicked: chat.toggleEmoji()
+      }
+      S.Button {
+        objectName: "lobbyChatSend"
+        visible: chat.isLobby
+        symbol: "send"
+        primary: true
+        compact: true
+        hint: Lua.tr("Send")
+        enabled: !opTimer.running
+        onClicked: chat.submit()
       }
     }
   }

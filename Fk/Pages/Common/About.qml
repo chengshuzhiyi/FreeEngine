@@ -57,7 +57,7 @@ W.PageBase {
               wrapMode: Text.WordWrap
               textFormat: Text.MarkdownText
               font.pixelSize: 18
-              onLinkActivated: (link) => Qt.openUrlExternally(link);
+              onLinkActivated: (link) => App.openWeb(link);
             }
           }
         }
@@ -73,6 +73,12 @@ W.PageBase {
 
       Layout.alignment: Qt.AlignHCenter
     }
+  }
+
+  Button {
+    text: qsTr("网页")
+    anchors.left: parent.left
+    onClicked: App.openWeb()
   }
 
   Button {

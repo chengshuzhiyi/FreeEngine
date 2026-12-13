@@ -94,7 +94,10 @@ public:
   void showToast(const QString &s) { emit notifyUI("ShowToast", s); }
 
   Q_INVOKABLE void removeRecord(const QString &);
-  Q_INVOKABLE void playRecord(const QString &);
+  Q_INVOKABLE bool playRecord(const QString &);
+#ifdef Q_OS_ANDROID
+  Q_INVOKABLE int requestFileImport(const QString &purpose);
+#endif
   Q_INVOKABLE void playBlobRecord(int);
   Q_INVOKABLE QString saveBlobRecordToFile(int);
   Q_INVOKABLE void reviewGameOverScene(int);
@@ -112,6 +115,9 @@ public:
   void setQuickStartConfig(const QVariantMap &config) { m_quickStartConfig = config; }
 
 signals:
+#ifdef Q_OS_ANDROID
+  void fileImportFinished(int id, const QString &fileUrl, const QString &error);
+#endif
   void quickStartModeChanged();
   void notifyUI(const QString &command, const QVariant &data);
   void assetsDownloadFinished(bool ok, const QString &path,

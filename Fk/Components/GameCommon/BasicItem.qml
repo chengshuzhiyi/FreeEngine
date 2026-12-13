@@ -14,7 +14,7 @@ Item {
   property alias dragCenter: drag.centroid.position
   property alias hoverHandler: hover
 
-  property bool enabled: true   // if false the card will be grey
+  final property bool enabled: true   // if false the card will be grey
 
   // 拖拽、动画相关property
   property int origX: 0

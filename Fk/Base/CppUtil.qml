@@ -54,4 +54,8 @@ QtObject {
   function sqlquery(s) {
     return ClientInstance.execSql(s);
   }
+
+  function peerAddress() {
+    return ClientInstance.peerAddress();
+  }
 }
