@@ -6,7 +6,7 @@
 
 cmake_minimum_required(VERSION 3.22)
 
-project(FreeKill VERSION 0.5.29)
+project(FreeKill VERSION 0.5.30)
 add_definitions(-DFK_VERSION=\"${CMAKE_PROJECT_VERSION}\")
 
 # 写入版本号，供启动时判断是否需要复制资源。
