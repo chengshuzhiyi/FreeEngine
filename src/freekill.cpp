@@ -16,6 +16,7 @@ using namespace fkShell;
 
 #ifndef FK_SERVER_ONLY
  #include <QFileDialog>
+ #include <QSaveFile>
  #include <QScreen>
  #include <QMediaPlayer>
  #include <QSplashScreen>
@@ -470,9 +471,13 @@ int freekill_main(int argc, char *argv[]) {
         quickStartConfig["gameMode"] = QStringLiteral("aaa_role_mode");
         QJsonObject defaultConfig;
         defaultConfig["gameMode"] = QStringLiteral("aaa_role_mode");
-        configFile.open(QIODevice::WriteOnly);
-        configFile.write(QJsonDocument(defaultConfig).toJson());
-        configFile.close();
+        const QByteArray defaults = QJsonDocument(defaultConfig).toJson();
+        QSaveFile output(configFile.fileName());
+        if (!output.open(QIODevice::WriteOnly) || output.write(defaults) != defaults.size() ||
+            !output.commit()) {
+          qWarning() << "Cannot save default quick-start configuration:"
+                     << output.fileName() << output.errorString();
+        }
         mode = QStringLiteral("aaa_role_mode");
       }
     } else {

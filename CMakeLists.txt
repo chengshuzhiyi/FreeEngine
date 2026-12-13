@@ -38,6 +38,11 @@ if (NOT DEFINED FK_SERVER_ONLY)
     LinguistTools
     OPTIONAL_COMPONENTS WebView WebSockets
   )
+  if (ANDROID AND (NOT TARGET Qt6::WebView OR NOT TARGET Qt6::WebSockets))
+    message(FATAL_ERROR
+      "Android requires Qt WebView and WebSockets. Check the target kit with "
+      "sh distro/android/qt-addons.sh check <android_arm64_v8a> before building.")
+  endif()
 else ()
   add_definitions(-DFK_SERVER_ONLY)
 endif()

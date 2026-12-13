@@ -17,6 +17,7 @@ TARGET=${1:?用法: install-qt.sh <desktop|android> <安装根目录>}
 QT_DIR=${2:?缺少安装根目录}
 
 QT_VERSION=${QT_VERSION:-6.10.3}
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 QT_ANDROID_ARCH=${QT_ANDROID_ARCH:-android_arm64_v8a}
 
 # 桌面架构：aqt 的 kit 名为 linux_gcc_64 / linux_gcc_arm64
@@ -50,7 +51,7 @@ case "$TARGET" in
   android)
     ARCH=$QT_ANDROID_ARCH
     AQT_HOST=linux
-    TARGET_DIR="$QT_DIR/$QT_VERSION/android_arm64_v8a"
+    TARGET_DIR="$QT_DIR/$QT_VERSION/$ARCH"
     ;;
   *)
     echo "未知目标：$TARGET（只支持 desktop / android）" >&2
@@ -58,8 +59,21 @@ case "$TARGET" in
     ;;
 esac
 
+# 对现有 Android arm64 套件只增补缺少的扩展，避免覆盖基础 SDK。
+if [ "$TARGET" = android ] && [ "$ARCH" = android_arm64_v8a ] &&
+   [ -f "$TARGET_DIR/lib/cmake/Qt6/Qt6Config.cmake" ]; then
+  if ! command -v aqt >/dev/null 2>&1; then
+    sh "$SCRIPT_DIR/android/qt-addons.sh" check "$TARGET_DIR" && exit 0
+    python3 -m pip install --break-system-packages -q aqtinstall
+  fi
+  exec sh "$SCRIPT_DIR/android/qt-addons.sh" ensure "$TARGET_DIR"
+fi
+
 # 旧镜像已有 Qt6Config.cmake，但可能缺少拓展包依赖。
 fk_qt_ready() {
+  if [ "$TARGET" = android ]; then
+    [ -f "$TARGET_DIR/qml/QtWebView/qmldir" ] || return 1
+  fi
   for module in Qt6 Qt6Quick3D Qt6Quick3DPhysics Qt6QuickTimeline Qt6WebSockets; do
     [ -f "$TARGET_DIR/lib/cmake/$module/${module}Config.cmake" ] || return 1
   done
@@ -90,6 +104,9 @@ echo "[+] 安装 Qt $QT_VERSION $TARGET（$ARCH）到 $QT_DIR"
 #   qttools        lrelease / LinguistTools（翻译文件）
 #   qttranslations Qt 自身控件的中文翻译
 AQT_MODULES="qtmultimedia qt5compat qtshadertools qtquick3d qtquick3dphysics qtquicktimeline qtimageformats qtwebsockets"
+if [ "$TARGET" = android ]; then
+  AQT_MODULES="$AQT_MODULES qtwebview"
+fi
 AQT_ARCHIVES="qtbase qtdeclarative qtsvg icu qttools qttranslations $AQT_MODULES"
 
 # shellcheck disable=SC2086
@@ -102,5 +119,8 @@ aqt install-qt "$AQT_HOST" "$TARGET" "$QT_VERSION" "$ARCH" \
 if ! fk_qt_ready; then
   echo "[x] Qt 安装后仍缺少客户端模块，请检查 $TARGET_DIR" >&2
   exit 1
+fi
+if [ "$TARGET" = android ] && [ "$ARCH" = android_arm64_v8a ]; then
+  sh "$SCRIPT_DIR/android/qt-addons.sh" check "$TARGET_DIR"
 fi
 echo "[*] Qt 就绪：$TARGET_DIR"

@@ -169,7 +169,7 @@ protected:
 
     bool isSkeletonValid();
     void releaseSkeletonRelatedData(bool notify = true);  // notify=false 用于析构路径
-    virtual void componentComplete();
+    void componentComplete() override;
 
 private:
     // —— 异步加载（仅创建/重载时在后台读纹理，播放阶段不异步）——

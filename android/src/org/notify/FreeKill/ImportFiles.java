@@ -34,10 +34,8 @@ final class ImportFiles {
             if ("audio/wav".equals(mime) || "audio/x-wav".equals(mime)) ext = "wav";
         }
         switch (purpose) {
-        case "roomBg":
-            if (ext.matches("gif|mp4")) return ext;
-            // fall through
-        case "lobbyBg": case "ladyImg":
+        case "roomBg": case "lobbyBg": case "ladyImg":
+            if ("roomBg".equals(purpose) && ext.matches("gif|mp4")) return ext;
             if (ext.matches("png|jpg|jpeg|webp")) return ext;
             break;
         case "bgmFile":

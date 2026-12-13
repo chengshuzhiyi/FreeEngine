@@ -126,14 +126,15 @@ jobs:
         export ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018
         export FK_ANDROID_SSL_DIR=$(pwd)/../openssl-3.1.8
         sed -i "s/LinguistTools/Linguist/g" CMakeLists.txt
+        sh distro/android/qt-addons.sh check "$Qt6_DIR"
         ${Qt6_DIR}/bin/qt-cmake -S . -B ./build -DCMAKE_BUILD_TYPE=MinSizeRel
 
     - name: Build project
       working-directory: ${{github.workspace}}/build
       run: make -j2
 
-    - name: Check Android Web plugins
-      run: bash distro/android/check-web.sh build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+    - name: Check Android Qt plugins
+      run: sh distro/android/qt-addons.sh apk build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
 
     - name: Upload APK
       uses: actions/upload-artifact@v4

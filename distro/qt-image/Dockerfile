@@ -269,6 +269,8 @@ allprojects { project ->
 FK_GRADLE_INIT
 
 # ---------- 5. 自检 ----------
+COPY distro/android/qt-addons.sh /opt/fk-android-deps/qt-addons.sh
+RUN sh /opt/fk-android-deps/qt-addons.sh check "/opt/Qt/$QT_VERSION/android_arm64_v8a"
 RUN set -eu; for kit in "$QT_ROOT_DIR" "/opt/Qt/$QT_VERSION/android_arm64_v8a" "/opt/Qt-arm64/$QT_VERSION/gcc_arm64"; do \
         for module in QtQuick3D/AssetUtils QtQuick3D/Physics QtQuick3D/Particles3D QtQuick/Particles QtQuick/Timeline QtQuick/VectorImage QtWebSockets; do \
             test -f "$kit/qml/$module/qmldir"; \

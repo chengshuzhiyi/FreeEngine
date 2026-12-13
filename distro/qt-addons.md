@@ -85,5 +85,5 @@ $client = 'D:\FreeKill-release0529'
 
 ## 其他平台与发布
 
-- Linux 便携包和 Android arm64 的 Qt 6.10.3 构建镜像已加入相同 SDK 模块。已缓存的镜像需要重新构建。Linux 原生和交叉打包都会带上 `assetimporters`。Android 使用 [Qt 的 QML 根目录扫描](https://doc.qt.io/qt-6.10/cmake-target-property-qt-qml-root-path.html) 并核对 APK 内的插件名。发行版自行管理的系统 Qt 包须单独核对可用模块。
+- Linux 便携包和 Android arm64 的 Qt 6.10.3 构建镜像已加入相同 SDK 模块。旧 Android 构建镜像会在编译前补装缺失扩展，建议重建镜像以便复用。详见[安卓构建排查](web-and-files.md#android-构建排查)。Linux 原生和交叉打包都会带上 `assetimporters`。Android 使用 [Qt 的 QML 根目录扫描](https://doc.qt.io/qt-6.10/cmake-target-property-qt-qml-root-path.html) 并核对 APK 内的插件名。发行版自行管理的系统 Qt 包须单独核对可用模块。
 - Qt Quick 3D、Quick 3D Physics、Quick Timeline 的官方模块页面列有商业许可和 GPLv3 选项。发布时请按选用的许可准备相应源代码、许可文本和第三方声明，包括 Assimp、PhysX、libwebp。可从 [Qt 源码归档](https://download.qt.io/archive/qt/6.11/6.11.0/submodules/) 获取同版本源码，SDK 的 `sbom` 目录列出了组件信息。

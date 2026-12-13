@@ -38,8 +38,24 @@ Button {
 ## 构建和验证
 
 - Windows 便携版采用 Qt 6.11.0 MinGW x64、MinGW 13.1、Python 3 和 WebView2 Runtime。给同一套 SDK 加装 qtwebview 和 qtwebsockets。已有桌面版可用下方脚本补齐。原版 MinGW SDK 缺少 WebView2 插件，脚本从 [对应 Qt 源码](https://download.qt.io/archive/qt/6.11/6.11.0/submodules/qtwebview-everywhere-src-6.11.0.zip) 和 [Microsoft WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40) 按固定 SHA-256 构建并附带声明文件。编译时需要匹配的私有头文件。其他 Qt 版本须自带兼容的原生插件，不能混拷。Qt WebEngine 的 [平台限制](https://doc.qt.io/qt-6.11/qtwebengine-platform-notes.html) 包括 MinGW。
-- Android arm64 使用 Qt 6.10.3。重建 distro/qt-image/Dockerfile 对应的 build-env 镜像，再执行常规 Android 构建。新 APK 包含 Java、JNI 和 WebView；distro/android/check-web.sh 核验 APK 内六个运行库与插件。仅替换 QML 无法给旧 APK 增加授权接口。已使用独立核心包的客户端还应同步更新 freekill-core。纯服务端构建无需 Qt WebView。
-- Windows 的网页测试在临时目录启动客户端，使用回环地址检查 HTML、JavaScript、WebSocket 收发。带第二个参数时会加载指定的 Fk 和 LunarLtk，验证入口、地址过滤和文件授权回调。安卓纯 Java 测试可在 Java 11 以上执行。
+- Android arm64 使用 Qt 6.10.3。CNB 构建前会自动核对目标 Qt 套件，旧镜像会用 aqt 补齐同版 Web、3D 等扩展。可在 CNB 的“维护”中运行“构建 CI 镜像”，把扩展预装进 build-env，避免每次发布重复下载。仅替换 QML 无法给旧 APK 增加授权接口。已使用独立核心包的客户端还应同步更新 freekill-core。纯服务端构建无需 Qt WebView。
+
+### Android 构建排查
+
+在 FreeEngine 仓库根目录运行。check 只检查文件，ensure 会使用 [aqt 的增补模式](https://aqtinstall.readthedocs.io/en/latest/cli.html#install-qt-command) 下载缺少的模块。ensure 适用于有写权限的 Linux 构建环境，要求现有的同版本基础套件完整。安装位置示例为 /opt/Qt/6.10.3/android_arm64_v8a。
+
+```sh
+export QT_ROOT_DIR=/opt/Qt/6.10.3/android_arm64_v8a
+sh distro/android/qt-addons.sh check "$QT_ROOT_DIR"
+sh distro/android/qt-addons.sh ensure "$QT_ROOT_DIR"
+sh distro/android/qt-addons.sh apk build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+```
+
+Gradle 显示 `BUILD SUCCESSFUL` 时，最终 APK 检查仍有可能失败。若 check 已通过而 apk 报缺库，请检查 androiddeployqt 的输出和 QML 扫描路径，确认打包阶段能扫描 test/web/main.qml 和 test/qt-addons/main.qml。签名前应确保 APK 内包含 arm64-v8a 对应的运行库和插件。
+
+### Windows 网页测试和安卓文件导入测试
+
+Windows 的网页测试在临时目录启动客户端，使用回环地址检查 HTML、JavaScript、WebSocket 收发。带第二个参数时会加载指定的 Fk 和 LunarLtk，验证入口、地址过滤和文件授权回调。安卓纯 Java 测试可在 Java 11 以上执行。
 
 ~~~powershell
 # 在 FreeEngine 仓库根目录运行
