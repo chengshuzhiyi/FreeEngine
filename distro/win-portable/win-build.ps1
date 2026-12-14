@@ -18,12 +18,14 @@
 #    CREATE_RELEASE     设为 false 时不创建 Release，产物作为本次提交的构建附件上传
 # ============================================================
 param(
-    [ValidateSet('Auto', 'Required', 'Off')][string]$QtAddons = 'Auto',
+    [ValidateSet('Auto', 'Required', 'Off')][string]$QtAddons = 'Required',
     [switch]$NoDeploy,      # 跳过 windeployqt
-    [switch]$NoCompress     # 只组装目录，不打 7z
+    [switch]$NoCompress,    # 只组装目录，不打 7z
+    [ValidateSet('Auto', 'Required', 'Off')][string]$QtWeb = 'Auto'
 )
 
 $ErrorActionPreference = "Stop"
+if ($QtAddons -eq 'Off' -and !$PSBoundParameters.ContainsKey('QtWeb')) { $QtWeb = 'Off' }
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoDir   = (Resolve-Path (Join-Path $ScriptDir "..\..")).Path
 $BuildDir  = Join-Path $RepoDir "build-win"
@@ -395,11 +397,15 @@ if (-not $NoDeploy) {
     $oldEAP = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        & (Join-Path $QtRoot "bin\windeployqt.exe") (Join-Path $StageDir "FreeKill.exe") `
+        $deployLog = & (Join-Path $QtRoot "bin\windeployqt.exe") (Join-Path $StageDir "FreeKill.exe") `
             --qmldir (Join-Path $RepoDir "Fk") `
-            --no-translations 2>&1 | Out-Null
+            --no-translations 2>&1
     } finally {
         $ErrorActionPreference = $oldEAP
+    }
+    if ($LASTEXITCODE -ne 0) {
+        $detail = ($deployLog | Select-Object -Last 10) -join [Environment]::NewLine
+        throw "windeployqt 部署失败 ($LASTEXITCODE) $detail"
     }
 
     # windeployqt 常漏掉 labs 模块与 QmlMeta
@@ -422,8 +428,8 @@ if (-not $NoDeploy) {
     if (-not (Test-Path (Join-Path $StageDir "platforms\qwindows.dll"))) {
         throw "windeployqt 未部署 platforms\qwindows.dll，程序无法启动"
     }
-    & "$ScriptDir\deploy-qt-addons.ps1" -QtRoot $QtRoot -TargetDir $StageDir -Mode $QtAddons
-    & "$ScriptDir\deploy-web.ps1" -QtRoot $QtRoot -TargetDir $StageDir -Mode $QtAddons
+    & "$ScriptDir\deploy-qt-addons.ps1" -QtRoot $QtRoot -TargetDir $StageDir -Mode $QtAddons -SevenZip $sevenZip
+    & "$ScriptDir\deploy-web.ps1" -QtRoot $QtRoot -TargetDir $StageDir -Mode $QtWeb
 }
 
 # ------------------------------------------------------------
@@ -439,6 +445,10 @@ foreach ($r in $required) {
     if (-not (Test-Path (Join-Path $StageDir $r))) {
         throw "打包缺少必需内容: $r"
     }
+}
+$verifyPortable = $QtAddons -eq 'Required' -and !$NoDeploy
+if ($verifyPortable) {
+    & "$ScriptDir\deploy-qt-addons.ps1" -Verify -TargetDir $StageDir
 }
 
 $packedVer = (Get-Content (Join-Path $StageDir "fk_ver") -TotalCount 1).Trim() -replace '^v', ''
@@ -475,6 +485,15 @@ try {
     $ZipArchive = $null
 }
 
+# 发布前检查实际下发的文件。不能在上面的 catch 中吞掉 zip 校验失败。
+$artifacts = @($Archive)
+if ($ZipArchive) { $artifacts += $ZipArchive }
+if (!$verifyPortable) {
+    Write-Host "[*] 调试包未强制校验 Qt 扩展，仅保留在本机，跳过上传：$OutDir" -ForegroundColor Yellow
+    return
+}
+& "$ScriptDir\deploy-qt-addons.ps1" -Verify -TargetDir $StageDir -Archive $artifacts -SevenZip $sevenZip
+
 Write-Host ""
 Write-Host "========================================" -ForegroundColor Green
 Write-Host "  完成: $Archive" -ForegroundColor Green
@@ -499,10 +518,7 @@ $headers = @{
     Authorization = "Bearer $($env:CNB_TOKEN)"
     Accept        = "application/vnd.cnb.api+json"
 }
-$uploads = @()
-foreach ($p in @($Archive, $ZipArchive)) {
-    if ($p -and (Test-Path $p)) { $uploads += Get-Item $p }
-}
+$uploads = Get-Item -LiteralPath $artifacts
 
 # 仅构建模式：产物上传为本次提交的构建附件，不创建/更新 Release
 if ($env:CREATE_RELEASE -eq "false") {

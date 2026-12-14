@@ -71,7 +71,7 @@ jobs:
         cp -r Fk ltk LunarLtk FreeKill-release
         cd FreeKill-release
         windeployqt --qmldir Fk FreeKill.exe
-        pwsh -File ../distro/win-portable/deploy-qt-addons.ps1 -QtRoot "$(qtpaths --query QT_INSTALL_PREFIX)" -TargetDir .
+        pwsh -File ../distro/win-portable/deploy-qt-addons.ps1 -QtRoot "$(qtpaths --query QT_INSTALL_PREFIX)" -TargetDir . -Mode Required -SevenZip 7z
         pwsh -File ../distro/win-portable/deploy-web.ps1 -QtRoot "$(qtpaths --query QT_INSTALL_PREFIX)" -TargetDir . -Mode Required
         cp -r ../.git .
         git restore .
@@ -86,6 +86,7 @@ jobs:
         cp ../Qt/6.11.0/mingw_64/bin/li*.dll FreeKill-release
         cp ../Qt/Tools/OpenSSLv3/Win_x64/bin/*.dll FreeKill-release
         7z a -t7z FreeKill-release.7z FreeKill-release -r -mx=9 -m0=LZMA2 -ms=10m -mf=on -mhc=on -mmt=on
+        pwsh -File distro/win-portable/deploy-qt-addons.ps1 -Verify -TargetDir FreeKill-release -Archive FreeKill-release.7z -SevenZip 7z
 
     - name: Upload Release
       uses: actions/upload-artifact@v4

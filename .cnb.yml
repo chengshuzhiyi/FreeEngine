@@ -318,7 +318,7 @@ $:
           # script 内不要引用 $ 变量，CNB 会将其替换为流水线变量
           # 产物（7z/zip）由 win-build.ps1 自行上传：发布模式传 Release，仅构建模式传构建附件
           script: |
-            powershell -ExecutionPolicy Bypass -NoProfile -File distro\win-portable\win-build.ps1
+            powershell -ExecutionPolicy Bypass -NoProfile -File distro\win-portable\win-build.ps1 -QtAddons Required -QtWeb Auto
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
         # 生成静态 update.json（客户端更新面板优先读取）

@@ -128,22 +128,23 @@ Ubuntu 24.04 仓库的 qt6 是 6.4.2，低于要求，不能用系统包。
 | Git for Windows | 提供 `sh` |
 | CMake | 可用 Qt 自带的 `Tools\CMake_64` |
 | 7-Zip | 提供 `7z` |
-| Qt mingw_64 | 含 qtmultimedia / qt5compat / qtshadertools，完整扩展另装 qtquick3d / qtquick3dphysics / qtquicktimeline / qtimageformats |
+| Qt mingw_64 | 含 qtmultimedia / qt5compat / qtshadertools。3D 扩展需要 qtquick3d / qtquick3dphysics / qtquicktimeline / qtimageformats。官方 Qt 6.11.0 MinGW x64 构建可按需下载缺失模块 |
 | MinGW 13.1 | 含 `bin\g++.exe` |
 | OpenSSL v3 x64 | 或 MinGW 的 `opt` 目录 |
 
 路径可用 `QT_ROOT` / `QT_DIR` / `MINGW_ROOT` / `OPENSSL_ROOT` 覆盖，脚本会自动探测常见目录。
 
-产物 `FreeKill-v<版本>.7z`，解压得到 `FreeKill\` 目录，整体覆盖旧目录即可更新
-（`freekill.client.config.json` 与存档 db 保留，包内 `*.db` 已清理）。
+构建生成 `FreeEngine-v<版本>.7z` 和供客户端自动更新优先使用的 `.zip`，解压后目录为 `FreeKill-release\`。
+发布前校验便携目录和生成的每个压缩包。缺少 Qt Quick 3D、Helpers 或依赖插件时构建失败，禁止上传。
+同版本重新发布时，需要一并更新下载附件。更新游戏扩展包无法替换客户端内的 Qt 运行库。
 
 本地调试：
 
 ```powershell
-.\distro\win-portable\win-build.ps1              # 完整构建 + 打 7z
+.\distro\win-portable\win-build.ps1              # 默认要求 3D 扩展，网页组件自动探测
 .\distro\win-portable\win-build.ps1 -NoCompress  # 只组装目录
-.\distro\win-portable\win-build.ps1 -NoDeploy    # 跳过 windeployqt
-.\distro\win-portable\win-build.ps1 -QtAddons Required  # 缺少 Qt 扩展时中止发布
+.\distro\win-portable\win-build.ps1 -QtWeb Required  # 同时要求网页组件
+.\distro\win-portable\win-build.ps1 -QtAddons Off    # 本地调试，关闭扩展部署和上传
 ```
 
 已有客户端可单独增补模块。详见 [Qt 扩展选择、部署和实机测试](qt-addons.md)。

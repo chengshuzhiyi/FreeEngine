@@ -66,20 +66,27 @@ Item {
 
 ## Windows 构建与增补
 
-从 FreeEngine 仓库根目录运行。使用与目标程序完全匹配的 Qt 版本、编译器及架构。以下示例适用于 Windows 0.5.29 的 Qt 6.11.0 MinGW x64。已安装 Qt 的机器可以通过 Maintenance Tool 给同一套 SDK 补选模块。
+Windows 便携版默认要求 Qt Quick 3D 及 Helpers，并校验成品压缩包。只有 `Qt6Quick3DUtils.dll` 时，客户端仍然无法导入 `QtQuick3D`。旧版本中缺少的客户端 DLL 需要随引擎补齐。
+
+构建优先使用本机 SDK。使用官方 Qt 6.11.0 MinGW x64、7-Zip 和 `-QtAddons Required` 时，脚本可以从 [Qt 官方组件库](https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6110/qt6_6110_mingw/) 下载缺少的扩展。它核对 SHA-256，在临时目录中完成扫描，结束后清理该目录。原 SDK 保持不变。离线构建或使用其他 Qt 版本时，先在 Qt Maintenance Tool 中安装下列模块，或用 aqt 安装完整 SDK。
 
 ```powershell
 aqt install-qt windows desktop 6.11.0 win64_mingw -O D:\Qt -m qtmultimedia qt5compat qtshadertools qtquick3d qtquick3dphysics qtquicktimeline qtimageformats qtwebsockets qtwebview
-$env:QT_ROOT = 'D:\Qt\6.11.0\mingw_64'
-$client = 'D:\FreeKill-release0529'
-.\distro\win-portable\deploy-qt-addons.ps1 -QtRoot $env:QT_ROOT -TargetDir $client
-.\test\qt-addons\run.ps1 -ClientDir $client -Screenshot .\scene.png
-.\test\qt-addons\run.ps1 -ClientDir $client -Preview
 ```
 
-独立增补脚本使用 [windeployqt](https://doc.qt.io/qt-6.11/windows-deployment.html) 扫描 `test/qt-addons/main.qml` 并从 SDK 复制缺少的运行文件。已有文件内容不一致时会在复制前报错。它面向已经具备基础 Qt 运行库的发布目录。不要将不同版本的 Qt DLL 混用。程序已打开时请在下次启动后使用新插件。
+从 FreeEngine 仓库根目录运行下列命令可增补已有客户端。请使用与目标程序匹配的 SDK，关闭客户端并将 `$client` 指向包含 `FreeKill.exe` 的目录。完整 SDK 可以省略 `-SevenZip`。
 
-本地 `build.ps1` 和 `distro/win-portable/win-build.ps1` 都接受 `-QtAddons Auto|Required|Off`。默认 Auto 在缺少扩展 SDK 时警告并跳过对应组，网页组件单独部署。正式发布建议选 Required。Off 只跳过额外部署步骤，已有的文件会保留。纯服务端构建不走这一步。
+```powershell
+$env:QT_ROOT = 'D:\Qt\6.11.0\mingw_64'
+$client = 'D:\FreeKill-release'
+.\distro\win-portable\deploy-qt-addons.ps1 -QtRoot $env:QT_ROOT -TargetDir $client -SevenZip 7z
+.\distro\win-portable\deploy-qt-addons.ps1 -Verify -TargetDir $client
+.\test\qt-addons\run.ps1 -ClientDir $client
+```
+
+增补脚本使用 [windeployqt](https://doc.qt.io/qt-6.11/windows-deployment.html) 扫描 `test/qt-addons/main.qml`，只复制缺少的运行文件。遇到同名文件内容冲突时，在复制前中止。
+
+`distro/win-portable/win-build.ps1` 与 CNB Windows 发布默认使用 `-QtAddons Required -QtWeb Auto`。上传前校验 ZIP 和 7z 中的 3D 文件路径、大小及压缩包完整性。`-QtAddons Auto` 和 `Off` 仅用于本地调试，跳过上传。本地 `build.ps1` 保留 Auto 默认值。纯服务端构建不部署客户端扩展。
 
 测试脚本让目标程序从临时目录打开示例，独立生成日志和包数据库。自动模式校验 glTF 加载、物理碰撞、关键帧、WebP、SVG 和画面中央的模型像素。预览模式支持拖动和滚轮。可用进程环境变量 `QSG_RHI_BACKEND` 切换 `d3d11` 和 `opengl` 复测。Qt 6.11.0 注册二维粒子类型时可能提示 `rotation` 和 `enabled` 属性重名。
 
