@@ -66,31 +66,33 @@ Item {
 
 ## Windows 构建与增补
 
-Windows 便携版默认要求 Qt Quick 3D 及 Helpers，并校验成品压缩包。只有 `Qt6Quick3DUtils.dll` 时，客户端仍然无法导入 `QtQuick3D`。旧版本中缺少的客户端 DLL 需要随引擎补齐。
+Windows 客户端的 CMake 配置、本地编译、CNB 和 GitHub 备用流程统一使用 **Qt 6.11.3 MinGW x64**。脚本检查实际 DLL 版本。基于其他版本编译的旧客户端请更新完整便携包，不能混用不同版本的 Qt 插件。只有 `Qt6Quick3DUtils.dll` 的客户端仍然无法导入 `QtQuick3D`。
 
-构建优先使用本机 SDK。使用官方 Qt 6.11.0 MinGW x64、7-Zip 和 `-QtAddons Required` 时，脚本可以从 [Qt 官方组件库](https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6110/qt6_6110_mingw/) 下载缺少的扩展。它核对 SHA-256，在临时目录中完成扫描，结束后清理该目录。原 SDK 保持不变。离线构建或使用其他 Qt 版本时，先在 Qt Maintenance Tool 中安装下列模块，或用 aqt 安装完整 SDK。
+可以通过 Qt Maintenance Tool 安装 SDK，也可用下方命令安装到一个**尚不存在**的目录。安装脚本从 [Qt 6.11.3 MinGW 组件库](https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6113/qt6_6113_mingw/) 和 Qt 工具仓库下载组件，逐个核对 SHA-256。需要 7-Zip。已有完整套件可以直接设置 `QT_ROOT`，无需重复安装。
 
 ```powershell
-aqt install-qt windows desktop 6.11.0 win64_mingw -O D:\Qt -m qtmultimedia qt5compat qtshadertools qtquick3d qtquick3dphysics qtquicktimeline qtimageformats qtwebsockets qtwebview
+.\distro\win-portable\deploy-qt-addons.ps1 -InstallSdk 'D:\Qt-FreeKill' -SevenZip 7z
+$env:QT_ROOT = 'D:\Qt-FreeKill\6.11.3\mingw_64'
 ```
 
-从 FreeEngine 仓库根目录运行下列命令可增补已有客户端。请使用与目标程序匹配的 SDK，关闭客户端并将 `$client` 指向包含 `FreeKill.exe` 的目录。完整 SDK 可以省略 `-SevenZip`。
+已有 SDK 需要 qtmultimedia、qt5compat、qtshadertools。网页功能还使用 qtwebview、qtwebsockets。若官方 6.11.3 套件缺少 qtquick3d、qtquick3dphysics、qtquicktimeline 或 qtimageformats，`Required` 模式可借助 7-Zip 在独立临时目录补齐对应模块，完成后清理，原 SDK 保持不变。离线构建前请先装全模块。
+
+如需给同版本的已有客户端增补运行库，请先退出目标程序，在 FreeEngine 仓库根目录执行以下命令。完整 SDK 可省略 `-SevenZip`。
 
 ```powershell
-$env:QT_ROOT = 'D:\Qt\6.11.0\mingw_64'
 $client = 'D:\FreeKill-release'
 .\distro\win-portable\deploy-qt-addons.ps1 -QtRoot $env:QT_ROOT -TargetDir $client -SevenZip 7z
 .\distro\win-portable\deploy-qt-addons.ps1 -Verify -TargetDir $client
 .\test\qt-addons\run.ps1 -ClientDir $client
 ```
 
-增补脚本使用 [windeployqt](https://doc.qt.io/qt-6.11/windows-deployment.html) 扫描 `test/qt-addons/main.qml`，只复制缺少的运行文件。遇到同名文件内容冲突时，在复制前中止。
+增补脚本用 Qt 的 `qmlimportscanner` 解析客户端及已安装扩展包的 QML，跳过 Qt 运行库目录 `qml\`。`test/qt-addons/main.qml` 声明发行后安装的扩展包也需要的模块。[windeployqt](https://doc.qt.io/qt-6.11/windows-deployment.html) 解析传递依赖，脚本补充网格等模块资源并核对插件。只复制缺少的文件，遇到同名文件内容冲突时在复制前中止。
 
-`distro/win-portable/win-build.ps1` 与 CNB Windows 发布默认使用 `-QtAddons Required -QtWeb Auto`。上传前校验 ZIP 和 7z 中的 3D 文件路径、大小及压缩包完整性。`-QtAddons Auto` 和 `Off` 仅用于本地调试，跳过上传。本地 `build.ps1` 保留 Auto 默认值。纯服务端构建不部署客户端扩展。
+`distro/win-portable/win-build.ps1` 与 CNB Windows 发布默认使用 `-QtAddons Required -QtWeb Auto`。上传前校验 ZIP 和 7z 中的运行库、QML 和插件路径、大小及压缩包完整性。`-QtAddons Auto` 和 `Off` 仅用于本地调试，跳过上传。本地 `build.ps1` 保留 Auto 默认值。纯服务端构建不部署客户端扩展。
 
-测试脚本让目标程序从临时目录打开示例，独立生成日志和包数据库。自动模式校验 glTF 加载、物理碰撞、关键帧、WebP、SVG 和画面中央的模型像素。预览模式支持拖动和滚轮。可用进程环境变量 `QSG_RHI_BACKEND` 切换 `d3d11` 和 `opengl` 复测。Qt 6.11.0 注册二维粒子类型时可能提示 `rotation` 和 `enabled` 属性重名。
+测试脚本让目标程序从临时目录打开示例，独立生成日志和包数据库。自动模式校验 glTF 加载、物理碰撞、关键帧、WebP、SVG 和画面中央的模型像素，随后卸载最后一个 3D 视图，检查退出时的资源清理。预览模式支持拖动和滚轮。可用进程环境变量 `QSG_RHI_BACKEND` 切换 `d3d11` 和 `opengl` 复测。
 
 ## 其他平台与发布
 
 - Linux 便携包和 Android arm64 的 Qt 6.10.3 构建镜像已加入相同 SDK 模块。旧 Android 构建镜像会在编译前补装缺失扩展，建议重建镜像以便复用。详见[安卓构建排查](web-and-files.md#android-构建排查)。Linux 原生和交叉打包都会带上 `assetimporters`。Android 使用 [Qt 的 QML 根目录扫描](https://doc.qt.io/qt-6.10/cmake-target-property-qt-qml-root-path.html) 并核对 APK 内的插件名。发行版自行管理的系统 Qt 包须单独核对可用模块。
-- Qt Quick 3D、Quick 3D Physics、Quick Timeline 的官方模块页面列有商业许可和 GPLv3 选项。发布时请按选用的许可准备相应源代码、许可文本和第三方声明，包括 Assimp、PhysX、libwebp。可从 [Qt 源码归档](https://download.qt.io/archive/qt/6.11/6.11.0/submodules/) 获取同版本源码，SDK 的 `sbom` 目录列出了组件信息。
+- Qt Quick 3D、Quick 3D Physics、Quick Timeline 的官方模块页面列有商业许可和 GPLv3 选项。发布时请按选用的许可准备相应源代码、许可文本和第三方声明，包括 Assimp、PhysX、libwebp。可从 [Qt 源码归档](https://download.qt.io/archive/qt/6.11/6.11.3/submodules/) 获取同版本源码，SDK 的 `sbom` 目录列出了组件信息。

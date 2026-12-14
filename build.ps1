@@ -18,15 +18,26 @@ $LibDir     = Join-Path $ScriptDir "lib\win"
 $CMakeModuleDir = Join-Path $ScriptDir "cmake"
 
 # ---- 路径配置 ----
-$QtDir      = if ($env:QT_ROOT) { $env:QT_ROOT } else { "C:\Qt\6.11.1\mingw_64" }
-$MinGWDir   = "C:\Qt\Tools\mingw1310_64"
-$OpenSSLDir = "$MinGWDir\opt"
+$QtBase     = if ($env:QT_DIR) { $env:QT_DIR } else { "C:\Qt" }
+$QtDir      = if ($env:QT_ROOT) { $env:QT_ROOT } else { Join-Path $QtBase "6.11.3\mingw_64" }
+$QtDir      = (Resolve-Path -LiteralPath $QtDir).Path
+if (!$ServerOnly) {
+    $actual = ([version](Get-Item -LiteralPath "$QtDir\bin\Qt6Core.dll").VersionInfo.FileVersion).ToString(3)
+    if ($actual -ne '6.11.3') { throw "Windows 客户端要求 Qt 6.11.3，当前为 $actual。请检查 QT_ROOT。" }
+    if (!$Clean -and (Test-Path -LiteralPath "$BuildDir\Qt6Core.dll")) {
+        $old = ([version](Get-Item -LiteralPath "$BuildDir\Qt6Core.dll").VersionInfo.FileVersion).ToString(3)
+        if ($old -ne $actual) { throw "build 内仍有 Qt $old，请使用 .\build.ps1 -Clean 重新编译。" }
+    }
+}
+$QtTools    = Join-Path (Split-Path (Split-Path $QtDir -Parent) -Parent) "Tools"
+$MinGWDir   = if ($env:MINGW_ROOT) { $env:MINGW_ROOT } else { Join-Path $QtTools "mingw1310_64" }
+$OpenSSLDir = if ($env:OPENSSL_ROOT) { $env:OPENSSL_ROOT } else { "$MinGWDir\opt" }
 $CMakeBin   = "C:\Program Files\CMake\bin"
 $GitBin     = "C:\Program Files\Git\bin"   # 提供 sh，供 genfkver.sh 使用
-$CMake      = "$CMakeBin\cmake.exe"
 
 # ---- 环境设置 ----
 $env:Path = "$MinGWDir\bin;$QtDir\bin;$CMakeBin;$GitBin;$env:Path"
+$CMake = (Get-Command cmake.exe).Source
 
 # CMake 4.x 要求路径用正斜杠（在 PATH 设置之后再规范化，避免影响 PATH）
 $QtDir = $QtDir -replace '\\', '/'
@@ -37,11 +48,10 @@ $CMakeModuleDir = $CMakeModuleDir -replace '\\', '/'
 
 # ---- 前置: 终止已有进程 ----
 $exePath = Join-Path $BuildDir "FreeKill.exe"
-if (Get-Process -Name "FreeKill" -ErrorAction SilentlyContinue) {
-    Write-Host "[*] 终止已运行的 FreeKill..." -ForegroundColor DarkYellow
-    taskkill /F /IM FreeKill.exe 2>$null | Out-Null
-    Start-Sleep -Seconds 1
-}
+# 只关闭本次编译的目标进程，保留其他客户端和正在运行的对局。
+Get-Process -Name "FreeKill" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq $exePath } |
+    Stop-Process -Force
 
 # ---- 检查依赖文件 ----
 if (-not (Test-Path "$IncludeDir\lua\lua.h")) {
@@ -66,7 +76,7 @@ if ($Clean) {
 }
 
 # 确保 stub chrono_io.h 存在（MinGW 13.1 兼容性修复）
-$stubDir = Join-Path $IncludeDir "bits"
+$stubDir = Join-Path $BuildDir "_stub/bits"
 if (-not (Test-Path "$stubDir\chrono_io.h")) {
     New-Item -ItemType Directory -Path $stubDir -Force | Out-Null
     "" | Out-File "$stubDir\chrono_io.h" -Encoding UTF8
@@ -85,6 +95,8 @@ try {
         "..",
         "-G", "MinGW Makefiles",
         "-DCMAKE_PREFIX_PATH=$QtDir",
+        "-DQt6_DIR=$QtDir/lib/cmake/Qt6",
+        "-DCMAKE_CXX_FLAGS=-I$($BuildDir -replace '\\','/')/_stub",
         "-DOPENSSL_ROOT_DIR=$OpenSSLDir",
         "-DLUA_INCLUDE_DIR=$IncludeDir/lua",
         "-DLUA_LIBRARY=$LibDir/lua54.dll",
@@ -94,6 +106,8 @@ try {
     )
     if ($ServerOnly) {
         $CMakeArgs += "-DFK_SERVER_ONLY=ON"
+    } else {
+        $CMakeArgs += "-UFK_SERVER_ONLY"
     }
     & $CMake $CMakeArgs
     if ($LASTEXITCODE -ne 0) { throw "CMake 配置失败" }
@@ -105,7 +119,7 @@ try {
 Write-Host "[3/4] 编译中..." -ForegroundColor Cyan
 Push-Location $BuildDir
 try {
-    & $CMake --build . --parallel
+    if ($env:CMAKE_BUILD_PARALLEL_LEVEL) { & $CMake --build . } else { & $CMake --build . --parallel }
     if ($LASTEXITCODE -ne 0) { throw "编译失败" }
 } finally {
     Pop-Location
@@ -119,9 +133,9 @@ if (-not $NoDeploy) {
     Copy-Item "$LibDir\*.dll" $BuildDir -Force
 
     # OpenSSL DLL (网络加密需要)
-    $OpenSSLBin = "$MinGWDir\opt\bin"
-    Copy-Item "$OpenSSLBin\libcrypto-1_1-x64.dll" $BuildDir -Force -ErrorAction SilentlyContinue
-    Copy-Item "$OpenSSLBin\libssl-1_1-x64.dll"   $BuildDir -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath "$OpenSSLDir\bin" -Filter '*.dll' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^lib(?:crypto|ssl)[-0-9].*\.dll$' } |
+        Copy-Item -Destination $BuildDir -Force
 
     # 仅 GUI 版需要 Qt 运行时与 QML 模块
     if (-not $ServerOnly) {
@@ -134,20 +148,19 @@ if (-not $NoDeploy) {
         $QmlDirCore = Join-Path $ScriptDir "packages\freekill-core\Fk"
         $QmlDirRoot = Join-Path $ScriptDir "Fk"
         $QmlDir = if (Test-Path $QmlDirCore) { $QmlDirCore } else { $QmlDirRoot }
+        $deployArgs = @($ExePath, '--qmldir', $QmlDir, '--qmldir', "$ScriptDir\LunarLtk", '--qmldir', "$ScriptDir\packages")
+        if ($QtAddons -ne 'Off') { $deployArgs += @('--qmldir', "$ScriptDir\test\qt-addons") }
         $oldEAP = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         try {
-            & $WinDeployQt $ExePath --qmldir $QmlDir 2>&1 | Out-Null
-        } catch {
-            Write-Host "  [!] windeployqt 有警告 (通常无害)" -ForegroundColor DarkYellow
+            $deployLog = & $WinDeployQt @deployArgs 2>&1
         } finally {
             $ErrorActionPreference = $oldEAP
         }
-
-        # Qt.labs.qmlmodels (windeployqt 可能遗漏 labs 模块)
-        Copy-Item -Recurse "$QtDir\qml\Qt\labs\qmlmodels" "$BuildDir\qml\Qt\labs\" -Force -ErrorAction SilentlyContinue
-        Copy-Item "$QtDir\bin\Qt6LabsQmlModels.dll" $BuildDir -Force -ErrorAction SilentlyContinue
-        Copy-Item "$QtDir\bin\Qt6QmlMeta.dll" $BuildDir -Force -ErrorAction SilentlyContinue
+        if ($LASTEXITCODE -ne 0) {
+            $detail = ($deployLog | Select-Object -Last 10) -join [Environment]::NewLine
+            throw "windeployqt 部署失败 ($LASTEXITCODE) $detail"
+        }
         & "$ScriptDir\distro\win-portable\deploy-qt-addons.ps1" -QtRoot $QtDir -TargetDir $BuildDir -Mode $QtAddons
         & "$ScriptDir\distro\win-portable\deploy-web.ps1" -QtRoot $QtDir -TargetDir $BuildDir -Mode $QtAddons
     }

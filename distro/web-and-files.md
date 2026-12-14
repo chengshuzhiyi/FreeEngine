@@ -37,7 +37,7 @@ Button {
 
 ## 构建和验证
 
-- Windows 便携版采用 Qt 6.11.0 MinGW x64、MinGW 13.1、Python 3 和 WebView2 Runtime。给同一套 SDK 加装 qtwebview 和 qtwebsockets。已有桌面版可用下方脚本补齐。原版 MinGW SDK 缺少 WebView2 插件，脚本从 [对应 Qt 源码](https://download.qt.io/archive/qt/6.11/6.11.0/submodules/qtwebview-everywhere-src-6.11.0.zip) 和 [Microsoft WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40) 按固定 SHA-256 构建并附带声明文件。编译时需要匹配的私有头文件。其他 Qt 版本须自带兼容的原生插件，不能混拷。Qt WebEngine 的 [平台限制](https://doc.qt.io/qt-6.11/qtwebengine-platform-notes.html) 包括 MinGW。
+- Windows 便携版采用 Qt 6.11.3 MinGW x64、MinGW 13.1、Python 3 和 WebView2 Runtime。给同一套 SDK 加装 qtwebview 和 qtwebsockets。已有桌面版可用下方脚本补齐。原版 MinGW SDK 缺少 WebView2 插件，脚本从 [对应 Qt 源码](https://download.qt.io/archive/qt/6.11/6.11.3/submodules/qtwebview-everywhere-src-6.11.3.zip) 和 [Microsoft WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40) 按固定 SHA-256 构建并附带声明文件。编译时需要匹配的私有头文件。脚本按套件实际版本校验依赖。默认清理临时构建目录，可用 `-Cache` 指定需保留的缓存目录，校验通过的下载可离线复用。Qt WebEngine 的 [平台限制](https://doc.qt.io/qt-6.11/qtwebengine-platform-notes.html) 包括 MinGW。
 - Android arm64 使用 Qt 6.10.3。CNB 构建前会自动核对目标 Qt 套件，旧镜像会用 aqt 补齐同版 Web、3D 等扩展。可在 CNB 的“维护”中运行“构建 CI 镜像”，把扩展预装进 build-env，避免每次发布重复下载。仅替换 QML 无法给旧 APK 增加授权接口。已使用独立核心包的客户端还应同步更新 freekill-core。纯服务端构建无需 Qt WebView。
 
 ### Android 构建排查

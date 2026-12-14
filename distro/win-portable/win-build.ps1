@@ -41,31 +41,28 @@ function Find-Candidate([string[]]$paths, [string]$probe) {
     return $null
 }
 
+# Windows 客户端和运行库必须使用同一补丁版本，不能回退到其他 SDK。
+$qtVersion = '6.11.3'
 $qtCandidates = @()
-if ($env:QT_ROOT) { $qtCandidates += $env:QT_ROOT }
-
-# Qt 可能装在任意盘符，先收集候选根目录
-$qtHomes = @()
-if ($env:QT_DIR) { $qtHomes += $env:QT_DIR }
-if ($env:QTDIR)  { $qtHomes += $env:QTDIR }
-$qtHomes += "C:\Qt"
-foreach ($drive in @("D","E","F","G")) {
-    if (Test-Path "${drive}:\Qt") { $qtHomes += "${drive}:\Qt" }
-}
-$qtHomes = $qtHomes | Select-Object -Unique
-
-$qtVersions = @("6.11.1", "6.11.0", "6.10.3", "6.10.2", "6.10.1", "6.10.0", "6.9.3", "6.9.1", "6.8.3")
-foreach ($home_ in $qtHomes) {
-    foreach ($v in $qtVersions) {
-        $qtCandidates += (Join-Path $home_ "$v\mingw_64")
+if ($env:QT_ROOT) {
+    $qtCandidates += $env:QT_ROOT
+} else {
+    foreach ($home_ in @($env:QT_DIR, $env:QTDIR, 'C:\Qt', 'D:\Qt', 'E:\Qt', 'F:\Qt', 'G:\Qt')) {
+        if (!$home_ -or !(Test-Path -LiteralPath $home_ -PathType Container)) { continue }
+        $qtCandidates += Join-Path $home_ "$qtVersion\mingw_64"
+        $qtCandidates += $home_
     }
 }
 $QtRoot = Find-Candidate $qtCandidates "bin\windeployqt.exe"
-if (-not $QtRoot) {
-    throw "找不到 Qt（需含 bin\windeployqt.exe）。请设置 QT_ROOT，或设置 QT_DIR 指向 Qt 安装根目录（如 F:\Qt）"
+if (!$QtRoot) {
+    throw "找不到 Qt $qtVersion MinGW x64。请将 QT_ROOT 指向对应的 mingw_64 目录。"
 }
-$qtVerText = Split-Path (Split-Path $QtRoot -Parent) -Leaf
-Write-Host "[+] 使用 Qt $qtVerText：$QtRoot"
+$QtRoot = (Resolve-Path -LiteralPath $QtRoot).Path
+foreach ($name in 'Qt6Core.dll', 'windeployqt.exe') {
+    $actual = ([version](Get-Item -LiteralPath "$QtRoot\bin\$name").VersionInfo.FileVersion).ToString(3)
+    if ($actual -ne $qtVersion) { throw "$name 版本为 $actual，Windows 客户端要求 Qt $qtVersion，请检查 QT_ROOT。" }
+}
+Write-Host "[+] 使用 Qt $qtVersion：$QtRoot"
 
 # MinGW 与 Qt 同装在 <Qt根>\Tools 下
 $mingwCandidates = @()
@@ -213,6 +210,7 @@ $cmakeArgs = @(
     "-B", $BuildDir,
     "-G", "MinGW Makefiles",
     "-DCMAKE_BUILD_TYPE=MinSizeRel",
+    "-DQt6_DIR=$($QtRoot -replace '\\','/')/lib/cmake/Qt6",
     "-DCMAKE_PREFIX_PATH=$($QtRoot -replace '\\','/')",
     "-DLUA_INCLUDE_DIR=$((Join-Path $RepoDir 'include\lua') -replace '\\','/')",
     "-DLUA_LIBRARY=$((Join-Path $LibDir 'lua54.dll') -replace '\\','/')",
@@ -228,7 +226,11 @@ if ($OpenSSLRoot) {
 if ($LASTEXITCODE -ne 0) { throw "CMake 配置失败" }
 
 Write-Host "[2/3] 编译" -ForegroundColor Cyan
-& cmake --build $BuildDir --parallel
+if ($env:CMAKE_BUILD_PARALLEL_LEVEL) {
+    & cmake --build $BuildDir
+} else {
+    & cmake --build $BuildDir --parallel
+}
 if ($LASTEXITCODE -ne 0) { throw "编译失败" }
 
 $ExePath = Join-Path $BuildDir "FreeKill.exe"
@@ -260,16 +262,13 @@ foreach ($excluded in @("freekill-asio", "freekill-core")) {
     if (Test-Path $p) { Remove-Item -Recurse -Force $p }
 }
 
-foreach ($sql in @("packages\init.sql", "client\init.sql")) {
-    $p = Join-Path $RepoDir $sql
-    if (Test-Path $p) { Copy-Item $p $StageDir }
-}
 Copy-Item (Join-Path $RepoDir "freekill.server.config.json.example") $StageDir -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $RepoDir "waiting_tips.txt") $StageDir -ErrorAction SilentlyContinue
 
-# 清掉运行期存档，避免打进发行包
-Get-ChildItem $StageDir -Recurse -Include "*.db" -File -ErrorAction SilentlyContinue |
-    Remove-Item -Force -ErrorAction SilentlyContinue
+# 客户端按各目录中的 init.sql 自建数据库。手动覆盖更新也必须保留玩家的启用状态和存档。
+Get-ChildItem -LiteralPath $StageDir -Recurse -File -Force |
+    Where-Object { $_.Name -match '\.db(?:-wal|-shm|-journal|\.lock)?$' } |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 
 # ------------------------------------------------------------
 # server-list.json（程序从工作目录读取，缺失为空数组）
@@ -286,23 +285,24 @@ if (Test-Path $serverListSrc) {
     Write-Host "[+] server-list.json 取自仓库根目录"
 } else {
     # 优先 sparse clone，不依赖 raw 直链格式
-    $tmpRepo = Join-Path $env:TEMP "fk-server-list"
-    if (Test-Path $tmpRepo) { Remove-Item -Recurse -Force $tmpRepo -ErrorAction SilentlyContinue }
+    $tmpRepo = Join-Path ([IO.Path]::GetTempPath()) ("fk-server-list-" + [guid]::NewGuid().ToString("N"))
     $oldEAP2 = $ErrorActionPreference
     $ErrorActionPreference = "Continue"   # git 进度输出走 stderr，Stop 模式会误判
     try {
         & git clone --depth 1 --filter=blob:none --sparse $serverListRepo $tmpRepo 2>&1 | Out-Null
-        if ($LASTEXITCODE -eq 0) {
-            & git -C $tmpRepo sparse-checkout set server-list.json 2>&1 | Out-Null
+        # --sparse 已检出根目录文件，不能把文件名当成稀疏检出的目录。
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath "$tmpRepo\server-list.json" -PathType Leaf)) {
+            $serverListJson = Get-Content -LiteralPath "$tmpRepo\server-list.json" -Raw -Encoding UTF8
+            Write-Host "[+] server-list.json 取自 CNB 仓库：$serverListRepo"
         }
     } finally {
         $ErrorActionPreference = $oldEAP2
+        if ((Test-Path -LiteralPath $tmpRepo) -and (Resolve-Path -LiteralPath $tmpRepo).Path -eq $tmpRepo -and
+            [IO.Path]::GetDirectoryName($tmpRepo) -eq [IO.Path]::GetTempPath().TrimEnd('\')) {
+            Remove-Item -LiteralPath $tmpRepo -Recurse -Force
+        }
     }
-    $cloned = Join-Path $tmpRepo "server-list.json"
-    if (Test-Path $cloned) {
-        $serverListJson = Get-Content $cloned -Raw -Encoding UTF8
-        Write-Host "[+] server-list.json 取自 CNB 仓库：$serverListRepo"
-    } else {
+    if (!$serverListJson) {
         try {
             $resp = Invoke-WebRequest -Uri $serverListUrl -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
             $resp.Content | ConvertFrom-Json -ErrorAction Stop | Out-Null
@@ -312,7 +312,6 @@ if (Test-Path $serverListSrc) {
             Write-Host "[!] 获取服务器列表失败（$serverListRepo），写入空列表占位" -ForegroundColor Yellow
         }
     }
-    if (Test-Path $tmpRepo) { Remove-Item -Recurse -Force $tmpRepo -ErrorAction SilentlyContinue }
 }
 if (-not $serverListJson) { $serverListJson = "[]" }
 try {
@@ -322,28 +321,6 @@ try {
     $serverListJson = "[]"
 }
 [System.IO.File]::WriteAllText($serverListDest, $serverListJson, [System.Text.UTF8Encoding]::new($false))
-
-# ------------------------------------------------------------
-# packages/packages.db（用 init.sql 预建表结构）
-# ------------------------------------------------------------
-$initSql = Join-Path $StageDir "packages\init.sql"
-if (-not (Test-Path $initSql)) {
-    Copy-Item (Join-Path $RepoDir "packages\init.sql") (Join-Path $StageDir "packages\init.sql") -Force
-}
-
-$sqlite = (Get-Command sqlite3 -ErrorAction SilentlyContinue).Source
-if ($sqlite) {
-    $dbPath = Join-Path $StageDir "packages\packages.db"
-    Remove-Item $dbPath -Force -ErrorAction SilentlyContinue
-    & $sqlite $dbPath ".read $initSql"
-    if ($LASTEXITCODE -eq 0 -and (Test-Path $dbPath)) {
-        Write-Host "[+] 已生成 packages\packages.db"
-    } else {
-        Write-Host "[!] 生成 packages.db 失败，运行时将由程序自建" -ForegroundColor Yellow
-    }
-} else {
-    Write-Host "[*] 未安装 sqlite3，packages.db 将由程序首次启动时自建" -ForegroundColor Yellow
-}
 
 # 项目自带 DLL
 Copy-Item (Join-Path $LibDir "*.dll") $StageDir
@@ -383,11 +360,13 @@ foreach ($qm in @("zh_CN.qm", "en_US.qm", "vi_VN.qm")) {
     }
 }
 
-# OpenSSL 版本命名不一（1.1 / 3.x），全拷
+# 仅复制 OpenSSL，避免 opt 目录的同名 MinGW 运行库覆盖 Qt 配套版本。
 if ($OpenSSLRoot) {
     $sslBin = Join-Path $OpenSSLRoot "bin"
     if (Test-Path $sslBin) {
-        Copy-Item (Join-Path $sslBin "*.dll") $StageDir -Force -ErrorAction SilentlyContinue
+        Get-ChildItem -LiteralPath $sslBin -Filter '*.dll' -File |
+            Where-Object { $_.Name -match '^lib(?:crypto|ssl)[-0-9].*\.dll$' } |
+            Copy-Item -Destination $StageDir -Force
     }
 }
 
@@ -397,29 +376,17 @@ if (-not $NoDeploy) {
     $oldEAP = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $deployLog = & (Join-Path $QtRoot "bin\windeployqt.exe") (Join-Path $StageDir "FreeKill.exe") `
-            --qmldir (Join-Path $RepoDir "Fk") `
-            --no-translations 2>&1
+        $deployArgs = @((Join-Path $StageDir "FreeKill.exe"), '--qmldir', $StageDir, '--no-translations')
+        if ($QtAddons -ne 'Off') {
+            $deployArgs += @('--qmldir', (Join-Path $RepoDir 'test\qt-addons'))
+        }
+        $deployLog = & (Join-Path $QtRoot "bin\windeployqt.exe") @deployArgs 2>&1
     } finally {
         $ErrorActionPreference = $oldEAP
     }
     if ($LASTEXITCODE -ne 0) {
         $detail = ($deployLog | Select-Object -Last 10) -join [Environment]::NewLine
         throw "windeployqt 部署失败 ($LASTEXITCODE) $detail"
-    }
-
-    # windeployqt 常漏掉 labs 模块与 QmlMeta
-    $labsSrc = Join-Path $QtRoot "qml\Qt\labs"
-    if (Test-Path $labsSrc) {
-        $labsDst = Join-Path $StageDir "qml\Qt\labs"
-        New-Item -ItemType Directory -Path $labsDst -Force | Out-Null
-        Get-ChildItem $labsSrc -Directory | ForEach-Object {
-            Copy-Item -Recurse $_.FullName $labsDst -Force
-        }
-    }
-    foreach ($dll in @("Qt6LabsQmlModels.dll", "Qt6QmlMeta.dll", "Qt6QmlWorkerScript.dll")) {
-        $src = Join-Path $QtRoot "bin\$dll"
-        if (Test-Path $src) { Copy-Item $src $StageDir -Force }
     }
 
     if (-not (Test-Path (Join-Path $StageDir "Qt6Core.dll"))) {
@@ -436,11 +403,13 @@ if (-not $NoDeploy) {
 # 完整性校验
 # ------------------------------------------------------------
 $required = @(
-    "FreeKill.exe", "fk_ver", "Qt6Core.dll", "platforms\qwindows.dll",
+    "FreeKill.exe", "fk_ver",
     "lua54.dll", "sqlite3.dll", "libgit2.dll", "libsoloud.dll",
     "Fk\Base\AppUtil.qml", "ltk\init.lua", "LunarLtk\qmldir",
-    "image\icon.png", "packages\standard", "audio"
+    "image\icon.png", "packages\standard", "audio",
+    "packages\init.sql", "client\init.sql", "server\init.sql", "server\gamedb_init.sql"
 )
+if (!$NoDeploy) { $required += 'Qt6Core.dll', 'platforms\qwindows.dll' }
 foreach ($r in $required) {
     if (-not (Test-Path (Join-Path $StageDir $r))) {
         throw "打包缺少必需内容: $r"
@@ -481,7 +450,9 @@ try {
     Compress-Archive -Path $StageDir -DestinationPath $ZipArchive -CompressionLevel Optimal -Force
     Write-Host "[+] zip：$ZipArchive" -ForegroundColor Green
 } catch {
-    Write-Host "[!] 生成 zip 失败（应用内自动更新会退回 7z）：$($_.Exception.Message)" -ForegroundColor Yellow
+    # 同版本覆盖发布时，旧 ZIP 可能仍被客户端优先下载。
+    if ($verifyPortable) { throw "生成更新 ZIP 失败，已停止发布：$($_.Exception.Message)" }
+    Write-Host "[!] 生成 zip 失败：$($_.Exception.Message)" -ForegroundColor Yellow
     $ZipArchive = $null
 }
 
@@ -555,6 +526,7 @@ if ($env:CREATE_RELEASE -eq "false") {
             Write-Host "[!] 上传 $($file.Name) 失败：$($_.Exception.Message)" -ForegroundColor Yellow
             if ($_.ErrorDetails.Message) { Write-Host "    $($_.ErrorDetails.Message)" -ForegroundColor Yellow }
             Write-Host "    构建产物仍保存在：$($file.FullName)" -ForegroundColor Yellow
+            throw
         }
     }
     return
@@ -604,5 +576,6 @@ foreach ($file in $uploads) {
         Write-Host "[!] 上传 $($file.Name) 失败：$($_.Exception.Message)" -ForegroundColor Yellow
         if ($_.ErrorDetails.Message) { Write-Host "    $($_.ErrorDetails.Message)" -ForegroundColor Yellow }
         Write-Host "    构建产物仍保存在：$($file.FullName)" -ForegroundColor Yellow
+        throw
     }
 }

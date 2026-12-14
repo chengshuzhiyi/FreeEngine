@@ -16,7 +16,10 @@ file(WRITE ${PROJECT_SOURCE_DIR}/fk_ver "${CMAKE_PROJECT_VERSION}\n")
 
 # 最低版本约束：代码使用了 6.8+ 的 API（GuiPrivate / qt_add_shaders 等），
 # 低于此版本会在编译期报大量难以定位的错误，这里提前给出明确提示。
-if (NOT DEFINED REQUIRED_QT_VERSION)
+if (WIN32 AND NOT DEFINED FK_SERVER_ONLY)
+  # Windows 客户端使用同一套 Qt 私有头文件、QML 插件和运行库。
+  set(REQUIRED_QT_VERSION 6.11.3 EXACT)
+elseif (NOT DEFINED REQUIRED_QT_VERSION)
   set(REQUIRED_QT_VERSION "6.8")
 endif()
 

@@ -20,6 +20,7 @@ using namespace fkShell;
  #include <QScreen>
  #include <QMediaPlayer>
  #include <QSplashScreen>
+ #include <QtQuick/QQuickItem>
  #include <QtQuick/QQuickWindow>
  #include <QSurfaceFormat>
  #ifdef FK_HAS_WEBVIEW
@@ -185,10 +186,38 @@ void fkMsgHandler(QtMsgType type, const QMessageLogContext &context,
 
 #ifndef FK_SERVER_ONLY
 static QQmlApplicationEngine *engine = nullptr;
+
+#if defined(Q_OS_WIN) && QT_VERSION == QT_VERSION_CHECK(6, 11, 3)
+class QSSGRenderGraphObject;
+
+// Qt 6.11.3 把已销毁的 View3D 的场景管理器留到下一次 3D 同步。
+// 切回纯 2D 后可能再也没有这一帧。在窗口销毁图形上下文前，
+// 让渲染线程处理遗留队列。升级 Qt 时须复核此版本专用的内部接口。
+static void finishDetached3DScenes(QQuickWindow *window) {
+  if (!window || !window->isSceneGraphInitialized()) return;
+  auto *attachment = window->property("_qtquick3dWindowAttachment").value<QObject *>();
+  if (!attachment || !attachment->inherits("QQuick3DWindowAttachment")) return;
+  for (auto *item : window->findChildren<QQuickItem *>()) {
+    if (item->inherits("QQuick3DViewport")) return;
+  }
+
+  QObject::connect(window, &QQuickWindow::sceneGraphInvalidated, attachment, [attachment] {
+    QSet<QSSGRenderGraphObject *> resources;
+    QMetaObject::invokeMethod(attachment, "synchronize", Qt::DirectConnection,
+                              Q_ARG(QSet<QSSGRenderGraphObject *> &, resources));
+  }, Qt::DirectConnection);
+}
+#endif
 #endif
 
 static void cleanUpGlobalStates() {
 #ifndef FK_SERVER_ONLY
+#if defined(Q_OS_WIN) && QT_VERSION == QT_VERSION_CHECK(6, 11, 3)
+  if (engine) {
+    for (auto *window : QGuiApplication::allWindows())
+      finishDetached3DScenes(qobject_cast<QQuickWindow *>(window));
+  }
+#endif
   if (engine) delete engine;
   if (Backend) delete Backend;
 #endif

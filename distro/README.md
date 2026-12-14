@@ -128,14 +128,14 @@ Ubuntu 24.04 仓库的 qt6 是 6.4.2，低于要求，不能用系统包。
 | Git for Windows | 提供 `sh` |
 | CMake | 可用 Qt 自带的 `Tools\CMake_64` |
 | 7-Zip | 提供 `7z` |
-| Qt mingw_64 | 含 qtmultimedia / qt5compat / qtshadertools。3D 扩展需要 qtquick3d / qtquick3dphysics / qtquicktimeline / qtimageformats。官方 Qt 6.11.0 MinGW x64 构建可按需下载缺失模块 |
+| Qt 6.11.3 MinGW x64 | 使用 qtmultimedia、qt5compat、qtshadertools。3D 扩展需要 qtquick3d、qtquick3dphysics、qtquicktimeline、qtimageformats。可按需补齐同版本扩展 |
 | MinGW 13.1 | 含 `bin\g++.exe` |
 | OpenSSL v3 x64 | 或 MinGW 的 `opt` 目录 |
 
-路径可用 `QT_ROOT` / `QT_DIR` / `MINGW_ROOT` / `OPENSSL_ROOT` 覆盖，脚本会自动探测常见目录。
+Windows 客户端只用 Qt 6.11.3。`QT_ROOT` 可指定 `mingw_64` 目录，`QT_DIR` 指定安装根目录。`MINGW_ROOT` 和 `OPENSSL_ROOT` 可覆盖配套工具路径。脚本会检查实际 DLL 版本。自托管节点如需安装新套件，请参阅 [Windows 构建与增补](qt-addons.md#windows-构建与增补)。
 
-构建生成 `FreeEngine-v<版本>.7z` 和供客户端自动更新优先使用的 `.zip`，解压后目录为 `FreeKill-release\`。
-发布前校验便携目录和生成的每个压缩包。缺少 Qt Quick 3D、Helpers 或依赖插件时构建失败，禁止上传。
+构建生成 `FreeEngine-v<版本>.7z` 和供客户端自动更新优先使用的 `.zip`，解压后目录为 `FreeKill-release\`。发行包只携带各目录的初始化 SQL，首次运行时按需创建数据库，手动覆盖更新也会保留已有的扩展启用状态。
+发布前校验便携目录和生成的每个压缩包。缺少 Qt Quick 3D、Helpers、依赖插件或更新 ZIP 时停止发布。上传失败会让流水线报错，防止继续发布旧附件的更新清单。
 同版本重新发布时，需要一并更新下载附件。更新游戏扩展包无法替换客户端内的 Qt 运行库。
 
 本地调试：

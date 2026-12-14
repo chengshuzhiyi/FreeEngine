@@ -6,7 +6,6 @@ import Qt5Compat.GraphicalEffects
 import Fk.Widgets as W
 
 Item {
-  property bool enabled: true
   property alias title: title
   property alias text: title.text
   property alias textColor: title.color
@@ -130,6 +129,7 @@ Item {
 
   W.TapHandler {
     id: mouse
+    enabled: button.enabled
     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.NoButton
     gesturePolicy: TapHandler.WithinBounds
 
@@ -150,6 +150,7 @@ Item {
 
   HoverHandler {
     id: hover
+    enabled: button.enabled
     cursorShape: Qt.PointingHandCursor
     onHoveredChanged: {
       if (hovered) {

@@ -22,6 +22,23 @@ foreach ($key in 'QML2_IMPORT_PATH', 'QML_IMPORT_PATH', 'QT_PLUGIN_PATH', 'QT_QP
 }
 $start.EnvironmentVariables['QML_DISABLE_DISK_CACHE'] = '1'
 $start.EnvironmentVariables['QSG_INFO'] = '1'
+
+function Invoke-Scene([string]$Marker) {
+    $process = [Diagnostics.Process]::Start($start)
+    if ($Preview) { $process.WaitForExit() }
+    elseif (!$process.WaitForExit(25000)) {
+        $process.Kill()
+        $process.WaitForExit()
+        throw 'Qt scene timed out'
+    }
+    $log = Get-Content -LiteralPath "$work\freekill.server.log" -Encoding UTF8
+    $ok = $log -match $Marker
+    if ($process.ExitCode -ne 0 -or (!$Preview -and !$ok) -or ($log -match '\[(C|E)\]|3D is not functional|Pending resource cleanup queue')) {
+        throw "Qt scene failed ($($process.ExitCode)) $($log -join [Environment]::NewLine)"
+    }
+    $log
+}
+
 try {
     foreach ($sub in 'Fk', 'packages', 'image') {
         [IO.Directory]::CreateDirectory("$work\$sub") | Out-Null
@@ -35,18 +52,7 @@ try {
     if (Test-Path -LiteralPath "$client\image\icon.png") {
         Copy-Item -LiteralPath "$client\image\icon.png" -Destination "$work\image"
     }
-    $process = [Diagnostics.Process]::Start($start)
-    if ($Preview) { $process.WaitForExit() }
-    elseif (!$process.WaitForExit(25000)) {
-        $process.Kill()
-        $process.WaitForExit()
-        throw 'Qt scene timed out'
-    }
-    $log = Get-Content -LiteralPath "$work\freekill.server.log" -Encoding UTF8
-    $ok = $log -match 'FK_QT_ADDONS_OK'
-    if ($process.ExitCode -ne 0 -or (!$Preview -and !$ok) -or ($log -match '\[(C|E)\]|3D is not functional')) {
-        throw "Qt scene failed ($($process.ExitCode)) $($log -join [Environment]::NewLine)"
-    }
+    $log = Invoke-Scene 'FK_QT_ADDONS_OK'
     if ($Preview) { return }
     # A successful RuntimeLoader alone does not guarantee that View3D rendered.
     Add-Type -AssemblyName System.Drawing
@@ -66,6 +72,48 @@ try {
     if ($Screenshot) { Copy-Item -LiteralPath "$work\scene.png" -Destination $Screenshot }
     $log -match 'Creating QRhi|using this adapter|FK_QT_ADDONS_OK|\[W\]'
     Write-Host "[+] Render check passed ($cyan samples)"
+
+    # Switching from a 3D board to 2D unloads the last View3D before Qt.quit().
+    # Keep the original test above as it also covers exit with a live 3D scene.
+    Set-Content -LiteralPath "$work\Fk\main.qml" -Encoding Ascii -Value @'
+import QtQuick
+import QtQuick3D
+Window {
+    visible: true
+    width: 320
+    height: 200
+    opacity: 0.005
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
+    Loader {
+        id: scene
+        anchors.fill: parent
+        sourceComponent: View3D {
+            PerspectiveCamera { z: 400 }
+            DirectionalLight {}
+            Model { source: "#Cube"; materials: PrincipledMaterial {} }
+        }
+    }
+    Timer {
+        interval: 700
+        running: true
+        onTriggered: {
+            if (scene.status !== Loader.Ready) return
+            scene.active = false
+            finish.start()
+        }
+    }
+    Timer {
+        id: finish
+        interval: 150
+        onTriggered: {
+            if (!scene.item) console.log("FK_QT_UNLOADED")
+            Qt.quit()
+        }
+    }
+}
+'@
+    $null = Invoke-Scene 'FK_QT_UNLOADED'
+    Write-Host '[+] View3D unload check passed'
 } finally {
     if ((Test-Path -LiteralPath $work) -and [IO.Path]::GetDirectoryName((Resolve-Path -LiteralPath $work).Path) -eq $tempRoot.TrimEnd('\')) {
         Remove-Item -LiteralPath $work -Recurse -Force
