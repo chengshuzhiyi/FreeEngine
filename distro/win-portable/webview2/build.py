@@ -1,4 +1,4 @@
-"""Build the Qt 6.11.0 native webview plugin missing in the x64 MinGW kit."""
+"""Build the native webview plugin missing from the x64 MinGW kit."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -8,9 +8,28 @@ import subprocess
 import urllib.request
 import zipfile
 
-QT = "6.11.0"
 NUGET = "1.0.2903.40"
 BASE = Path(__file__).resolve().parent
+
+
+def qt_source(cache, version):
+    """Download the qtwebview source of the kit's own version, md5-checked."""
+    name = f"qtwebview-everywhere-src-{version}.zip"
+    folder = f"https://download.qt.io/archive/qt/{version.rsplit('.', 1)[0]}/{version}/submodules"
+    path = cache / name
+    if not path.exists():
+        with urllib.request.urlopen(f"{folder}/{name}", timeout=120) as response:
+            path.write_bytes(response.read())
+    with urllib.request.urlopen(f"{folder}/md5sums.txt", timeout=120) as response:
+        sums = response.read().decode()
+    expected = next((line.split()[0] for line in sums.splitlines()
+                     if line.strip().endswith(name)), None)
+    if not expected:
+        raise ValueError("No md5 for " + name)
+    if hashlib.md5(path.read_bytes()).hexdigest() != expected:
+        raise ValueError("Unexpected archive: " + name)
+    return zipfile.ZipFile(path)
+
 
 
 def archive(cache, name, url, sha):
@@ -26,13 +45,11 @@ def archive(cache, name, url, sha):
     return zipfile.ZipFile(path)
 
 
-def build(qt, cache, cxx):
+def build(qt, cache, cxx, version):
     cache.mkdir(parents=True, exist_ok=True)
-    with archive(cache, "websrc.zip",
-                 f"https://download.qt.io/archive/qt/6.11/{QT}/submodules/qtwebview-everywhere-src-{QT}.zip",
-                 "10b166c3b938a86f1d38b1e88481719ca24d85d29a16f89187b99d22ec867d07") as src:
+    with qt_source(cache, version) as src:
         for name in ("qwebview2webview.cpp", "qwebview2webview_p.h", "qwebview2webviewplugin.cpp", "windows.json"):
-            text = src.read(f"qtwebview-everywhere-src-{QT}/src/plugins/windows/{name}").decode().replace("\r\n", "\n")
+            text = src.read(f"qtwebview-everywhere-src-{version}/src/plugins/windows/{name}").decode().replace("\r\n", "\n")
             text = text.replace("#include <wrl.h>", '#include "mingw-callback.h"')
             text = text.replace("QString(L#statusValue)", "QString::fromLatin1(#statusValue)")
             # An absent/old Edge runtime, or leaving the page during startup,
@@ -70,7 +87,7 @@ def build(qt, cache, cxx):
     includes = [f"-I{BASE}", "-I.", f"-I{qt}/include"]
     for mod in ("Core", "Gui", "WebView", "Widgets"):
         path = qt / "include" / ("Qt" + mod)
-        includes.extend([f"-I{path}", f"-I{path}/{QT}", f"-I{path}/{QT}/Qt{mod}"])
+        includes.extend([f"-I{path}", f"-I{path}/{version}", f"-I{path}/{version}/Qt{mod}"])
     subprocess.run([qt / "bin/moc.exe", *includes, "qwebview2webviewplugin.cpp",
                     "-o", "qwebview2webviewplugin.moc"], cwd=cache, check=True)
     subprocess.run([cxx, "-std=c++17", "-shared", "-s", "-O2", "-DUNICODE", "-D_UNICODE",
@@ -86,5 +103,9 @@ if __name__ == "__main__":
     parser.add_argument("qt", type=Path)
     parser.add_argument("cache", type=Path)
     parser.add_argument("--cxx", default=shutil.which("g++") or "g++")
+    # mingw_64 的上级目录就是套件版本号，如 F:\Qt\6.11.3\mingw_64
+    parser.add_argument("--qt-version", default=None)
     args = parser.parse_args()
-    build(args.qt.resolve(), args.cache.resolve(), args.cxx)
+    qt = args.qt.resolve()
+    version = args.qt_version or qt.parent.name
+    build(qt, args.cache.resolve(), args.cxx, version)

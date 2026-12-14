@@ -3,13 +3,18 @@ param(
     [Parameter(Mandatory)][string]$QtRoot,
     [Parameter(Mandatory)][string]$TargetDir,
     [ValidateSet('Auto','Required','Off')][string]$Mode = 'Auto',
-    [string]$Cache = "$([IO.Path]::GetTempPath())fk-webview2-6.11.0",
+    [string]$Cache = '',
     [string]$Python = 'python'
 )
 $ErrorActionPreference = 'Stop'
 if ($Mode -eq 'Off') { return }
 $kit = (Resolve-Path -LiteralPath $QtRoot).Path
 $dest = (Resolve-Path -LiteralPath $TargetDir).Path
+# Cache is keyed on the kit version so a kit upgrade rebuilds the plugin
+if (!$Cache) {
+    $kitVersion = Split-Path (Split-Path $kit -Parent) -Leaf
+    $Cache = Join-Path ([IO.Path]::GetTempPath()) "fk-webview2-$kitVersion"
+}
 foreach ($dll in 'Qt6Core.dll', 'Qt6Quick.dll') {
     if ((Get-FileHash "$kit\bin\$dll").Hash -ne (Get-FileHash "$dest\$dll").Hash) {
         throw "Web deployment needs the client's exact Qt kit ($dll)"
@@ -31,7 +36,7 @@ if (Test-Path $native) {
     if (Test-Path "$kit\bin\WebView2Loader.dll") {
         Copy-Item "$kit\bin\WebView2Loader.dll" $dest
     }
-} elseif ((Test-Path "$kit\include\QtWebView\6.11.0") -and (Test-Path "$kit\lib\libQt6Core.a")) {
+} elseif ((Test-Path "$kit\include\QtWebView\6.*") -and (Test-Path "$kit\lib\libQt6Core.a")) {
     # Qt's MinGW package contains the QML frontend only. Match its private ABI.
     $compiler = "$kit\..\..\Tools\mingw1310_64\bin\g++.exe"
     if (!(Test-Path $compiler)) { $compiler = (Get-Command g++.exe).Source }
@@ -40,7 +45,7 @@ if (Test-Path $native) {
     $native = "$Cache\qtwebview_webview2.dll"
     Copy-Item "$Cache\WebView2Loader.dll","$Cache\WebView2-LICENSE.txt","$Cache\WebView2-NOTICE.txt" $dest
 } else {
-    $reason = 'Install qtwebview and its native plugin or use Qt 6.11.0 x64 MinGW. External browsing is still available.'
+    $reason = 'Install qtwebview and its native plugin for the client Qt kit. External browsing is still available.'
     if ($Mode -eq 'Required') { throw $reason }
     Write-Warning $reason
     return

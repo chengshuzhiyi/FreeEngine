@@ -52,7 +52,7 @@ foreach ($drive in @("D","E","F","G")) {
 }
 $qtHomes = $qtHomes | Select-Object -Unique
 
-$qtVersions = @("6.11.1", "6.11.0", "6.10.3", "6.10.2", "6.10.1", "6.10.0", "6.9.3", "6.9.1", "6.8.3")
+$qtVersions = @("6.11.3", "6.11.2", "6.11.1", "6.11.0", "6.10.3", "6.10.2", "6.10.1", "6.10.0", "6.9.3", "6.9.1", "6.8.3")
 foreach ($home_ in $qtHomes) {
     foreach ($v in $qtVersions) {
         $qtCandidates += (Join-Path $home_ "$v\mingw_64")
@@ -396,7 +396,8 @@ if (-not $NoDeploy) {
     $ErrorActionPreference = "Continue"
     try {
         & (Join-Path $QtRoot "bin\windeployqt.exe") (Join-Path $StageDir "FreeKill.exe") `
-            --qmldir (Join-Path $RepoDir "Fk") `
+            --qmldir $StageDir `
+            --qmldir (Join-Path $RepoDir "test\qt-addons") `
             --no-translations 2>&1 | Out-Null
     } finally {
         $ErrorActionPreference = $oldEAP
