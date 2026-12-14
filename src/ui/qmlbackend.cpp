@@ -592,6 +592,10 @@ bool QmlBackend::installUpdate(const QString &path) {
   if (!QDir(appDir + QStringLiteral("/Fk")).exists()) return false;
 
   const QString stage = QDir(updatesDir).filePath(QStringLiteral("stage"));
+  // 扩展包启用状态存在 packages.db，覆盖安装前先备份、安装后还原
+  const QString dbPath = appDir + QStringLiteral("/packages/packages.db");
+  const QString dbBackup =
+      QDir(updatesDir).filePath(QStringLiteral("packages.db.bak"));
   const QString bin =
       QFileInfo(QCoreApplication::applicationFilePath()).fileName();
   const QString script =
@@ -606,6 +610,8 @@ bool QmlBackend::installUpdate(const QString &path) {
   sh += "#!/bin/sh\n";
   sh += "while kill -0 " + QByteArray::number(QCoreApplication::applicationPid())
       + " 2>/dev/null; do sleep 0.3; done\n";
+  sh += "if [ -f " + shQuote(dbPath).toUtf8() + " ]; then cp -f "
+      + shQuote(dbPath).toUtf8() + " " + shQuote(dbBackup).toUtf8() + "; fi\n";
   sh += "rm -rf " + shQuote(stage).toUtf8() + "\n";
   sh += "mkdir -p " + shQuote(stage).toUtf8() + "\n";
   sh += "tar -xzf " + shQuote(archive).toUtf8() + " -C "
@@ -613,6 +619,14 @@ bool QmlBackend::installUpdate(const QString &path) {
       + relaunch.toUtf8() + "; }\n";
   sh += "cp -a " + shQuote(stage + QStringLiteral("/.")).toUtf8() + " "
       + shQuote(appDir + QStringLiteral("/")).toUtf8() + "\n";
+  sh += "copied=$?\n";
+  sh += "if [ -f " + shQuote(dbBackup).toUtf8() + " ]; then cp -f "
+      + shQuote(dbBackup).toUtf8() + " " + shQuote(dbPath).toUtf8()
+      + "; rm -f " + shQuote(dbBackup).toUtf8() + "; fi\n";
+  sh += "rm -rf " + shQuote(stage).toUtf8() + "\n";
+  // 覆盖成功后删除已使用的压缩包，失败时保留以便重试
+  sh += "if [ $copied -eq 0 ]; then rm -f " + shQuote(archive).toUtf8()
+      + "; fi\n";
   sh += relaunch.toUtf8() + "\n";
   f.write(sh);
   f.close();
@@ -628,17 +642,10 @@ bool QmlBackend::installUpdate(const QString &path) {
   if (!isZip && !is7z) return false;
   if (!QDir(appDir + QStringLiteral("/Fk")).exists()) return false;
 
-  // zip 用系统自带 bsdtar（Windows 10+ 的 System32\tar.exe，支持 zip）；
-  // 7z 才依赖外部 7-Zip。
+  // zip 交给 .NET 解压，7z 才依赖外部 7-Zip；
+  // 不做 cmd 批处理，避免中文安装路径在代码页转换时被破坏。
   QString extractor;
-  if (isZip) {
-    const QString sysRoot =
-        qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows"));
-    const QString sysTar = sysRoot + QStringLiteral("/System32/tar.exe");
-    if (QFile::exists(sysTar)) extractor = sysTar;
-    // 没有系统 bsdtar 就不用 Git 自带 GNU tar（不支持 zip），直接回退浏览器
-    if (extractor.isEmpty()) return false;
-  } else {
+  if (is7z) {
     extractor = QStandardPaths::findExecutable(QStringLiteral("7z"));
     if (extractor.isEmpty()) {
       const QStringList candidates = {
@@ -659,44 +666,150 @@ bool QmlBackend::installUpdate(const QString &path) {
   const QString bin =
       QFileInfo(QCoreApplication::applicationFilePath()).fileName();
   const QString script =
-      QDir(updatesDir).filePath(QStringLiteral("apply-update.cmd"));
+      QDir(updatesDir).filePath(QStringLiteral("apply-update.ps1"));
   QFile f(script);
   if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
 
-  const QByteArray pid = QByteArray::number(QCoreApplication::applicationPid());
-  const QByteArray st = stage.toLocal8Bit();
-  QByteArray cmd;
-  cmd += "@echo off\r\n";
-  cmd += "setlocal\r\n";
-  cmd += ":wait\r\n";
-  cmd += "tasklist /FI \"PID eq " + pid + "\" | find \"" + pid + "\" >nul\r\n";
-  cmd += "if not errorlevel 1 (\r\n";
-  cmd += "  timeout /t 1 /nobreak >nul\r\n";
-  cmd += "  goto wait\r\n";
-  cmd += ")\r\n";
-  cmd += "if exist \"" + st + "\" rmdir /S /Q \"" + st + "\"\r\n";
-  cmd += "mkdir \"" + st + "\"\r\n";
+  auto psQuote = [](const QString &s) {
+    QString r = s;
+    r.replace(QLatin1Char('\''), QStringLiteral("''"));
+    return QStringLiteral("'") + r + QStringLiteral("'");
+  };
+
+  QString ps;
+  ps += QStringLiteral(
+      "# FreeKill 自动更新：等待主进程退出后覆盖到程序根目录并重启\n");
+  ps += QStringLiteral("$ErrorActionPreference = 'Stop'\n");
+  ps += QStringLiteral("while (Get-Process -Id ")
+      + QString::number(QCoreApplication::applicationPid())
+      + QStringLiteral(" -ErrorAction SilentlyContinue) "
+                       "{ Start-Sleep -Milliseconds 300 }\n");
+  ps += QStringLiteral("$appDir = ") + psQuote(appDir) + QStringLiteral("\n");
+  ps += QStringLiteral("$archive = ") + psQuote(archive)
+      + QStringLiteral("\n");
+  ps += QStringLiteral("$stage = ") + psQuote(stage) + QStringLiteral("\n");
+  ps += QStringLiteral("$log = ")
+      + psQuote(QDir(updatesDir).filePath(QStringLiteral("apply-update.log")))
+      + QStringLiteral("\n");
+  // 扩展包启用状态在 packages.db 中，覆盖安装前备份、之后还原
+  ps += QStringLiteral(
+      "$dbPath = Join-Path $appDir 'packages\\packages.db'\n");
+  ps += QStringLiteral(
+      "$dbBackup = Join-Path $env:TEMP "
+      "('fk-packages-' + [guid]::NewGuid().ToString('N') + '.db')\n");
+  ps += QStringLiteral("$hadDb = Test-Path -LiteralPath $dbPath\n");
+  ps += QStringLiteral(
+      "if ($hadDb) { Copy-Item -LiteralPath $dbPath "
+      "-Destination $dbBackup -Force }\n");
+  ps += QStringLiteral("$ok = $false\n");
+  ps += QStringLiteral("try {\n");
   if (isZip) {
-    cmd += "\"" + extractor.toLocal8Bit() + "\" -xf \""
-        + archive.toLocal8Bit() + "\" -C \"" + st + "\"\r\n";
+    // zip 直接按条目写入程序根目录：压缩包若只有一层顶层目录
+    // （FreeKill-release/），解压时去掉该层，内容直接落到根目录。
+    // 注意条目分隔符可能是 / 也可能是 \（Windows 自带 Compress-Archive 就是 \）。
+    ps += QStringLiteral(
+        "  Add-Type -AssemblyName System.IO.Compression.FileSystem\n");
+    ps += QStringLiteral(
+        "  $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)\n");
+    ps += QStringLiteral("  try {\n");
+    ps += QStringLiteral("    $seps = [char[]]@('/', '\\')\n");
+    ps += QStringLiteral("    $top = @{}\n");
+    ps += QStringLiteral("    $rootFiles = $false\n");
+    ps += QStringLiteral("    foreach ($e in $zip.Entries) {\n");
+    ps += QStringLiteral("      $n = $e.FullName\n");
+    ps += QStringLiteral(
+        "      if ($null -eq $n -or $n.Length -eq 0 -or "
+        "$seps -contains $n[$n.Length - 1]) { continue }\n");
+    ps += QStringLiteral("      $i = $n.IndexOfAny($seps)\n");
+    ps += QStringLiteral(
+        "      if ($i -lt 0) { $rootFiles = $true; break }\n");
+    ps += QStringLiteral("      $top[$n.Substring(0, $i)] = $true\n");
+    ps += QStringLiteral("    }\n");
+    ps += QStringLiteral("    $prefixLen = 0\n");
+    ps += QStringLiteral(
+        "    if (-not $rootFiles -and $top.Count -eq 1) "
+        "{ $prefixLen = @($top.Keys)[0].Length + 1 }\n");
+    ps += QStringLiteral("    foreach ($e in $zip.Entries) {\n");
+    ps += QStringLiteral("      $n = $e.FullName\n");
+    ps += QStringLiteral(
+        "      if ($null -eq $n -or $n.Length -eq 0 -or "
+        "$seps -contains $n[$n.Length - 1]) { continue }\n");
+    ps += QStringLiteral("      if ($prefixLen -gt 0) {\n");
+    ps += QStringLiteral(
+        "        if ($n.Length -le $prefixLen) { continue }\n");
+    ps += QStringLiteral("        $n = $n.Substring($prefixLen)\n");
+    ps += QStringLiteral("      }\n");
+    ps += QStringLiteral("      if (-not $n) { continue }\n");
+    ps += QStringLiteral("      $dest = Join-Path $appDir $n\n");
+    ps += QStringLiteral("      $dir = Split-Path -Parent $dest\n");
+    ps += QStringLiteral(
+        "      if ($dir -and -not (Test-Path -LiteralPath $dir)) "
+        "{ New-Item -ItemType Directory -Path $dir -Force | Out-Null }\n");
+    ps += QStringLiteral(
+        "      [System.IO.Compression.ZipFileExtensions]::ExtractToFile"
+        "($e, $dest, $true)\n");
+    ps += QStringLiteral("    }\n");
+    ps += QStringLiteral("  } finally { $zip.Dispose() }\n");
   } else {
-    cmd += "\"" + extractor.toLocal8Bit() + "\" x -y -o\"" + st + "\" \""
-        + archive.toLocal8Bit() + "\"\r\n";
+    ps += QStringLiteral(
+        "  if (Test-Path -LiteralPath $stage) "
+        "{ Remove-Item -LiteralPath $stage -Recurse -Force }\n");
+    ps += QStringLiteral(
+        "  New-Item -ItemType Directory -Path $stage -Force | Out-Null\n");
+    ps += QStringLiteral("  & ") + psQuote(extractor)
+        + QStringLiteral(" x -y ('-o' + $stage) $archive | Out-Null\n");
+    ps += QStringLiteral(
+        "  if ($LASTEXITCODE -ne 0) { throw \"7z failed: $LASTEXITCODE\" }\n");
+    // 7z 无内置解压能力：先解到临时目录，再把顶层目录内容覆盖到根目录
+    ps += QStringLiteral("  $src = $stage\n");
+    ps += QStringLiteral(
+        "  $items = @(Get-ChildItem -LiteralPath $stage -Force)\n");
+    ps += QStringLiteral(
+        "  if ($items.Count -eq 1 -and $items[0].PSIsContainer) "
+        "{ $src = $items[0].FullName }\n");
+    ps += QStringLiteral(
+        "  & robocopy $src $appDir /E /IS /IT /R:1 /W:1 "
+        "/NFL /NDL /NJH /NJS /NP | Out-Null\n");
+    ps += QStringLiteral(
+        "  if ($LASTEXITCODE -ge 8) "
+        "{ throw \"robocopy failed: $LASTEXITCODE\" }\n");
   }
-  cmd += "set \"SRC=" + st + "\"\r\n";
-  cmd += "for /d %%D in (\"" + st + "\\*\") do (\r\n";
-  cmd += "  set \"SRC=%%D\"\r\n";
-  cmd += "  goto copydone\r\n";
-  cmd += ")\r\n";
-  cmd += ":copydone\r\n";
-  cmd += "xcopy /E /H /Y /I \"%SRC%\\*\" \"" + appDir.toLocal8Bit()
-      + "\\\" >nul\r\n";
-  cmd += "start \"\" \"" + appDir.toLocal8Bit() + "\\" + bin.toLocal8Bit()
-      + "\"\r\n";
-  f.write(cmd);
+  ps += QStringLiteral("  $ok = $true\n");
+  ps += QStringLiteral("} catch {\n");
+  ps += QStringLiteral(
+      "  ($_ | Out-String) | Out-File -LiteralPath $log "
+      "-Encoding utf8 -Append\n");
+  ps += QStringLiteral("} finally {\n");
+  ps += QStringLiteral(
+      "  if ($hadDb -and (Test-Path -LiteralPath $dbBackup)) {\n");
+  ps += QStringLiteral(
+      "    Copy-Item -LiteralPath $dbBackup -Destination $dbPath "
+      "-Force -ErrorAction SilentlyContinue\n");
+  ps += QStringLiteral(
+      "    Remove-Item -LiteralPath $dbBackup -Force "
+      "-ErrorAction SilentlyContinue\n");
+  ps += QStringLiteral("  }\n");
+  ps += QStringLiteral(
+      "  if (Test-Path -LiteralPath $stage) "
+      "{ Remove-Item -LiteralPath $stage -Recurse -Force "
+      "-ErrorAction SilentlyContinue }\n");
+  // 只在覆盖成功后删除下载的安装包，失败时保留以便重试
+  ps += QStringLiteral(
+      "  if ($ok) { Remove-Item -LiteralPath $archive -Force "
+      "-ErrorAction SilentlyContinue }\n");
+  ps += QStringLiteral("}\n");
+  ps += QStringLiteral("Start-Process -FilePath (Join-Path $appDir ")
+      + psQuote(bin) + QStringLiteral(") -WorkingDirectory ")
+      + psQuote(QDir::currentPath()) + QStringLiteral("\n");
+
+  // PowerShell 需要 UTF-8 BOM 才能正确解析含中文的脚本内容
+  f.write(QByteArray::fromHex("EFBBBF") + ps.toUtf8());
   f.close();
-  return QProcess::startDetached(QStringLiteral("cmd.exe"),
-                                 {QStringLiteral("/c"), script});
+  return QProcess::startDetached(
+      QStringLiteral("powershell.exe"),
+      {QStringLiteral("-NoProfile"), QStringLiteral("-ExecutionPolicy"),
+       QStringLiteral("Bypass"), QStringLiteral("-WindowStyle"),
+       QStringLiteral("Hidden"), QStringLiteral("-File"), script});
 
 #else
   Q_UNUSED(archive);

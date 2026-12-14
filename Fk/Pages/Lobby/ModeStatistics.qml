@@ -31,10 +31,11 @@ ColumnLayout {
   readonly property var localRows: deviceRows.filter(r => r.mode === selectedMode && !isExcludedMode(r.mode))
   readonly property var serverRows: leaders.filter(r => r.mode === selectedMode && r.general && r.total > 0
       && !isExcludedMode(r.mode))
-  // 默认用服务器数据，没有再用本地
+  // 服务器支持个人战绩时，排行榜只使用服务器记录；
+  // 本机历史仅在服务器不支持战绩或玩家主动切换时使用，避免混合两个数据源。
   property bool preferLocalLeaders: false
   readonly property bool canSwitchLeaders: localRows.length > 0 && serverRows.length > 0
-  readonly property bool localLeaders: localRows.length > 0 && (preferLocalLeaders || serverRows.length === 0)
+  readonly property bool localLeaders: localRows.length > 0 && (source === "local" || preferLocalLeaders)
   readonly property var modeRows: localLeaders ? localRows : serverRows
   property bool saveFailed: false
   readonly property bool saving: saveTimeout.running
