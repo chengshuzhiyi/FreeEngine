@@ -137,6 +137,14 @@ jobs:
           version="$(xcodebuild -version | tr '\n' '-' | tr -cd 'A-Za-z0-9.-')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # 构建期需要宿主 swig 生成 src/swig/freekill-wrap.cxx（文件不入库）
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          command -v swig >/dev/null 2>&1 || brew install swig
+          command -v cmake >/dev/null 2>&1 || brew install cmake
+          swig -version | head -3
+
       - name: Install Qt for iOS
         uses: jurplel/install-qt-action@v4
         with:

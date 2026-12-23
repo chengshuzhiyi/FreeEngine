@@ -178,6 +178,7 @@ Linux 容器（Docker）里无法完成，因此**不能放进 `docker.image` �
 | 组件 | 说明 |
 | --- | --- |
 | Xcode | 16.4 及以上，需含 iOS SDK |
+| swig | 生成 `src/swig/freekill-wrap.cxx`（`brew install swig`）；GitHub workflow 自动安装 |
 | Python 3.8+ | Xcode Command Line Tools 自带；用于依赖下载校验、资源铺设、IPA 校验与附件上传 |
 | Qt 6.10.3 | `ios` 与 `macos`（宿主工具 `qsb`/`lrelease`）两套；GUI 模块 `qtmultimedia qt5compat qtshadertools qtimageformats qtwebview qtwebsockets` |
 | 静态依赖 | 首次构建由 `build-deps.sh` 生成到 `$HOME/freekill-ios-deps/prefix`，可跨次复用 |

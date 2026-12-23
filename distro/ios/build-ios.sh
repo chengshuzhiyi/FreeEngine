@@ -33,6 +33,11 @@ command -v python3 >/dev/null 2>&1 || {
   echo '[x] 缺少 python3（Xcode Command Line Tools 自带：xcode-select --install）' >&2
   exit 1
 }
+# 构建期用 swig 生成 src/swig/freekill-wrap.cxx（生成物不入库）
+command -v swig >/dev/null 2>&1 || {
+  echo '[x] 缺少 swig（macOS 上可用 brew install swig 安装）' >&2
+  exit 1
+}
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)' || {
   echo '[x] 需要 Python 3.8 及以上（当前：'"$(python3 -V 2>&1)"'）' >&2
   exit 1
