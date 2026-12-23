@@ -19,7 +19,7 @@ cd "$SRC"
 VERSION=$(fk_project_version "$SRC")
 fk_check_release_tag "$VERSION" "${RELEASE_TAG:-}"
 TAG="${RELEASE_TAG:-}"
-echo "[+] 源码版本 v$VERSION，发布标签 ${TAG:-<无>}"
+echo "[+] 源码版本 v${VERSION}，发布标签 ${TAG:-<无>}"
 
 # include/ 是子模块，缺头文件时无法编译 Lua/SQLite 相关代码
 if [ ! -f "$SRC/include/lua/lua.h" ]; then

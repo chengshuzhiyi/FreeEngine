@@ -32,6 +32,7 @@ NPROC=$(sysctl -n hw.ncpu 2>/dev/null || echo 3)
 FINGERPRINT=$(
   {
     cat "$SCRIPT_DIR/sources.json" "$SCRIPT_DIR/fetch-deps.py" "$0"
+    printf 'IOS_MIN_VERSION=%s\n' "$MIN"
     xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || echo unknown-sdk
     xcodebuild -version 2>/dev/null || true
   } | shasum -a 256 | cut -d' ' -f1
@@ -41,7 +42,7 @@ if [ -f "$PREFIX/.stamp" ] && [ "$(cat "$PREFIX/.stamp")" = "$FINGERPRINT" ]; th
   exit 0
 fi
 
-rm -rf "$PREFIX"
+rm -rf "$PREFIX" "$ROOT/libgit2-build" "$ROOT/objects"
 mkdir -p "$PREFIX/include" "$PREFIX/lib" "$ROOT/source" "$ROOT/objects"
 
 echo '[1/3] 下载并校验依赖源码'

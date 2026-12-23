@@ -40,19 +40,34 @@ python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)
 
 # Qt iOS 套件必须齐备这些 CMake 包，缺一个都会在编译中段才炸，这里提前给结论
 missing=""
-for module in Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6QuickControls2 Qt6Multimedia Qt6Svg Qt6ShaderTools; do
+for module in Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6QuickControls2 Qt6Multimedia Qt6Svg Qt6ShaderTools Qt6Core5Compat; do
   [ -d "$QT_IOS_ROOT/lib/cmake/$module" ] || missing="$missing $module"
 done
 if [ -n "$missing" ]; then
   echo "[x] Qt iOS 套件缺少模块：$missing" >&2
-  echo "    用 aqt 安装时追加 --modules qtmultimedia qtshadertools qt5compat qtimageformats" >&2
+  echo "    用 aqt 安装时追加 --modules qtmultimedia qtshadertools qt5compat qtimageformats qtwebview" >&2
   exit 1
 fi
-[ -d "$QT_IOS_ROOT/lib/cmake/Qt6WebView" ] || \
+HAS_WEBVIEW=1
+if [ ! -d "$QT_IOS_ROOT/lib/cmake/Qt6WebView" ]; then
+  HAS_WEBVIEW=0
   echo '[!] 未安装 Qt WebView：网页组件相关页面在 iOS 上会报模块缺失'
+fi
 
-# Spine 渲染节点依赖 GuiPrivate 的 <rhi/qrhi.h>，套件必须带私有头
-if ! find "$QT_IOS_ROOT/include/QtGui" -maxdepth 3 -type d -name private -print -quit 2>/dev/null | grep -q .; then
+# Spine 渲染节点依赖 GuiPrivate 的 <rhi/qrhi.h>，套件必须带私有头。
+# 注意：macOS 自带 BSD find 不支持 -maxdepth，不能用 find 判断，改用 shell 通配。
+gui_private=0
+for probe in \
+  "$QT_IOS_ROOT/lib/cmake/Qt6GuiPrivate" \
+  "$QT_IOS_ROOT/include/QtGui/"*/QtGui/rhi/qrhi.h \
+  "$QT_IOS_ROOT/include/QtGui/"*/QtGui/private \
+  "$QT_IOS_ROOT/include/QtGui/rhi/qrhi.h"; do
+  if [ -e "$probe" ]; then
+    gui_private=1
+    break
+  fi
+done
+if [ "$gui_private" -eq 0 ]; then
   echo '[x] Qt iOS 套件缺少 Gui 私有头（Spine 渲染依赖），请换用完整套件' >&2
   exit 1
 fi
@@ -60,7 +75,12 @@ fi
 # 静态 Qt 的 QML 插件由引导文件的 import 驱动链接，必须按当前源码重新生成
 BOOTSTRAP="$BUILD_DIR/generated/ImportBootstrap.qml"
 echo '[1/4] 生成 QML 插件引导'
-python3 "$SCRIPT_DIR/gen-import-bootstrap.py" "$SRC" -o "$BOOTSTRAP"
+BOOTSTRAP_ARGS=("$SRC" -o "$BOOTSTRAP")
+if [ "$HAS_WEBVIEW" -eq 0 ]; then
+  # 套件没有 WebView 时不能把 QtWebView 写进引导文件，否则插件扫描/链接阶段会找不到模块
+  BOOTSTRAP_ARGS+=(--exclude QtWebView)
+fi
+python3 "$SCRIPT_DIR/gen-import-bootstrap.py" "${BOOTSTRAP_ARGS[@]}"
 
 echo '[2/4] CMake 配置（Xcode / iphoneos / arm64）'
 cmake -S "$SRC" -B "$BUILD_DIR" -G Xcode \

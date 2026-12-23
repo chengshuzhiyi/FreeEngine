@@ -222,8 +222,14 @@ if (NOT DEFINED FK_SERVER_ONLY)
     Qt6::Concurrent
     Qt6::OpenGL
     Qt6::ShaderTools
-    Qt6::GuiPrivate
   )
+  if (TARGET Qt6::GuiPrivate)
+    list(APPEND QT_LIB Qt6::GuiPrivate)
+  elseif (IOS)
+    message(FATAL_ERROR
+      "iOS Qt 套件缺少 Qt6::GuiPrivate（Spine RHI 渲染需要 <rhi/qrhi.h>），"
+      "请安装带私有头的完整 Qt for iOS 套件")
+  endif()
   if (TARGET Qt6::WebView AND (WIN32 OR ANDROID OR IOS))
     list(APPEND QT_LIB Qt6::WebView)
     add_compile_definitions(FK_HAS_WEBVIEW)

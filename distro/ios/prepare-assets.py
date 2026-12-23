@@ -54,6 +54,8 @@ for lang in ("zh_CN", "en_US", "vi_VN"):
 digest = hashlib.sha256()
 for directory in ("ios", "distro/ios"):
     for path in sorted((src / directory).rglob("*")):
+        if "__pycache__" in path.parts or path.suffix == ".pyc":
+            continue
         if path.is_file():
             digest.update(path.relative_to(src).as_posix().encode())
             digest.update(path.read_bytes())

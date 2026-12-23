@@ -22,4 +22,9 @@ for name, spec in sources.items():
     if hashlib.sha256(data).hexdigest() != spec["sha256"]:
         raise SystemExit("SHA256 mismatch: " + name)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
-        archive.extractall(root, filter="data")
+        try:
+            archive.extractall(root, filter="data")
+        except TypeError:
+            # Python < 3.12（及未回溯 filter 的小版本）不支持 filter 参数；
+            # 源码包已通过 SHA-256 校验，直接解压。
+            archive.extractall(root)

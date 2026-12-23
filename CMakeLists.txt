@@ -34,19 +34,36 @@ if (NOT IOS)
 endif()
 
 if (NOT DEFINED FK_SERVER_ONLY)
-  find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS
-    Gui
-    GuiPrivate
-    Qml
-    Quick
-    Widgets
-    Multimedia
-    QuickControls2
-    Concurrent
-    ShaderTools
-    ${FK_LINGUIST_COMPONENT}
-    OPTIONAL_COMPONENTS WebView WebSockets
-  )
+  # Qt for iOS 的安装包不保证带 GuiPrivate 的独立 CMake 包（历史 iOS 适配也移除了它），
+  # 因此 iOS 把 GuiPrivate 放进 OPTIONAL_COMPONENTS，是否真的可用由
+  # src/CMakeLists.txt 校验 Qt6::GuiPrivate 目标（Spine RHI 渲染依赖它）。
+  if (IOS)
+    find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS
+      Gui
+      Qml
+      Quick
+      Widgets
+      Multimedia
+      QuickControls2
+      Concurrent
+      ShaderTools
+      OPTIONAL_COMPONENTS GuiPrivate WebView WebSockets
+    )
+  else ()
+    find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS
+      Gui
+      GuiPrivate
+      Qml
+      Quick
+      Widgets
+      Multimedia
+      QuickControls2
+      Concurrent
+      ShaderTools
+      ${FK_LINGUIST_COMPONENT}
+      OPTIONAL_COMPONENTS WebView WebSockets
+    )
+  endif()
   if (ANDROID AND (NOT TARGET Qt6::WebView OR NOT TARGET Qt6::WebSockets))
     message(FATAL_ERROR
       "Android requires Qt WebView and WebSockets. Check the target kit with "

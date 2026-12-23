@@ -65,6 +65,11 @@ def main() -> int:
         print("[!] 缺少 CNB_TOKEN / CNB_REPO_SLUG，跳过上传")
         return 0
 
+    missing = [name for name in args.files if not Path(name).is_file()]
+    if missing:
+        print("[x] 待上传文件不存在：" + ", ".join(missing), file=sys.stderr)
+        return 1
+
     if args.tag:
         try:
             info = request(f"{API}/{REPO}/-/releases/tags/{urllib.parse.quote(args.tag)}")

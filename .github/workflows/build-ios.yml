@@ -124,6 +124,7 @@ jobs:
             -d "$BODY" "$API/$CNB_REPO_SLUG/-/build/start"
 
       - name: Select Xcode
+        id: xcode
         run: |
           set -euo pipefail
           # 固定到已知可用的 Xcode，避免 runner 镜像升级带来的工具链漂移
@@ -132,6 +133,9 @@ jobs:
           fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+          # 工具链版本进缓存 key：Xcode/SDK 变化时静态依赖会自动重编
+          version="$(xcodebuild -version | tr '\n' '-' | tr -cd 'A-Za-z0-9.-')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install Qt for iOS
         uses: jurplel/install-qt-action@v4
@@ -141,7 +145,8 @@ jobs:
           target: ios
           arch: ios
           # qtwebview 对应 QML 里的 QtWebView，qt5compat 对应 Qt5Compat.GraphicalEffects
-          modules: 'qtmultimedia qt5compat qtshadertools qtimageformats qtwebview qtwebsockets'
+          # 运行时 QML 不使用 QtWebSockets，故意不装，减少套件体积与安装失败面
+          modules: 'qtmultimedia qt5compat qtshadertools qtimageformats qtwebview'
           dir: ${{ env.QT_INSTALL_DIR }}
           cache: true
           set-env: false
@@ -151,7 +156,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/freekill-ios-deps/prefix
-          key: ios-deps-${{ env.QT_VERSION }}-${{ hashFiles('distro/ios/sources.json', 'distro/ios/build-deps.sh', 'distro/ios/fetch-deps.py') }}
+          key: ios-deps-${{ steps.xcode.outputs.version }}-${{ env.QT_VERSION }}-${{ env.IOS_MIN_VERSION }}-${{ hashFiles('distro/ios/sources.json', 'distro/ios/build-deps.sh', 'distro/ios/fetch-deps.py') }}
 
       - name: Build iOS static dependencies
         if: steps.deps.outputs.cache-hit != 'true'
@@ -162,7 +167,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/freekill-ios-deps/prefix
-          key: ios-deps-${{ env.QT_VERSION }}-${{ hashFiles('distro/ios/sources.json', 'distro/ios/build-deps.sh', 'distro/ios/fetch-deps.py') }}
+          key: ios-deps-${{ steps.xcode.outputs.version }}-${{ env.QT_VERSION }}-${{ env.IOS_MIN_VERSION }}-${{ hashFiles('distro/ios/sources.json', 'distro/ios/build-deps.sh', 'distro/ios/fetch-deps.py') }}
 
       - name: Build app and package unsigned IPA
         env:

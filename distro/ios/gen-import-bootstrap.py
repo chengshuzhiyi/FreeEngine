@@ -11,6 +11,8 @@ iOS 使用静态 Qt：运行时 ``import`` 的每个 QML 模块都必须在链�
 
 ``--check`` 只比较不写入，用于 CI 断链检查。
 """
+from __future__ import annotations
+
 import argparse
 import sys
 from pathlib import Path
@@ -46,8 +48,8 @@ def is_local(uri: str) -> bool:
                         "QtQuick3D", "Qt.labs", "QtQml")
 
 
-def collect(root: Path) -> list[str]:
-    uris = set(FORCED_URIS)
+def collect(root: Path, exclude: set[str]) -> list[str]:
+    uris = {uri for uri in FORCED_URIS if uri not in exclude}
     for name in SCAN_DIRS:
         base = root / name
         if not base.is_dir():
@@ -67,7 +69,7 @@ def collect(root: Path) -> list[str]:
                 uri = parts[1]
                 if uri.startswith('"') or uri.endswith(".qml"):
                     continue  # 目录 / 显式文件 import，交给 QML 自己的路径解析
-                if is_local(uri) or uri in SKIP_URIS:
+                if is_local(uri) or uri in SKIP_URIS or uri in exclude:
                     continue
                 uris.add(uri)
     return sorted(uris)
@@ -83,10 +85,12 @@ def main() -> int:
     parser.add_argument("source", nargs="?", default=".", help="FreeEngine 源码根目录")
     parser.add_argument("-o", "--output", help="输出文件；缺省打印到标准输出")
     parser.add_argument("--check", action="store_true", help="只比较，不写入")
+    parser.add_argument("--exclude", action="append", default=[],
+                        help="不写入引导文件的模块 URI（可重复）；用于套件未安装的可选模块")
     args = parser.parse_args()
 
     root = Path(args.source).resolve()
-    uris = collect(root)
+    uris = collect(root, set(args.exclude))
     text = render(uris)
 
     if args.check:
