@@ -35,6 +35,13 @@ Item {
     return skeletonLayers.itemAt(0)?.playAction(action) ?? false;
   }
 
+  Connections {
+    target: SkinCache
+    function onSkeletonReady(directory) {
+      if (root.skelData?.pendingDirectory === directory) root.skinNameChanged();
+    }
+  }
+
   Timer {
     id: refreshSkelSkinTimer
     interval: 1000
@@ -50,7 +57,7 @@ Item {
     anchors.fill: parent
     sourceComponent: {
       if (root.isSkeleton) {
-        return null;
+        return skeletonLayers.count && skeletonLayers.itemAt(0)?.bodyReady ? null : staticImg;
       } else if (root.source.endsWith(".gif")) {
         return animated;
       } else if (root.source.endsWith(".mp4")) {
@@ -74,7 +81,7 @@ Item {
     Image {
       anchors.fill: parent
       fillMode: Image.PreserveAspectCrop
-      source: root.source
+      source: root.isSkeleton ? SkinBank.getGeneralPicture(root.general) : root.source
       smooth: true
 
     }
@@ -119,6 +126,35 @@ Item {
       id: skelHost
       required property var modelData
       readonly property var skin: modelData
+      readonly property bool bodyReady: skel.loadOk && _skeletonsStarted
+      visible: bodyReady
+      function extraSkeletonFile(name) {
+        return skin.path + (skin.extraFiles?.[name] ?? name + skin.skelType)
+      }
+      function layerZ(name) {
+        const order = skin.layerOrder
+        // Repeater may expose the order as a QVariantList rather than a JS Array.
+        if (!order) return 0
+        for (let i = 0; i < order.length; ++i) {
+          if (order[i] === name) return order.length - i
+        }
+        return 0
+      }
+      function extraLayer(name, role) {
+        const settings = skin.layerSettings?.[name]
+        if (!settings) return skin
+        const layer = Object.assign({}, skin)
+        for (const action of ["normal", "shown", "attack", "skill", "hurt", "kill"]) {
+          const key = role + action[0].toUpperCase() + action.slice(1) + "Anim"
+          layer[key] = settings[action + "_anim"] ?? skin[key]
+        }
+        layer[role + "XOffset"] = settings.x_offset ?? skin[role + "XOffset"]
+        layer[role + "YOffset"] = settings.y_offset ?? skin[role + "YOffset"]
+        layer[role + "Scale"] = settings.scale ?? skin[role + "Scale"]
+        layer[role + "Rotation"] = settings.rotation ?? settings[role + "_rotation"] ?? skin[role + "Rotation"] ?? 0
+        return layer
+      }
+      readonly property bool hasBgSkeleton: !skin.staticBg && !!skin.atlasBgFile
       anchors.fill: parent
 
       // —— 骨骼同步播放协调（等待真正加载完成 / 失败即跳过） ——
@@ -135,10 +171,11 @@ Item {
       property bool _skeletonsStarted: false
       property int _expectedCount: (function() {
         let n = 0
-        if (!skelHost.skin.staticBg) ++n                                // 背景骨骼
+        if (skelHost.hasBgSkeleton) ++n                                 // 背景骨骼
         n += (skelHost.skin.extraBg ? skelHost.skin.extraBg.length : 0) // 额外背景
         ++n                                                             // 身体
-        if (!skelHost.skin.atlasFrontFile.startsWith("undefined")) ++n  // 前景
+        n += skelHost.skin.extraBody?.length ?? 0
+        if (skelHost.skin.atlasFrontFile) ++n                           // 前景
         n += (skelHost.skin.extraFront ? skelHost.skin.extraFront.length : 0) // 额外前景
         return n
       })()
@@ -252,7 +289,8 @@ Item {
       // 背景骨骼 —— 与人物骨骼放在同一父层级（用 Loader 条件创建：
       // 有 staticBg 时用静态图代替，不创建背景骨架，让计数与实际创建一致）。
       Loader {
-        sourceComponent: !skelHost.skin.staticBg ? bgSkelCom : null
+        z: skelHost.layerZ((skelHost.skin.atlasBgFile || "").replace(/\.atlas$/, ""))
+        sourceComponent: skelHost.hasBgSkeleton ? bgSkelCom : null
       }
 
       Component {
@@ -268,6 +306,8 @@ Item {
           x: root.width * skelHost.skin.bgXOffset
           y: root.height * skelHost.skin.bgYOffset
           scale: skelHost.skin.bgScale * root.height / skelHost.skin.renderScale / 175
+          rotation: skelHost.skin.bgRotation ?? 0
+          transformOrigin: Item.TopLeft
 
           // 只注册不播放：等所有骨架层 onCompleted 后统一起播
           Component.onCompleted: skelHost._registerSkeleton(this,
@@ -278,21 +318,24 @@ Item {
       Repeater {
         model: skelHost.skin.extraBg
         SkinSkeleton {
-          animationData: skelHost.skin
+          z: skelHost.layerZ(modelData)
+          animationData: skelHost.extraLayer(modelData, "bg")
           animationRole: "bg"
           required property var modelData
           atlasFile: skelHost.skin.path + modelData + ".atlas"
-          skeletonDataFile: skelHost.skin.path + modelData + skelHost.skin.skelType
+          skeletonDataFile: skelHost.extraSkeletonFile(modelData)
           skeletonScale: skelHost.skin.renderScale
           spineVersion: SpineVersion.Auto
           premultipliedAlapha: false
-          x: root.width * skelHost.skin.bgXOffset
-          y: root.height * skelHost.skin.bgYOffset
-          scale: skelHost.skin.bgScale * root.height / skelHost.skin.renderScale / 175
+          x: root.width * animationData.bgXOffset
+          y: root.height * animationData.bgYOffset
+          scale: animationData.bgScale * root.height / skelHost.skin.renderScale / 175
+          rotation: animationData.bgRotation ?? 0
+          transformOrigin: Item.TopLeft
 
           // 只注册不播放：等所有骨架层 onCompleted 后统一起播
           Component.onCompleted: skelHost._registerSkeleton(this,
-            skelHost.skin.bgShownAnim, skelHost.skin.bgNormalAnim)
+            animationData.bgShownAnim, animationData.bgNormalAnim)
         }
       }
 
@@ -300,6 +343,16 @@ Item {
         animationData: skelHost.skin
         animationRole: "body"
         id: skel
+        playback.sources: skelHost.skin.bodySources ?? ({})
+        playback.overlays: skelHost.skin.bodyOverlays ?? ({})
+        playback.findSource: function(name) {
+          for (let i = 0; i < bodies.count; ++i) {
+            const layer = bodies.itemAt(i)
+            if (layer?.modelData === name) return layer.playback
+          }
+          return null
+        }
+        z: skelHost.layerZ((skelHost.skin.atlasBodyFile || "").replace(/\.atlas$/, ""))
         atlasFile: skelHost.skin.path + skelHost.skin.atlasBodyFile
         skeletonDataFile: skelHost.skin.path + skelHost.skin.skelBodyFile
         skeletonScale: skelHost.skin.renderScale
@@ -316,12 +369,32 @@ Item {
           skelHost.skin.bodyShownAnim, skelHost.skin.bodyNormalAnim)
       }
 
-      Loader {
-        sourceComponent: {
-          if (!skelHost.skin.atlasFrontFile.startsWith("undefined")) {
-            return frontSkelCom
-          }
+      // 同一骨骼可承担多个动作。每个文件只加载一次，切动作不改已有实例的路径。
+      Repeater {
+        id: bodies
+        model: skelHost.skin.extraBody ?? []
+        SkinSkeleton {
+          required property string modelData
+          readonly property var settings: skelHost.skin.layerSettings?.[modelData] ?? ({})
+          playback.auxiliary: true
+          z: skelHost.layerZ(modelData) || skel.z
+          atlasFile: skelHost.skin.path + modelData + ".atlas"
+          skeletonDataFile: skelHost.extraSkeletonFile(modelData)
+          skeletonScale: skelHost.skin.renderScale
+          spineVersion: SpineVersion.Auto
+          premultipliedAlapha: false
+          x: root.width * (settings.x_offset ?? skelHost.skin.bodyXOffset)
+          y: root.height * (settings.y_offset ?? skelHost.skin.bodyYOffset)
+          scale: (settings.scale ?? skelHost.skin.bodyScale) * root.height / skelHost.skin.renderScale / 175
+          rotation: settings.body_rotation ?? settings.rotation ?? skel.rotation
+          transformOrigin: Item.TopLeft
+          Component.onCompleted: skelHost._registerSkeleton(this, "", "")
         }
+      }
+
+      Loader {
+        z: skelHost.layerZ((skelHost.skin.atlasFrontFile || "").replace(/\.atlas$/, ""))
+        sourceComponent: skelHost.skin.atlasFrontFile ? frontSkelCom : null
       }
 
       Component {
@@ -338,6 +411,8 @@ Item {
           x: root.width * skelHost.skin.frontXOffset
           y: root.height * skelHost.skin.frontYOffset
           scale: skelHost.skin.frontScale * root.height / skelHost.skin.renderScale / 175
+          rotation: skelHost.skin.frontRotation ?? 0
+          transformOrigin: Item.TopLeft
 
           // 只注册不播放：等所有骨架层 onCompleted 后统一起播
           Component.onCompleted: skelHost._registerSkeleton(this,
@@ -348,21 +423,24 @@ Item {
       Repeater {
         model: skelHost.skin.extraFront
         SkinSkeleton {
-          animationData: skelHost.skin
+          z: skelHost.layerZ(modelData)
+          animationData: skelHost.extraLayer(modelData, "front")
           animationRole: "front"
           required property var modelData
           atlasFile: skelHost.skin.path + modelData + ".atlas"
-          skeletonDataFile: skelHost.skin.path + modelData + skelHost.skin.skelType
+          skeletonDataFile: skelHost.extraSkeletonFile(modelData)
           skeletonScale: skelHost.skin.renderScale
           spineVersion: SpineVersion.Auto
           premultipliedAlapha: false
-          x: root.width * skelHost.skin.frontXOffset
-          y: root.height * skelHost.skin.frontYOffset
-          scale: skelHost.skin.frontScale * root.height / skelHost.skin.renderScale / 175
+          x: root.width * animationData.frontXOffset
+          y: root.height * animationData.frontYOffset
+          scale: animationData.frontScale * root.height / skelHost.skin.renderScale / 175
+          rotation: animationData.frontRotation ?? 0
+          transformOrigin: Item.TopLeft
 
           // 只注册不播放：等所有骨架层 onCompleted 后统一起播
           Component.onCompleted: skelHost._registerSkeleton(this,
-            skelHost.skin.frontShownAnim, skelHost.skin.frontNormalAnim)
+            animationData.frontShownAnim, animationData.frontNormalAnim)
         }
       }
 

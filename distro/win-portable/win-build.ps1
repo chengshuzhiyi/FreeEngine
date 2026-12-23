@@ -415,6 +415,25 @@ foreach ($r in $required) {
         throw "打包缺少必需内容: $r"
     }
 }
+
+# tls 插件必须与部署的 Qt 同版本
+if (!$NoDeploy) {
+    $tlsDir = Join-Path $StageDir "tls"
+    $tlsDlls = @(Get-ChildItem -LiteralPath $tlsDir -Filter *.dll -File -ErrorAction SilentlyContinue)
+    if ($tlsDlls.Count -eq 0) {
+        throw "打包缺少 tls 插件，客户端将无法访问 https"
+    }
+    foreach ($dll in $tlsDlls) {
+        $ver = $dll.VersionInfo.FileVersion
+        if (!$ver) { throw "无法读取 tls 插件版本: $($dll.Name)" }
+        if (([version]$ver).ToString(3) -ne $qtVersion) {
+            throw "tls 插件 $($dll.Name) 版本为 $ver，与 Qt $qtVersion 不一致（混入了其它 Qt 版本的 tls 后端）"
+        }
+    }
+    if (-not (Test-Path (Join-Path $tlsDir "qschannelbackend.dll"))) {
+        throw "打包缺少 tls\qschannelbackend.dll，Windows 上没有可用的 TLS 后端"
+    }
+}
 $verifyPortable = $QtAddons -eq 'Required' -and !$NoDeploy
 if ($verifyPortable) {
     & "$ScriptDir\deploy-qt-addons.ps1" -Verify -TargetDir $StageDir

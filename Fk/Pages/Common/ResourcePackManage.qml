@@ -93,7 +93,7 @@ W.PageBase {
     availablePackModel.clear();
     enabledPackModel.clear();
     let allPacks = Backend.ls(Cpp.path + "/resource_pak/").filter(dir => {
-      let full_dir = Cpp.path + "/resource_pak/" + dir
+      let full_dir = Cpp.path + "/resource_pak/" + encodeURIComponent(dir)
       return Fs.isDir(Fs.convertUrlToPath(full_dir));
     });
     currentEnabled = Config.enabledResourcePacks || [];
@@ -210,7 +210,7 @@ W.PageBase {
                 Image {
                   anchors.fill: parent
                   anchors.margins: 2
-                  source: AppPath + "/resource_pak/" + name + "/icon.png"
+                  source: AppPath + "/resource_pak/" + encodeURIComponent(name) + "/icon.png"
                   fillMode: Image.PreserveAspectFit
                   visible: status === Image.Ready
                 }
@@ -271,7 +271,7 @@ W.PageBase {
                 Image {
                   anchors.fill: parent
                   anchors.margins: 2
-                  source: AppPath + "/resource_pak/" + name + "/icon.png"
+                  source: AppPath + "/resource_pak/" + encodeURIComponent(name) + "/icon.png"
                   fillMode: Image.PreserveAspectFit
                   visible: status === Image.Ready
                 }

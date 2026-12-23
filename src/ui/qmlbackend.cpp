@@ -441,6 +441,9 @@ qint64 QmlBackend::installTime() const {
 QString QmlBackend::installKind() const {
 #ifdef Q_OS_ANDROID
   return QStringLiteral("android");
+#elif defined(Q_OS_IOS)
+  // iOS 只能侧载安装，客户端不做应用内覆盖更新
+  return QStringLiteral("ios");
 #elif defined(Q_OS_LINUX) || defined(Q_OS_WIN)
   // 便携版：程序目录下有 Fk/
   if (QDir(QCoreApplication::applicationDirPath() + QStringLiteral("/Fk")).exists())
@@ -617,6 +620,11 @@ bool QmlBackend::installUpdate(const QString &path) {
   sh += "tar -xzf " + shQuote(archive).toUtf8() + " -C "
       + shQuote(stage).toUtf8() + " --strip-components=1 || { "
       + relaunch.toUtf8() + "; }\n";
+  // tls 插件每次都由安装包完整提供：包内带 tls 时先清掉旧的，避免历次覆盖升级残留的旧版后端与新版混装，让 Qt 退回 cert-only。
+  // 便携包里 Qt 插件统一在 lib/plugins（见 qt.conf 的 Plugins 设置），tls 后端位于 lib/plugins/tls。
+  sh += "if [ -d " + shQuote(stage + QStringLiteral("/lib/plugins/tls")).toUtf8()
+      + " ]; then rm -rf " + shQuote(appDir + QStringLiteral("/lib/plugins/tls")).toUtf8()
+      + "; fi\n";
   sh += "cp -a " + shQuote(stage + QStringLiteral("/.")).toUtf8() + " "
       + shQuote(appDir + QStringLiteral("/")).toUtf8() + "\n";
   sh += "copied=$?\n";
@@ -729,6 +737,7 @@ bool QmlBackend::installUpdate(const QString &path) {
     ps += QStringLiteral(
         "    if (-not $rootFiles -and $top.Count -eq 1) "
         "{ $prefixLen = @($top.Keys)[0].Length + 1 }\n");
+    ps += QStringLiteral("    $tlsCleaned = $false\n");
     ps += QStringLiteral("    foreach ($e in $zip.Entries) {\n");
     ps += QStringLiteral("      $n = $e.FullName\n");
     ps += QStringLiteral(
@@ -740,6 +749,15 @@ bool QmlBackend::installUpdate(const QString &path) {
     ps += QStringLiteral("        $n = $n.Substring($prefixLen)\n");
     ps += QStringLiteral("      }\n");
     ps += QStringLiteral("      if (-not $n) { continue }\n");
+    // tls 插件每次都由安装包完整提供：包内确实带 tls 时先清掉旧的， 避免历次覆盖升级残留的旧版后端与新版混装，让 Qt 退回 cert-only。
+    ps += QStringLiteral(
+        "      if (-not $tlsCleaned -and ($n.StartsWith('tls/') -or "
+        "$n.StartsWith('tls\\'))) {\n");
+    ps += QStringLiteral(
+        "        Remove-Item -LiteralPath (Join-Path $appDir 'tls') "
+        "-Recurse -Force -ErrorAction SilentlyContinue\n");
+    ps += QStringLiteral("        $tlsCleaned = $true\n");
+    ps += QStringLiteral("      }\n");
     ps += QStringLiteral("      $dest = Join-Path $appDir $n\n");
     ps += QStringLiteral("      $dir = Split-Path -Parent $dest\n");
     ps += QStringLiteral(
@@ -767,6 +785,11 @@ bool QmlBackend::installUpdate(const QString &path) {
     ps += QStringLiteral(
         "  if ($items.Count -eq 1 -and $items[0].PSIsContainer) "
         "{ $src = $items[0].FullName }\n");
+    // 同 zip 分支：包内带 tls 时先清掉旧插件，避免版本混装
+    ps += QStringLiteral(
+        "  if (Test-Path -LiteralPath (Join-Path $src 'tls')) "
+        "{ Remove-Item -LiteralPath (Join-Path $appDir 'tls') -Recurse "
+        "-Force -ErrorAction SilentlyContinue }\n");
     ps += QStringLiteral(
         "  & robocopy $src $appDir /E /IS /IT /R:1 /W:1 "
         "/NFL /NDL /NJH /NJS /NP | Out-Null\n");
@@ -986,11 +1009,17 @@ void QmlBackend::showDialog(const QString &type, const QString &text, const QStr
 }
 
 void QmlBackend::askFixResource() {
-#if defined(Q_OS_ANDROID) || defined(Q_OS_LINUX)
+#if defined(Q_OS_ANDROID) || defined(Q_OS_LINUX) || defined(Q_OS_IOS)
   auto box = new QMessageBox(QMessageBox::Question, tr("fix resource"),
       tr("help: fix resource"), QMessageBox::Ok | QMessageBox::Cancel);
   connect(box, &QMessageBox::accepted, box, []() {
-      QFile::remove("fk_ver"); qApp->exit(); });
+#ifdef Q_OS_IOS
+      // iOS 用资源修订标记判断是否需要重铺，没有 fk_ver 这个判据
+      QFile::remove(".ios-installed-revision");
+#else
+      QFile::remove("fk_ver");
+#endif
+      qApp->exit(); });
   connect(box, &QMessageBox::finished, box, &QObject::deleteLater);
   box->setWindowModality(Qt::NonModal);
   box->show();

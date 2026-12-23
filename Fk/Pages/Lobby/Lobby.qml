@@ -339,14 +339,13 @@ W.PageBase {
   component PageButton: S.Button {
     required property var model
     readonly property string thumbnailUrl: model.iconUrl || ""
-    readonly property bool tileIcon: thumbnailUrl.startsWith(SkinBank.tileIconDir)
     text: Lua.tr(model.name)
-    hint: text
-    horizontalPadding: compact ? 8 : 10
+    horizontalPadding: 12
+    implicitHeight: 40
+    textSize: 15
     icon.source: thumbnailUrl
-    icon.color: tileIcon || thumbnailUrl.startsWith(Cpp.path + "/image/symbolic/") ? foreground : "transparent"
-    // 旧版磁贴图片四周有大块透明留白。
-    iconScale: tileIcon ? 1.8 : 1
+    icon.color: thumbnailUrl.startsWith(Cpp.path + "/image/symbolic/") ? foreground : "transparent"
+    iconSize: 24
     symbol: "box"
   }
 
@@ -387,7 +386,6 @@ W.PageBase {
         delegate: PageButton {
           objectName: "shortcut_" + model.name
           Layout.maximumWidth: Math.max(64, (root.width - 438) / Math.max(1, preferredButtonsModel.count))
-          compact: true
           onClicked: root.handleClickButton(model)
         }
       }
@@ -395,7 +393,7 @@ W.PageBase {
         objectName: "lobbyStyle"
         symbol: "palette"
         hint: Lua.tr("Interface style")
-        compact: true
+        implicitHeight: 40
         onClicked: {
           lobby_drawer.sourceComponent = styleSettings
           lobby_drawer.open()
@@ -406,7 +404,7 @@ W.PageBase {
         icon.source: Cpp.path + "/image/symbolic/categories/emoji-symbols-symbolic.svg"
         icon.color: foreground
         symbol: "grid"
-        compact: true
+        implicitHeight: 40
         text: Lua.tr("More pages")
         onClicked: morePagesDrawer.open()
       }
@@ -629,7 +627,7 @@ W.PageBase {
     roomModel.clear();
     data.forEach(room => {
       const [roomId, roomName, gameMode, playerNum, capacity, hasPassword,
-        outdated] = room;
+        outdated, watchable] = room;
       if (filtering) { // 筛选
         const f = Config.preferredFilter;
         if ((f.name !== '' && !roomName.includes(f.name))
@@ -644,7 +642,7 @@ W.PageBase {
       }
       roomModel.append({
         roomId, roomName, gameMode, playerNum, capacity,
-        hasPassword, outdated,
+        hasPassword, outdated, watchable: !!watchable,
       });
     });
     filtering = false;
@@ -808,6 +806,15 @@ W.PageBase {
           }
         },
         {
+          name: "称号图鉴",
+          iconUrl: Cpp.path + "/image/symbolic/places/user-bookmarks-symbolic.svg",
+          popup: true,
+          qml: {
+            uri: "Fk.Pages.Lobby",
+            name: "TitleGalleryPage",
+          }
+        },
+        {
           name: "About",
           iconUrl: Cpp.path + "/image/symbolic/actions/help-about-symbolic.svg",
           qml: {
@@ -820,8 +827,8 @@ W.PageBase {
 
     // 标准包旧版引用了远程图标，优先使用客户端自带的图案。
     const standardIcons = {
-      "Generals Overview": "button/tileicon/general_overview.png",
-      "Cards Overview": "button/tileicon/card_overview.png",
+      "Generals Overview": "symbolic/status/avatar-default-symbolic.svg",
+      "Cards Overview": "symbolic/actions/view-paged-symbolic.svg",
       "Ban List": "symbolic/mimetypes/x-office-document-symbolic.svg",
       "Skin Settings": "symbolic/mimetypes/image-x-generic-symbolic.svg",
     }

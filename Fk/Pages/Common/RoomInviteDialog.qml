@@ -24,11 +24,18 @@ Popup {
     border.color: "#8eb1ab"
     border.width: 2
   }
-  onOpened: RoomInvites.subscribe(true)
-  onClosed: RoomInvites.subscribe(false)
+  onOpened: {
+    RoomInvites.subscribe(true);
+    list.syncPlayers();
+  }
+  onClosed: {
+    RoomInvites.subscribe(false);
+    playerModel.clear();
+  }
   Connections {
     target: RoomInvites
     function onCanInviteChanged() { if (!RoomInvites.canInvite) root.close(); }
+    function onPlayersChanged() { list.syncPlayers(); }
   }
 
   contentItem: ColumnLayout {
@@ -82,15 +89,49 @@ Popup {
       objectName: "roomInvitePlayerList"
       Layout.fillWidth: true
       Layout.fillHeight: true
-      model: RoomInvites.players
+      Layout.minimumHeight: 0
+      model: ListModel { id: playerModel }
+      currentIndex: -1
       clip: true
-      spacing: 8 * root.uiScale
-      ScrollBar.vertical: ScrollBar {}
+      spacing: Math.round(8 * root.uiScale)
+      footer: Item { height: Math.round(10 * root.uiScale) }
+      ScrollBar.vertical: ScrollBar { id: scrollBar }
+
+      // Apply only the latest snapshot after a drag, flick or rebound.
+      readonly property bool scrolling: moving || scrollBar.pressed
+      property bool refreshPending: false
+      onScrollingChanged: if (!scrolling && refreshPending) syncPlayers()
+
+      function syncPlayers() {
+        refreshPending = root.visible && scrolling;
+        if (!root.visible || refreshPending) return;
+
+        const next = RoomInvites.players;
+        const atTop = atYBeginning;
+        const atBottom = atYEnd && !atTop;
+        // The server sorts by player ID. Keep unchanged delegates and their button state.
+        for (let i = 0; i < next.length; ++i) {
+          const p = next[i];
+          while (i < playerModel.count && playerModel.get(i).playerId < p.id)
+            playerModel.remove(i);
+          if (i === playerModel.count || playerModel.get(i).playerId !== p.id)
+            playerModel.insert(i, { playerId: p.id, playerName: p.name });
+          else if (playerModel.get(i).playerName !== p.name)
+            playerModel.setProperty(i, "playerName", p.name);
+        }
+        if (playerModel.count > next.length)
+          playerModel.remove(next.length, playerModel.count - next.length);
+        forceLayout();
+        if (atBottom) positionViewAtEnd();
+        else if (atTop) positionViewAtBeginning();
+      }
+
       delegate: Rectangle {
         id: row
-        required property var modelData
+        required property int playerId
+        required property string playerName
         width: list.width - 12 * root.uiScale
-        height: 52 * root.uiScale
+        height: Math.round(52 * root.uiScale)
         radius: 6 * root.uiScale
         color: "#e3ece6"
         Text {
@@ -99,7 +140,7 @@ Popup {
           anchors.right: inviteButton.left
           anchors.rightMargin: 8 * root.uiScale
           anchors.verticalCenter: parent.verticalCenter
-          text: row.modelData.name
+          text: row.playerName
           textFormat: Text.PlainText
           font.pixelSize: 18 * root.uiScale
           color: "#2f4941"
@@ -107,13 +148,13 @@ Popup {
         }
         WButton {
           id: inviteButton
-          objectName: "invitePlayer_" + row.modelData.id
+          objectName: "invitePlayer_" + row.playerId
           anchors.right: parent.right
           anchors.rightMargin: 8 * root.uiScale
           anchors.verticalCenter: parent.verticalCenter
           width: 118 * root.uiScale; height: 34 * root.uiScale
-          property int remaining: RoomInvites.remaining(row.modelData.id)
-          property bool pending: !!RoomInvites.pendingPlayers[String(row.modelData.id)]
+          property int remaining: RoomInvites.remaining(row.playerId)
+          property bool pending: !!RoomInvites.pendingPlayers[String(row.playerId)]
           enabled: !pending && remaining === 0
           text: pending ? root.tr("Inviting...") : remaining ? root.tr("Invited (%1s)").arg(remaining) : root.tr("Invite")
           textFont.pixelSize: 16 * root.uiScale
@@ -121,7 +162,7 @@ Popup {
           bg.color: "#8eb1ab"
           bg.radius: 6 * root.uiScale
           border.width: 0
-          onClicked: RoomInvites.invite(row.modelData.id)
+          onClicked: RoomInvites.invite(row.playerId)
         }
       }
       Text {

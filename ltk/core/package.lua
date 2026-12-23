@@ -158,8 +158,17 @@ end
 --- 会加载这个自己含有的所有武将、卡牌以及游戏模式。
 ---@param engine Engine
 function Package:install(engine)
+  local detailed = self.name
+  if (self.extensionName) then
+    detailed = "{{".. detailed .. " in " .. self.extensionName .. "}}"
+  end
   if engine.packages[self.name] ~= nil then
-    error(string.format("Duplicate package %s detected", self.name))
+    local first = engine.packages[self.name]
+    local first_detailed = first.name
+    if first.extensionName then
+      first_detailed = "{{".. first_detailed .. " in " .. first.extensionName .. "}}"
+    end
+    error(string.format("Duplicate package %s detected, first package: %s", detailed, first_detailed))
   end
   engine.packages[self.name] = self
   table.insert(engine.package_names, self.name)
@@ -189,7 +198,7 @@ function Package:install(engine)
     if not engine.skin_packages[g] then engine.skin_packages[g] = {} end
     for name, skin in pairs(skins) do
       if engine.skin_packages[g][name] then
-        fk.qWarning("Warning: duplicated skin name: " .. skin .. "between two extensions. general: " .. g)
+        fk.qWarning(string.format("Warning: duplicated skin name: %s between %s and other extension(s). general: %s", skin.name, detailed, g))
       end
       engine.skin_packages[g][name] = skin
     end
@@ -218,6 +227,7 @@ function Package:addSkinPackage(skinPak)
             path = pkg_path,
             is_skel = true,
             files = arr.files,
+            revision = arr.revision,
             bg = arr.bg,
             body = arr.body,
             front = arr.front,

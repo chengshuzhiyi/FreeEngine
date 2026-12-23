@@ -9,19 +9,34 @@ QtObject {
   property string attackAnim: ""
   property string skillAnim: ""
   property string hurtAnim: ""
+  property string killAnim: ""
   property string activeAction: ""
   property int generation: 0
-  readonly property bool eventOnly: !normalAnim && !shownAnim && !!(attackAnim || skillAnim || hurtAnim)
+  // 每个人物骨骼拥有独立轨道。主人物只在替换动作确实起播后才让位。
+  property bool auxiliary: false
+  property var sources: ({})
+  property var overlays: ({})
+  property var findSource: null
+  property var alternate: null
+  readonly property bool covered: !!alternate?.activeAction && !overlays[alternate.activeAction]
+  readonly property bool rendered: auxiliary ? !!activeAction : !covered
+  readonly property bool eventOnly: !normalAnim && !shownAnim && !!(attackAnim || skillAnim || hurtAnim || killAnim)
   readonly property bool artworkEnabled: !eventOnly || !!activeAction
 
+  function stopAlternate() {
+    const previous = alternate;
+    alternate = null;
+    if (previous?.activeAction) previous.restoreIdle();
+  }
   function restoreIdle() {
+    stopAlternate();
     ++generation;
     activeAction = "";
     if (!target || !ready) return;
     target.clearTracks();
     target.setToSetupPose();
-    target.visible = !eventOnly;
-    if (normalAnim) target.setAnimation(0, normalAnim, true);
+    target.visible = auxiliary || !eventOnly;
+    if (!auxiliary && normalAnim) target.setAnimation(0, normalAnim, true);
   }
   function playOnce(name, action) {
     if (!target || !ready || !name) return false;
@@ -32,23 +47,37 @@ QtObject {
     target.setAnimation(0, name, false);
     if (!target.isPlaying(0)) { restoreIdle(); return false; }
     activeAction = action;
-    if (normalAnim) target.addAnimation(0, normalAnim, true, 0);
+    if (!auxiliary && normalAnim) target.addAnimation(0, normalAnim, true, 0);
     return true;
   }
   function start(includeShown) {
+    if (auxiliary) return;
     restoreIdle();
-    if (includeShown && shownAnim) playOnce(shownAnim, "shown");
+    if (includeShown && shownAnim) playAction("shown");
+  }
+  function playAlternate(source, clip, action) {
+    const other = findSource && findSource(source, clip);
+    if (!other?.auxiliary || !other.playOnce(clip, action)) return false;
+    if (alternate !== other) stopAlternate();
+    if (activeAction) restoreIdle();
+    alternate = other;
+    return true;
   }
   function playAction(action) {
-    const names = {attack: attackAnim, skill: skillAnim, hurt: hurtAnim};
-    const priority = {shown: 0, attack: 1, skill: 2, hurt: 3};
+    if (auxiliary) return false;
+    const names = {shown: shownAnim, attack: attackAnim, skill: skillAnim, hurt: hurtAnim, kill: killAnim};
+    const priority = {shown: 0, attack: 1, skill: 2, hurt: 3, kill: 4};
     if (!names[action] || !ready) return false;
     // New actions replace the old one; lower-priority events cannot cover hurt/skill.
-    if (activeAction && priority[action] < priority[activeAction]) return false;
+    const current = alternate?.activeAction || activeAction;
+    if (current && priority[action] < priority[current]) return false;
+    const source = sources[action];
+    if (source) return playAlternate(source, names[action], action);
+    stopAlternate();
     return playOnce(names[action], action);
   }
   onTargetChanged: { ++generation; activeAction = ""; }
-  onReadyChanged: if (!ready) { ++generation; activeAction = ""; }
+  onReadyChanged: if (!ready) { ++generation; activeAction = ""; stopAlternate(); }
   property Connections completion: Connections {
     target: root.target
     ignoreUnknownSignals: true
@@ -58,7 +87,7 @@ QtObject {
       // Do not mutate Spine tracks inside its animation-completion callback.
       Qt.callLater(function() {
         if (expected !== root.generation || !root.target || !root.ready) return;
-        if (root.normalAnim) root.activeAction = "";
+        if (!root.auxiliary && root.normalAnim) root.activeAction = "";
         else root.restoreIdle();
       });
     }

@@ -212,6 +212,10 @@ function Client:appendLog(msg, visible_data)
   -- if msg.type:startsWith("#InvokeSkill") then
   --   self:notifyUI("Ltk.SkillInvoked", text)
   -- end
+  -- #KillPlayer records the victim in from and the killer in to[1].
+  if msg.type == "#KillPlayer" and msg.to and msg.to[1] and msg.to[1] ~= msg.from then
+    self:notifyUI("Ltk.SkinAction", { player = msg.to[1], action = "kill" })
+  end
   -- Card-use logs already carry the public real/virtual card. Do not infer attacks
   -- from translated text, target indication lines, or ask-for-card requests.
   if msg.type == "#UseCard" or msg.type == "#UseCardToTargets" or msg.type == "#UseCardToCard" then

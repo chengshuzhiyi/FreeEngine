@@ -8,7 +8,8 @@ Item {
   width: implicitWidth
   height: TitleBank.heightForWidth(width)
   clip: true
-  visible: !Config.hideAllTitles
+  property bool preview: false
+  visible: preview || !Config.hideAllTitles
   property string title: ""
   property string style: "indigo"
   readonly property var appearance: TitleBank.resolve(style)
@@ -34,7 +35,7 @@ Item {
   }
   Loader {
     id: customTitle
-    active: root.visible && !Config.hideAllTitles
+    active: root.visible && (root.preview || !Config.hideAllTitles)
     anchors.fill: parent
     source: TitleBank.componentSource(root.style)
     visible: root.customReady

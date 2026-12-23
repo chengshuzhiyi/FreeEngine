@@ -187,7 +187,7 @@ W.PageBase {
         anchors.rightMargin: 8
         anchors.bottomMargin: 8
         text: versionManager.hasUpdate && versionManager.latestTag !== "" ? qsTr("发现新版本 %1").arg(versionManager.latestTag) : qsTr("管理版本")
-        color: versionManager.hasUpdate ? "#E37400" : "blue"
+        color: versionManager.hasUpdate ? "red" : "blue"
         font.pixelSize: 24
         font.underline: true
         font.bold: versionManager.hasUpdate
@@ -354,7 +354,7 @@ W.PageBase {
         }
 
         if (Config.serverPackSyncSupported) {
-          PackSync.collectMissingDisabledPacksForLunarLtk().forEach(p => {
+          PackSync.collectAutoDisabledPacks(gameMode, disabledPack).forEach(p => {
             if (!disabledPack.includes(p)) {
               disabledPack.push(p);
             }
@@ -366,8 +366,11 @@ W.PageBase {
           for (const e of Config.serverPackCatalog) {
             const sps = Array.isArray(e.packages) ? e.packages : [];
             for (const sp of sps) {
-              if (sp && sp.name && !loaded[sp.name]
-                  && !disabledPack.includes(sp.name))
+              if (!sp || !sp.name) continue;
+              // 只处理卡牌/武将子包，避免把与扩展同名的特殊包写进禁用表后整扩展被展开禁用
+              if (sp.type !== "card" && sp.type !== "general") continue;
+              if (loaded[sp.name]) continue;
+              if (!disabledPack.includes(sp.name))
                 disabledPack.push(sp.name);
             }
           }

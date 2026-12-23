@@ -195,6 +195,7 @@ QtObject {
       const skill = Ltk.getSkill(model.origName);
       model.nullified = !skill.isEffectable(p);
       model.times = skill.getTimes(p);
+      model.name = Lua.ev(`Fk:getSkillName('${model.origName}', nil, ${p._L})`);
     }
 
     for (const model of handcards) {

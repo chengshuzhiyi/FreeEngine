@@ -365,6 +365,53 @@ $:
               Write-Host "[!] 更新清单发布失败：$($_.Exception.Message)" -ForegroundColor Yellow
             }
 
+  # iOS：跑在自托管 macOS 节点（需要 macOS + Xcode + Qt for iOS），不使用 docker。
+  # iOS 编译无法放进 Linux 容器；没有自托管 Mac 节点时请改用 GitHub Actions：
+  #   .github/workflows/build-ios.yml（macos-15 runner，脚本与这里完全共用）
+  # 节点接入时 runner 标签填 macos；构建逻辑全部在 distro/ios/ci-build.sh。
+  # 产物：FreeEngine-<tag>-ios-arm64.ipa（未签名，由侧载端重签）
+  web_trigger_build_ios:
+    - name: build-ios
+      runner:
+        namespace: group
+        tags:
+          - macos
+      git:
+        enable: true
+        submodules:
+          enable: true
+          remote: false
+        lfs: false
+      env:
+        CNB_API_ENDPOINT: https://api.cnb.cool
+        QT_VERSION: "6.10.3"
+      stages:
+        # Release 描述取自 CHANGELOG，附件要求 Release 已存在，故先裁剪再创建
+        - name: prepare-release-desc
+          if: |
+            test -n "$RELEASE_TAG"
+            test "${CREATE_RELEASE:-true}" != "false"
+          script: |
+            sh distro/cnb/release-desc.sh
+
+        - name: create-release
+          if: |
+            test -n "$RELEASE_TAG"
+            test "${CREATE_RELEASE:-true}" != "false"
+          type: git:release
+          options:
+            tag: ${RELEASE_TAG}
+            title: ${RELEASE_TAG}
+            descriptionFromFile: .release_desc.md
+            latest: true
+            # true = 仅更新；默认 false 会先删后建，导致其它平台附件丢失
+            overlying: true
+
+        # 构建 + 打包 + 上传（发布模式传 Release 附件，仅构建模式传本次提交附件）
+        - name: build-ios
+          script: |
+            bash distro/ios/ci-build.sh
+
   # 手动重建静态更新清单（客户端更新面板优先读取）
   # 不引入 secrets：本流水线只需要内置的 CNB_TOKEN / CNB_REPO_SLUG
   web_trigger_publish_manifest:

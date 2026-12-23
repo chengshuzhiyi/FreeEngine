@@ -144,7 +144,12 @@ if (NOT DEFINED FK_SERVER_ONLY)
   if (NOT ANDROID)
     set(SOLOUD_ROOT "${PROJECT_SOURCE_DIR}/thirdparty/soloud")
     # SoLoud 编为动态库（soloud.dll），避免把整个引擎塞进 FreeKill.exe 增大体积
-    add_library(soloud SHARED
+    # iOS 不允许随包附带自编译 dylib（签名与装载限制），改为静态链接进主程序。
+    set(FK_SOLOUD_TYPE SHARED)
+    if (IOS)
+      set(FK_SOLOUD_TYPE STATIC)
+    endif()
+    add_library(soloud ${FK_SOLOUD_TYPE}
       "${SOLOUD_ROOT}/src/core/soloud.cpp"
       "${SOLOUD_ROOT}/src/core/soloud_audiosource.cpp"
       "${SOLOUD_ROOT}/src/core/soloud_bus.cpp"
@@ -184,10 +189,16 @@ if (NOT DEFINED FK_SERVER_ONLY)
     # 输出到构建根目录，与可执行文件同级，便于打包时统一收集：
     #   Windows 的 DLL 属于 RUNTIME，Linux/macOS 的 .so/.dylib 属于 LIBRARY，
     #   两个属性都要设置，否则 Linux 下库会落到默认的 src/ 子目录。
-    set_target_properties(soloud PROPERTIES
-      WINDOWS_EXPORT_ALL_SYMBOLS ON
-      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
-      LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    #   iOS 为 STATIC，只认 ARCHIVE_OUTPUT_DIRECTORY。
+    if (IOS)
+      set_target_properties(soloud PROPERTIES
+        ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    else()
+      set_target_properties(soloud PROPERTIES
+        WINDOWS_EXPORT_ALL_SYMBOLS ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    endif()
     if(MSVC)
       target_compile_options(soloud PRIVATE /W0)
     else()
@@ -213,7 +224,7 @@ if (NOT DEFINED FK_SERVER_ONLY)
     Qt6::ShaderTools
     Qt6::GuiPrivate
   )
-  if (TARGET Qt6::WebView AND (WIN32 OR ANDROID))
+  if (TARGET Qt6::WebView AND (WIN32 OR ANDROID OR IOS))
     list(APPEND QT_LIB Qt6::WebView)
     add_compile_definitions(FK_HAS_WEBVIEW)
   endif()
@@ -274,6 +285,22 @@ elseif (ANDROID)
     message(STATUS "Android Qt 3D importers (Assimp): ${fk_asset_importers}")
   endif()
   list(REMOVE_ITEM QT_LIB Qt6::QuickControls2)
+elseif (IOS)
+  # iOS 交叉编译：Lua / OpenSSL / libgit2 全部静态链接，
+  # 由 distro/ios/build-deps.sh 预先编译到 FK_IOS_DEPS 前缀目录。
+  # 必须排在 APPLE 之前，否则会掉进 macOS 分支去 pkg_check_modules(libgit2)。
+  if (NOT FK_IOS_DEPS OR NOT EXISTS "${FK_IOS_DEPS}/lib/liblua.a")
+    message(FATAL_ERROR
+      "iOS 构建需要先编译静态依赖并传入 -DFK_IOS_DEPS=<前缀目录>，"
+      "参见 distro/ios/build-deps.sh")
+  endif()
+  set(LUA_LIB "${FK_IOS_DEPS}/lib/liblua.a")
+  set(SQLITE3_LIB sqlite3)
+  set(CRYPTO_LIB "${FK_IOS_DEPS}/lib/libcrypto.a")
+  set(SSL_LIB "${FK_IOS_DEPS}/lib/libssl.a")
+  set(GIT_LIB "${FK_IOS_DEPS}/lib/libgit2.a")
+  # iOS 的 Qt 套件不提供 Qt6::OpenGL
+  list(REMOVE_ITEM QT_LIB Qt6::OpenGL)
 elseif (APPLE)
   set(LUA_LIB ${LUA_LIBRARIES})
   set(SQLITE3_LIB sqlite3)
@@ -387,7 +414,7 @@ install(FILES
   DESTINATION usr/share/applications
 )
 
-if (NOT DEFINED FK_SERVER_ONLY)
+if (NOT DEFINED FK_SERVER_ONLY AND NOT IOS)
   install(FILES
     ${CMAKE_BINARY_DIR}/zh_CN.qm
     ${CMAKE_BINARY_DIR}/en_US.qm

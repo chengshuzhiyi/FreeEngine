@@ -426,6 +426,10 @@ QtObject {
     "PackSyncUnlistedReenabled": "已重新启用服务器提供的本地扩展（%1 个），退出游戏重连后生效",
     "PackSyncUnlistedCardRestart": "本机加载了服务器未提供的卡牌扩展，卡牌编号可能错乱，请退出游戏重连后再开始游戏",
     "PackSyncUnlistedCardRestartBanner": "本机加载了服务器未提供的卡牌扩展（%1 个），卡牌编号可能错乱，请退出游戏重连后再准备或开始游戏",
+    "PackSyncCardAlignDisabledMissing": "本机缺少卡牌扩展包「%1」，为避免卡牌编号错乱，已自动禁用其后的卡牌扩展：%2",
+    "PackSyncCardAlignDisabledReconnect": "卡牌扩展包「%1」需退出游戏重连后才生效，为避免卡牌编号错乱，已临时禁用其后的卡牌扩展：%2",
+    "PackSyncCardAlignDisabledDisabled": "卡牌扩展包「%1」在本机未启用，为避免卡牌编号错乱，已自动禁用其后的卡牌扩展：%2",
+    "PackSyncCardAlignDisabledOutdated": "卡牌扩展包「%1」版本与服务器不一致，为避免卡牌编号错乱，已自动禁用其后的卡牌扩展：%2",
     "PackSyncModeNotOnServer": "当前服务器未安装该游戏模式",
     "PackSyncServerSwitchedPill": "已同步服务器扩展配置，退出重连后生效",
     "PackSyncErrorPill": "%1 个扩展包下载失败，点击查看",
@@ -436,9 +440,11 @@ QtObject {
     "PackSyncQueuedToast": "已加入后台下载队列（%1 个扩展包）",
     "PackSyncEnabledToast": "已启用本地扩展包，退出游戏重连后生效",
     "PackSyncRoomMissingTitle": "当前房间缺少所需扩展包",
+    "PackSyncRoomSyncTitle": "需要同步到该房间的扩展包版本",
     "PackSyncReadyMissingDesc": "本房间（%1）需要以下扩展包，下载并退出游戏重连后即可准备开始游戏：",
     "PackSyncStartMissingDesc": "无法开始游戏：你缺少本房间（%1）所需的以下扩展包：",
     "PackSyncObserveMissingDesc": "旁观本房间（%1）需要以下扩展包，下载并退出游戏重连后即可观战：",
+    "PackSyncObserveSyncDesc": "该房间（%1）使用的是更新前的扩展包版本，将以下扩展包同步到房间版本后，退出游戏重连即可旁观：",
     "PackSyncRoomChangedDesc": "房主修改了房间配置（%1），需要以下扩展包才能继续游戏：",
     "PackSyncCreateMissingDesc": "创建「%1」房间需要以下扩展包（含必要依赖），是否立即后台下载？",
     "PackSyncModeMissingDesc": "游玩「%1」模式需要先下载以下扩展包：",
@@ -523,6 +529,10 @@ QtObject {
     "PackSyncUnlistedReenabled": "Re-enabled %1 local pack(s) now provided by this server; quit and reconnect to apply",
     "PackSyncUnlistedCardRestart": "Local card packs not provided by this server are loaded. Quit the game and reconnect before starting to avoid card ID mismatches.",
     "PackSyncUnlistedCardRestartBanner": "%1 local card pack(s) not provided by this server are loaded. Quit the game and reconnect before readying or starting to avoid card ID mismatches.",
+    "PackSyncCardAlignDisabledMissing": "Card pack \"%1\" is not installed. To avoid card ID mismatches, the card packs after it have been disabled: %2",
+    "PackSyncCardAlignDisabledReconnect": "Card pack \"%1\" takes effect only after reconnecting. To avoid card ID mismatches, the card packs after it have been disabled for now: %2",
+    "PackSyncCardAlignDisabledDisabled": "Card pack \"%1\" is disabled locally. To avoid card ID mismatches, the card packs after it have been disabled: %2",
+    "PackSyncCardAlignDisabledOutdated": "Card pack \"%1\" is out of date compared with the server. To avoid card ID mismatches, the card packs after it have been disabled: %2",
     "PackSyncModeNotOnServer": "This game mode is not installed on the current server.",
     "PackSyncServerSwitchedPill": "Server pack list synced; quit and reconnect to apply",
     "PackSyncErrorPill": "%1 pack(s) failed — click for details",
@@ -533,9 +543,11 @@ QtObject {
     "PackSyncQueuedToast": "Added %1 pack(s) to background download queue",
     "PackSyncEnabledToast": "Enabled local pack(s); quit and reconnect to apply",
     "PackSyncRoomMissingTitle": "Missing Required Expansion Packs",
+    "PackSyncRoomSyncTitle": "Sync Expansion Packs to This Room's Versions",
     "PackSyncReadyMissingDesc": "This room (%1) requires the following packs. Download, then quit and reconnect to ready up:",
     "PackSyncStartMissingDesc": "Cannot start game: you are missing packs required by this room (%1):",
     "PackSyncObserveMissingDesc": "Observing this room (%1) requires the following packs. Download, then quit and reconnect to observe:",
+    "PackSyncObserveSyncDesc": "This room (%1) is running pack versions from before an update. Sync the following packs to the room's versions, then quit and reconnect to observe:",
     "PackSyncRoomChangedDesc": "Room settings changed (%1). The following packs are required:",
     "PackSyncCreateMissingDesc": "Creating a \"%1\" room requires the following packs (including dependencies). Download in background?",
     "PackSyncModeMissingDesc": "Playing \"%1\" requires downloading the following packs first:",
@@ -705,6 +717,23 @@ QtObject {
       }
     }
     return disk;
+  }
+
+  // 扩展在本次会话是否可用：已加载且本次会话未重新下载过（拿不到加载集时退回磁盘状态）
+  function extensionUsableInSession(entry, map, loaded) {
+    if (!entry || !entry.name) return false;
+    // 本会话重新下载/更新过的包，VM 里仍是旧内容
+    if (downloadedNames && downloadedNames[entry.name]) return false;
+    if (!loaded) {
+      // 拿不到加载集时退回磁盘状态
+      return effectiveStatus(entry, map) === "ready";
+    }
+    // 只有启动时真正加载过的包才算当前可用
+    if (!loaded[entry.name]) return false;
+    const local = map && map[entry.name];
+    // 版本不一致时按不可用处理
+    if (local && entry.hash && local.hash && entry.hash !== local.hash) return false;
+    return true;
   }
 
   function statusLabel(st) {
@@ -1018,18 +1047,47 @@ QtObject {
       mandatory[modeInfo.entry.name] = true;
       bgName = modeInfo.mode.gameName || "lunarltk";
     } else if (gameMode && typeof Lua !== "undefined" && Lua.fn) {
+      // 模式未登记在服务器目录时，用本地 Lua 解析桌游名与模式所属扩展（所属扩展计入强制项）
       try {
-        const localBg = Lua.fn(`function(m)
+        const localInfo = Lua.fn(`function(m)
           local gm = Fk.game_modes and Fk.game_modes[m]
+          local bgName = nil
           if gm then
-            if gm.game_name and gm.game_name ~= "" then return gm.game_name end
-            return "lunarltk"
+            if gm.game_name and gm.game_name ~= "" then
+              bgName = gm.game_name
+            else
+              local bg = Fk:getBoardGame(m)
+              bgName = (bg and bg.name) or "lunarltk"
+            end
+          else
+            local bg = Fk:getBoardGame(m)
+            if bg and bg.name and bg.name ~= "lunarltk" then bgName = bg.name end
           end
-          local bg = Fk:getBoardGame(m)
-          if bg and bg.name and bg.name ~= "lunarltk" then return bg.name end
-          return nil
+          if not bgName then return nil end
+          local ext = Fk.mode2ext and Fk.mode2ext[m] or nil
+          if not ext then
+            for _, pkname in ipairs(Fk.package_names or {}) do
+              local pkg = Fk.packages and Fk.packages[pkname]
+              for _, g in ipairs(pkg and pkg.game_modes or {}) do
+                if g.name == m then
+                  ext = Fk:getExtensionName(pkname)
+                  break
+                end
+              end
+              if ext then break end
+            end
+          end
+          return bgName .. "\\t" .. (ext or "")
         end`)(gameMode);
-        if (localBg) bgName = localBg;
+        if (typeof localInfo === "string" && localInfo !== "") {
+          const parts = localInfo.split("\t");
+          if (parts[0]) bgName = parts[0];
+          const localExt = parts[1] || "";
+          if (localExt && !_builtinExtensionSet()[localExt] && hidden.indexOf(localExt) < 0
+              && catalogByName(localExt) !== null) {
+            mandatory[localExt] = true;
+          }
+        }
       } catch (e) {}
     }
 
@@ -1210,8 +1268,10 @@ QtObject {
     }
     const req = requiredPacksForRoom(gameMode, disabledPack);
     const map = installedMap();
+    // 按本次会话实际加载集判断，避免数据库记录缺失时误报缺包
+    const loaded = _loadedExtensionSet();
     const missing = req.required.filter(
-      e => e && e.name && catalogByName(e.name) !== null && effectiveStatus(e, map) !== "ready"
+      e => e && e.name && catalogByName(e.name) !== null && !extensionUsableInSession(e, map, loaded)
     );
     const extra = missingInstalledDependencies();
 
@@ -1238,8 +1298,9 @@ QtObject {
     if (!Config.serverPackSyncSupported) return [];
     const plan = requiredPacksForRoom(gameMode, []);
     const map = installedMap();
+    const loaded = _loadedExtensionSet();
     return plan.mandatory.filter(
-      e => e && e.name && catalogByName(e.name) !== null && effectiveStatus(e, map) !== "ready"
+      e => e && e.name && catalogByName(e.name) !== null && !extensionUsableInSession(e, map, loaded)
     );
   }
 
@@ -1311,6 +1372,25 @@ QtObject {
     return loadedUnlistedCardPacks().length > 0;
   }
 
+  // 自动停用后续卡牌包时提示原因
+  function notifyCardAlignDisabled(blocked, disabledNames, map) {
+    if (!blocked || !blocked.name || !disabledNames || disabledNames.length === 0) return;
+    const shown = disabledNames.join(", ");
+    const title = localizedLabel(blocked) || String(blocked.name);
+    const local = map ? map[blocked.name] : null;
+    let key = "PackSyncCardAlignDisabledMissing";
+    if (local && isEntryEnabled(local)) {
+      key = (blocked.hash && local.hash && blocked.hash !== local.hash)
+        ? "PackSyncCardAlignDisabledOutdated"
+        : "PackSyncCardAlignDisabledReconnect";
+    } else if (local) {
+      key = "PackSyncCardAlignDisabledDisabled";
+    }
+    try {
+      App.showToast(tr(key).arg(title).arg(shown));
+    } catch (e) {}
+  }
+
   // 创建/修改房间时自动加入禁用表的扩展包：
   // 服务器有、但本机缺失的“可选”扩展（桌游 DLC / 三国杀额外扩展）及其子包。
   // 强制项（模式所属扩展、依赖、requiredPacks）不在此列，缺失时改为提示下载。
@@ -1319,6 +1399,8 @@ QtObject {
     if (!Config.serverPackSyncSupported) return [];
     const cat = Config.serverPackCatalog || [];
     const map = installedMap();
+    // 房间可用性以本次会话实际加载的扩展为准
+    const loadedExts = _loadedExtensionSet();
     const out = [];
     const seen = {};
 
@@ -1358,43 +1440,45 @@ QtObject {
       }
     }
 
-    // 只把扩展的卡牌子包加入禁用表即可
+    // 只禁用卡牌子包；返回加入的包名供提示使用
     function disableExtCardPacks(e) {
-      if (!e || !e.name || disabledExts[e.name]) return;
+      if (!e || !e.name || disabledExts[e.name]) return [];
       const pkgs = Array.isArray(e.packages) ? e.packages : [];
-      let any = false;
+      const added = [];
       for (let j = 0; j < pkgs.length; j++) {
         const sp = pkgs[j];
         if (sp && sp.name && sp.type === "card") {
           add(sp.name);
-          any = true;
+          added.push(String(sp.name));
         }
       }
       // 元数据里拿不到卡牌子包时退回整扩展禁用，保证 card.id 仍然对齐
-      if (!any) disableExt(e);
+      if (added.length === 0) {
+        disableExt(e);
+        added.push(String(e.name));
+      }
+      return added;
     }
 
     for (let i = 0; i < plan.optional.length; i++) {
       const e = plan.optional[i];
       if (!e || !e.name || mandatoryNames[e.name]) continue;
-      if (effectiveStatus(e, map) === "ready") continue;
+      if (extensionUsableInSession(e, map, loadedExts)) continue;
       disableExt(e);
     }
 
-    // 2) 兜底：禁将方案默认启用所有已知包，服务器有但本机未就绪、又不是强制项的扩展
-    //    一律禁用。否则房间会要求本机并不存在的武将/卡牌，缺失提示也会把这些可选包误报为必需。
+    // 2) 兜底：服务器有但本次会话未加载、又非强制项的扩展一律禁用
     for (let i = 0; i < cat.length; i++) {
       const e = cat[i];
       if (!e || !e.name) continue;
       if (mandatoryNames[e.name]) continue;
       if (preDisabled[e.name]) continue;
-      if (effectiveStatus(e, map) === "ready") continue;
+      if (extensionUsableInSession(e, map, loadedExts)) continue;
       disableExt(e);
     }
 
-    // 3) 卡牌编号对齐：前置卡牌包在本机不可用时，序号更大的卡牌包必须一并禁用，
-    //  否则 card.id 会与服务端错位。只按“本机是否就绪”判断，不看房间禁用名单 （禁武将包不会改变卡牌编号）。
-    //  注意只禁用卡牌子包，武将等其它子包本机就绪时保持启用，不能因对齐把整包武将连带禁掉。
+    // 3) 卡牌编号对齐：本次会话不可用的卡牌包之后，序号更大的卡牌包一并禁用；
+    //  强制项不在此列，交由缺失包提示补齐前置卡牌包。
     const ordered = [];
     for (let i = 0; i < cat.length; i++) {
       const e = cat[i];
@@ -1409,14 +1493,32 @@ QtObject {
     ordered.sort((a, b) => a.order - b.order);
 
     let maxKeptOrder = -1;
+    let blockedBy = null;
     for (let i = 0; i < ordered.length; i++) {
       const e = ordered[i].entry;
-      if (effectiveStatus(e, map) !== "ready") break;
+      if (!extensionUsableInSession(e, map, loadedExts)) {
+        blockedBy = e;
+        break;
+      }
       maxKeptOrder = ordered[i].order;
     }
+    const alignDisabled = [];
     for (let i = 0; i < ordered.length; i++) {
       if (ordered[i].order <= maxKeptOrder) continue;
-      disableExtCardPacks(ordered[i].entry);
+      const e = ordered[i].entry;
+      // 强制项保持启用，交由缺失包提示
+      if (mandatoryNames[e.name]) continue;
+      const names = disableExtCardPacks(e);
+      for (let j = 0; j < names.length; j++) {
+        if (!alignDisabled.includes(names[j])) alignDisabled.push(names[j]);
+      }
+    }
+    if (blockedBy && alignDisabled.length > 0) {
+      notifyCardAlignDisabled(blockedBy, alignDisabled, map);
+    }
+    // 排查"房间为什么少了某个包"
+    if (out.length > 0) {
+      console.warn("[PackSync] auto disabled packs for room:", out.join(","));
     }
 
     return out;

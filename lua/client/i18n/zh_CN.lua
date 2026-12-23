@@ -163,14 +163,21 @@ Fk:loadTranslationTable {
   ["default"] = "默认",
   ["UI packages select"] = "设置UI",
 
+  ["Title Catalog"] = "称号图鉴",
   ["Skin Settings"] = "皮肤设置",
+  ["Skin Gallery"] = "皮肤图鉴",
   ["Continue Download"] = "继续下载",
   ["Pause Download"] = "暂停下载",
   ["Start Download"] = "开始下载",
-  ["Total skins %1, %2 skins waiting for downloading"] = "共加入%1张皮肤，其中%2张未下载",
+  ["Total skins %1, %2 skins waiting for downloading"] = "共 %1 套皮肤，待下载 %2 套",
+  ["This batch: %1 / %2 skins"] = "本次已下载 %1 / %2 套",
+  ["Paused: %1 / %2 skins"] = "已暂停，本次已下载 %1 / %2 套",
+  ["Paused"] = "已暂停",
+  ["%1 / %2 files"] = "%1 / %2 个文件",
+  ["Downloading"] = "下载中",
   ["Downloading: "] = "下载：",
   ["Start Downloading Skins"] = "开始下载皮肤......",
-  ["All skins downloaded: success: %1; fail: %2; total: %3"] = "所有皮肤下载完毕：成功：%1；失败：%2；总共：%3",
+  ["All skins downloaded: success: %1; fail: %2; total: %3"] = "本次共 %3 套，成功 %1 套，失败 %2 套",
   ["Download Success"] = "下载成功",
   ["Download Fail"] = "下载失败",
   ["Skins Count: "] = "皮肤统计：",
@@ -210,6 +217,8 @@ Fk:loadTranslationTable {
   ["help: Ban Change Skins"] = "不再显示其他玩家以及自己的皮肤",
   ["Let Skin Pause"] = "静止动态皮肤",
   ["help: Let Skin Pause"] = "局外的动态皮肤会在加载后静止（可减少卡顿）",
+  ["Reduce MJS Effects"] = "关闭名将杀皮肤特效",
+  ["help: Reduce MJS Effects"] = "保留人物和背景，减少显存占用",
 
   ["Ban General Settings"] = "禁将",
   ["Set as Avatar"] = "设为头像",
@@ -754,13 +763,12 @@ FreeKill使用的是libgit2的C API，与此同时使用Git完成拓展包的下
   ["Resume"] = "继续",
 
   ["Bulletin Info"] = [==[
-  ## v0.5.21
+  ## v0.5.29
+  - 游戏内可更新版本
+  - 仅下载部分拓展包即可加入服务器
 
-  增强旁观
-
-  允许客户端下载远程资源
-
-  优化了无色的显示效果
+  ## v0.5.25
+  - 支持动态皮肤
 
   ]==],
 }

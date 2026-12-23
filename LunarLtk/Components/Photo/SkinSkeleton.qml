@@ -5,6 +5,8 @@ SkeletonAnimation {
   id: root
   property var animationData: ({})
   property string animationRole: "body"
+  property alias playback: controller
+  opacity: controller.rendered ? 1 : 0
   readonly property string activeAction: controller.activeAction
   property bool _started: false
   property bool _includeShown: false
@@ -20,6 +22,7 @@ SkeletonAnimation {
     shownAnim: root.animationData[root.animationRole + "ShownAnim"] ?? ""
     attackAnim: root.animationData[root.animationRole + "AttackAnim"] ?? ""
     skillAnim: root.animationData[root.animationRole + "SkillAnim"] ?? ""
+    killAnim: root.animationData[root.animationRole + "KillAnim"] ?? ""
     hurtAnim: root.animationData[root.animationRole + "HurtAnim"] ?? ""
   }
 }

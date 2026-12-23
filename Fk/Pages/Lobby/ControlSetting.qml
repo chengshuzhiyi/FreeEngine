@@ -50,5 +50,7 @@ S.Page {
     S.Toggle { label: "Ban Change Skins"; configKey: "banChangeSkin" }
     S.Divider {}
     S.Toggle { label: "Let Skin Pause"; configKey: "letSkinPause" }
+    S.Divider {}
+    S.Toggle { label: "Reduce MJS Effects"; configKey: "reduceMjsEffects" }
   }
 }

@@ -10,7 +10,8 @@ Basic.AbstractButton {
   property bool flat: false
   property bool compact: false
   property string symbol: ""
-  property real iconScale: 1
+  property real iconSize: 18
+  property int textSize: compact ? 13 : 14
   property color accent: Theme.jade
   property string hint: ""
   readonly property color foreground: !enabled ? Theme.muted : primary ? Theme.onAccent : accent
@@ -52,13 +53,12 @@ Basic.AbstractButton {
       Impl.IconImage {
         id: thumbnail
         visible: status === Image.Ready
-        Layout.preferredWidth: 18
-        Layout.preferredHeight: 18
+        Layout.preferredWidth: control.iconSize
+        Layout.preferredHeight: control.iconSize
         source: control.icon.source
         sourceSize: Qt.size(40, 40)
         fillMode: Image.PreserveAspectFit
         color: control.icon.color
-        scale: control.iconScale
       }
       Icon {
         visible: !!control.symbol && thumbnail.status !== Image.Ready
@@ -71,7 +71,7 @@ Basic.AbstractButton {
         Layout.fillWidth: true
         text: control.text
         textFormat: Text.PlainText
-        font.pixelSize: control.compact ? 13 : 14
+        font.pixelSize: control.textSize
         font.weight: Font.Medium
         color: control.foreground
         elide: Text.ElideRight

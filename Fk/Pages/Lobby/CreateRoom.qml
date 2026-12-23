@@ -233,7 +233,7 @@ Item {
             }
           });
 
-          // 禁将方案默认启用所有包；服务器目录里本机未加载的子包一律禁用，
+          // 禁将方案默认启用所有包；服务器目录里本机未加载的卡牌/武将子包一律禁用，
           // 否则房间会启用本机并不存在的武将/卡牌，缺失提示也会误报。
           if (Config.serverPackSyncSupported) {
             const loaded = {};
@@ -242,8 +242,11 @@ Item {
             for (const e of Config.serverPackCatalog) {
               const sps = Array.isArray(e.packages) ? e.packages : [];
               for (const sp of sps) {
-                if (sp && sp.name && !loaded[sp.name]
-                    && !finalDisabledPack.includes(sp.name))
+                if (!sp || !sp.name) continue;
+                // 只处理卡牌/武将子包：同名的特殊包（如 gamemode）会被展开禁用整个扩展
+                if (sp.type !== "card" && sp.type !== "general") continue;
+                if (loaded[sp.name]) continue;
+                if (!finalDisabledPack.includes(sp.name))
                   finalDisabledPack.push(sp.name);
               }
             }

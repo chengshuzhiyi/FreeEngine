@@ -256,14 +256,16 @@ function ModManager:loadPackages()
 end
 
 --- 向翻译表中加载新的翻译表。
----@param t table @ 要加载的翻译表，这是一个 原文 --> 译文 的键值对表
+---@param t table<string, string> @ 要加载的翻译表，这是一个 原文 --> 译文 的键值对表
 ---@param lang? string @ 目标语言，默认为zh_CN
 function ModManager:loadTranslationTable(t, lang)
   assert(type(t) == "table")
   lang = lang or "zh_CN"
   self.translations[lang] = self.translations[lang] or {}
   for k, v in pairs(t) do
-    self.translations[lang][k] = v
+    if type(k) == "string" and type(v) == "string" then
+      self.translations[lang][k] = v
+    end
   end
 end
 

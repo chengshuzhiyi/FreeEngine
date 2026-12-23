@@ -257,9 +257,12 @@ Item {
       Text {
         id: descText
         width: parent.width
-        text: selectedServer?.description ?? ""
+        text: formatDescription(selectedServer?.description ?? "")
+        textFormat: Text.RichText
+        linkColor: "#0066CC"
         wrapMode: Text.WrapAnywhere
         font.pixelSize: 18
+        onLinkActivated: link => App.openWeb(link)
       }
     }
     RowLayout {
@@ -339,6 +342,44 @@ Item {
       // border.color: "black"; border.width: 2
     }
     currentIndex: -1
+  }
+
+  // 服务器描述既可能是纯文本，也可能自带 HTML
+  function formatDescription(desc) {
+    if (!desc) return "";
+    const s = String(desc);
+    if (/<\/?[a-zA-Z][^>]*>/.test(s)) {
+      // 已是富文本：规整标签内的空格与引号，Qt 富文本只渲染有限标签且不执行脚本
+      return s.replace(/<[^>]*>/g, tag => tag
+        .replace(/\s*=\s*/g, "=")
+        .replace(/'([^']*)'/g, '"$1"'));
+    }
+    return linkifyDescription(s).replace(/\n/g, "<br>");
+  }
+
+  // 纯文本描述：转义后再把裸 http(s) 链接转成可点击的锚点
+  function linkifyDescription(desc) {
+    if (!desc) return "";
+    const esc = s => s.replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    let out = "";
+    let last = 0;
+    const re = /https?:\/\/[^\s<>"']+/g;
+    let m;
+    while ((m = re.exec(desc)) !== null) {
+      let url = m[0];
+      let tail = "";
+      while (/[.,;:!?)\]}"'。，；：！？、）】》”’]$/.test(url)) {
+        tail = url.slice(-1) + tail;
+        url = url.slice(0, -1);
+      }
+      out += esc(desc.slice(last, m.index));
+      out += '<a href="' + esc(url) + '">' + esc(url) + "</a>" + esc(tail);
+      last = m.index + m[0].length;
+    }
+    out += esc(desc.slice(last));
+    return out;
   }
 
   function addFavorite(addr, port, name, username, password) {

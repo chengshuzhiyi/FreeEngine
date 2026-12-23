@@ -10,7 +10,7 @@ import LunarLtk
 import LunarLtk.Components
 
 // 神秘bug 在import Fk之前引进这个会把Config单例爆破
-import QtQuick.Controls.FluentWinUI3 as Win
+// import QtQuick.Controls.FluentWinUI3 as Win
 
 Item {
   id: root
@@ -337,21 +337,24 @@ Item {
         }
         // 按需同步模式下，将本地缺失的服务器武将/卡牌扩展及其子包加入禁用表
         if (Config.serverPackSyncSupported) {
-          PackSync.collectMissingDisabledPacksForLunarLtk().forEach(p => {
+          PackSync.collectAutoDisabledPacks(gameMode, disabledPack).forEach(p => {
             if (!disabledPack.includes(p)) {
               disabledPack.push(p);
             }
           });
 
-          // 禁将方案默认启用所有包；服务器目录里本机未加载的子包一律禁用
+          // 禁将方案默认启用所有包；服务器目录里本机未加载的卡牌/武将子包一律禁用
           const loaded = {};
           for (const p of Ltk.getAllGeneralPack()) loaded[p] = true;
           for (const p of Ltk.getAllCardPack()) loaded[p] = true;
           for (const e of Config.serverPackCatalog) {
             const sps = Array.isArray(e.packages) ? e.packages : [];
             for (const sp of sps) {
-              if (sp && sp.name && !loaded[sp.name]
-                  && !disabledPack.includes(sp.name))
+              if (!sp || !sp.name) continue;
+              // 只处理卡牌/武将子包，避免把与扩展同名的特殊包写进禁用表后整扩展被展开禁用
+              if (sp.type !== "card" && sp.type !== "general") continue;
+              if (loaded[sp.name]) continue;
+              if (!disabledPack.includes(sp.name))
                 disabledPack.push(sp.name);
             }
           }

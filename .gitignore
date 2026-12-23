@@ -4,6 +4,9 @@
 /build-android/
 /build-android-610/
 /build-win/
+/build-ios/
+/dist-ios/
+__pycache__/
 /docs/build
 /_dist/
 /docs/.venv

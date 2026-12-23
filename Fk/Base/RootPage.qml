@@ -184,7 +184,9 @@ W.PageBase {
 
             Text {
               Layout.fillWidth: true
-              text: PackSync.tr("PackSyncRoomMissingTitle")
+              text: missingPackDialog.reason === "observe_sync"
+                ? PackSync.tr("PackSyncRoomSyncTitle")
+                : PackSync.tr("PackSyncRoomMissingTitle")
               font.pixelSize: 16
               font.bold: true
               color: "#1D1D1F"
@@ -230,6 +232,8 @@ W.PageBase {
                 case "observe":
                 case "observe_waiting":
                   return PackSync.tr("PackSyncObserveMissingDesc").arg(modeLabel);
+                case "observe_sync":
+                  return PackSync.tr("PackSyncObserveSyncDesc").arg(modeLabel);
                 case "room_changed":
                   return PackSync.tr("PackSyncRoomChangedDesc").arg(modeLabel);
                 case "create_room":

@@ -13,6 +13,8 @@ Rectangle {
   required property int capacity
   required property bool hasPassword
   required property bool outdated
+  // 服务端根据本机包状态计算的可旁观标记：版本一致或可向房间快照版本同步时为 true
+  required property bool watchable
   required property var timer
   signal join(int roomId, int count, int limit, string password)
   signal watch(int roomId, string password)
@@ -86,12 +88,15 @@ Rectangle {
       S.Field {
         id: passwordEdit
         objectName: "roomPassword_" + root.roomId
-        visible: root.hasPassword && !root.outdated
+        visible: root.hasPassword && (!root.outdated || root.watchable)
         Layout.preferredHeight: 32
         placeholderText: Lua.tr("Room Password")
         font.pixelSize: 12
         echoMode: TextInput.Password
-        onAccepted: if (enterButton.enabled) enterButton.clicked()
+        onAccepted: {
+          if (enterButton.enabled) enterButton.clicked()
+          else if (watchButton.enabled) watchButton.clicked()
+        }
       }
       S.Button {
         id: enterButton
@@ -106,10 +111,11 @@ Rectangle {
         }
       }
       S.Button {
+        id: watchButton
         objectName: "watchRoom_" + root.roomId
         compact: true
         text: Lua.tr("Observe")
-        enabled: !root.outdated && !root.timer.running
+        enabled: (!root.outdated || root.watchable) && !root.timer.running
         onClicked: {
           root.timer.start()
           root.watch(root.roomId, root.hasPassword ? passwordEdit.text : "")

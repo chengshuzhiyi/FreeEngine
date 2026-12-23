@@ -27,6 +27,12 @@ find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS
   Network
 )
 
+# iOS 交叉编译时 Qt6LinguistTools 由宿主 Qt 提供，不保证存在；
+# iOS 的翻译文件改由 distro/ios/prepare-assets.py 用宿主 lrelease 生成。
+if (NOT IOS)
+  set(FK_LINGUIST_COMPONENT LinguistTools)
+endif()
+
 if (NOT DEFINED FK_SERVER_ONLY)
   find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS
     Gui
@@ -38,7 +44,7 @@ if (NOT DEFINED FK_SERVER_ONLY)
     QuickControls2
     Concurrent
     ShaderTools
-    LinguistTools
+    ${FK_LINGUIST_COMPONENT}
     OPTIONAL_COMPONENTS WebView WebSockets
   )
   if (ANDROID AND (NOT TARGET Qt6::WebView OR NOT TARGET Qt6::WebSockets))
@@ -87,7 +93,7 @@ endif ()
 qt_add_executable(FreeKill)
 link_directories(${LIBGIT2_LIBRARY_DIRS})
 
-if (NOT DEFINED FK_SERVER_ONLY)
+if (NOT DEFINED FK_SERVER_ONLY AND NOT IOS)
   qt_add_translations(FreeKill
     TS_FILES lang/zh_CN.ts
     QM_FILES_OUTPUT_VARIABLE zh_CN.qm
@@ -119,6 +125,12 @@ if (NOT DEFINED FK_SERVER_ONLY)
 endif ()
 
 add_subdirectory(src)
+
+# iOS 目标收尾配置：bundle 属性、静态音频后端、FFmpeg 框架内嵌、QML 插件引导。
+# 只做目标属性与链接调整，不覆盖平台依赖选择（那部分在 src/CMakeLists.txt 的 IOS 分支）。
+if (IOS AND NOT DEFINED FK_SERVER_ONLY)
+  include("${PROJECT_SOURCE_DIR}/ios/FreeKillIOS.cmake")
+endif()
 
 if (DEFINED FK_TESTS)
 enable_testing()

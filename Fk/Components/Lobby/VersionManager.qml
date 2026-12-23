@@ -7,7 +7,8 @@ import QtQuick.Layouts
 import Fk
 
 // 管理版本：优先读取 CI 发布的 update.json，失败时回退解析 Releases 页面。
-// 是否可更新按 release 附件时间判断；下载后做大小/哈希校验，再尝试安装。
+// 是否有新版本按 tag 版本号比较；同版本是否重发了附件按本地安装记录（哈希/大小）比较。
+// 下载后做大小/哈希校验，再尝试安装。
 Popup {
   id: root
   parent: Overlay.overlay
@@ -28,7 +29,7 @@ Popup {
   property bool installing: false
   property real progress: 0
   property bool hasUpdate: false
-  // 当前系统适用附件中最新版本的 tag，供启动页提示使用
+  // 存在更高版本时的最新 tag，供启动页提示使用；同版本重发时为 ""
   property string latestTag: ""
   // 是否由启动页静默检查触发（不打开面板）
   property bool silentCheck: false
@@ -36,6 +37,11 @@ Popup {
   property string fallbackUrl: ""
   property bool statusError: false
   property string pendingUrl: ""
+  // 本次待安装附件的清单信息，安装启动后写入配置
+  property string pendingTag: ""
+  property string pendingAlgo: ""
+  property string pendingHash: ""
+  property real pendingBytes: 0
 
   readonly property string installKind:
     (typeof Backend !== "undefined") ? Backend.installKind() : "unknown"
@@ -57,6 +63,58 @@ Popup {
 
   function currentTag() {
     return "v" + Cpp.version;
+  }
+
+  // 读取配置里记录的安装包信息；没有记录时返回空对象，视为未知
+  function loadInstalledInfo() {
+    const info = Config.installedUpdate;
+    return (info && typeof info === "object") ? info : ({});
+  }
+
+  // 记录本次安装的附件（tag + 哈希/大小），下次用它和清单里的同版本附件比对
+  function saveInstalledInfo(tag, algo, hash, bytes) {
+    Config.installedUpdate = {
+      tag: tag || "",
+      algo: algo || "",
+      hash: hash || "",
+      size: bytes > 0 ? bytes : 0,
+      at: Date.now()
+    };
+    Config.saveConf();
+  }
+
+  // 把 v0.5.30 / 0.5.30-hotfix 之类解析成数字段，便于比较版本号
+  function versionParts(s) {
+    const arr = String(s === undefined || s === null ? "" : s)
+      .replace(/^[^0-9]*/, "").split(/[^0-9]+/);
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i] === "") continue;
+      out.push(parseInt(arr[i], 10) || 0);
+    }
+    return out;
+  }
+
+  function compareVersion(a, b) {
+    const x = versionParts(a);
+    const y = versionParts(b);
+    const n = Math.max(x.length, y.length);
+    for (let i = 0; i < n; i++) {
+      const p = i < x.length ? x[i] : 0;
+      const q = i < y.length ? y[i] : 0;
+      if (p !== q) return p > q ? 1 : -1;
+    }
+    return 0;
+  }
+
+  // 同版本重发附件：清单里的当前版本附件与本地已安装的那份不一致
+  function isNewAssetForCurrent(info, tag, algo, hash, bytes) {
+    if (!info || info.tag !== tag) return false;
+    if (info.algo && algo && info.algo !== algo) return false;
+    if (info.hash && hash)
+      return String(info.hash).toLowerCase() !== String(hash).toLowerCase();
+    if (info.size > 0 && bytes > 0) return info.size !== bytes;
+    return false;
   }
 
   function isArm() {
@@ -81,12 +139,6 @@ Popup {
   function assetUrlOf(a) {
     if (a.browser_download_url) return a.browser_download_url;
     return downloadBase + (a.path || "");
-  }
-
-  function assetTimeMs(a) {
-    const t = a.updated_at || a.uploaded_at || a.created_at || "";
-    const ms = Date.parse(t);
-    return isNaN(ms) ? 0 : ms;
   }
 
   // 按当前系统/安装方式/架构挑选对应的安装包
@@ -124,10 +176,10 @@ Popup {
     loading = false;
 
     const cur = currentTag();
+    const info = loadInstalledInfo();
     let count = 0;
-    let newest = 0;
     let newestTag = "";
-    let curTime = 0;
+    let curNewAsset = false;
 
     for (let i = 0; i < rels.length; i++) {
       const rel = rels[i];
@@ -136,14 +188,18 @@ Popup {
       if (!asset) continue;
 
       const tag = tagOf(rel);
-      const t = assetTimeMs(asset);
-      if (t > newest) {
-        newest = t;
-        newestTag = tag;
-      }
-      if (tag === cur) curTime = t;
-
       const bytes = assetSize(asset);
+      const algo = asset.hash_algo || "";
+      const hash = asset.hash_value || "";
+      const isCurrent = tag === cur;
+      // 只有当前版本这一行才需要判断“同版本是否重发了附件”
+      const hasNewAsset = isCurrent
+        && isNewAssetForCurrent(info, tag, algo, hash, bytes);
+      if (hasNewAsset) curNewAsset = true;
+      // 版本号最大的 tag 才用于提示“发现新版本”，避免旧 tag 重传被误报成新版本
+      if (newestTag === "" || compareVersion(tag, newestTag) > 0)
+        newestTag = tag;
+
       const date = String(asset.updated_at || asset.uploaded_at
                           || asset.created_at || rel.published_at || "").slice(0, 10);
 
@@ -152,21 +208,22 @@ Popup {
         date: date,
         size: bytes ? (bytes / 1048576).toFixed(1) + " MB" : "",
         isLatest: !!rel.is_latest,
-        isCurrent: tag === cur,
+        isCurrent: isCurrent,
+        hasNewAsset: hasNewAsset,
         url: assetUrlOf(asset),
         name: asset.name || "update",
-        hashAlgo: asset.hash_algo || "",
-        hashValue: asset.hash_value || "",
+        hashAlgo: algo,
+        hashValue: hash,
         sizeBytes: bytes
       });
       count++;
     }
 
-    // 附件时间比当前版本更新 -> 可更新；当前版本不在列表里时退回本地安装时间
-    const localTime = (typeof Backend !== "undefined") ? Backend.installTime() : 0;
-    hasUpdate = newest > 0
-      && (curTime > 0 ? newest > curTime : newest > localTime);
-    latestTag = newestTag;
+    // 有比当前版本号更高的可安装版本 -> 有新版本；
+    // 当前版本附件与本地已安装的那份不同 -> 同版本重发，可重装
+    const newer = newestTag !== "" && compareVersion(newestTag, cur) > 0;
+    hasUpdate = newer || curNewAsset;
+    latestTag = newer ? newestTag : "";
     statusError = count === 0;
     statusText = count > 0 ? "" : qsTr("没有找到适用于当前系统的安装包");
     // 本平台一个包都没匹配到时不发信号，留给页面兜底解析；
@@ -292,6 +349,20 @@ Popup {
     xhr.send();
   }
 
+  // 打开网页：Windows/Android 用内置 WebPage（关闭本面板后再进入），其余平台或拿不到 App 时退回系统浏览器。
+  function openWebPage(url) {
+    if (!url) return;
+    close();
+    const embedded = Qt.platform.os === "windows" || Qt.platform.os === "android";
+    if (embedded && typeof App !== "undefined"
+        && typeof App.openWeb === "function") {
+      App.openWeb(url);
+      return;
+    }
+    if (!Qt.openUrlExternally(url) && typeof App !== "undefined")
+      App.showToast(qsTr("无法打开链接：%1").arg(url));
+  }
+
   function installFrom(path) {
     statusText = qsTr("正在安装…");
     installing = true;
@@ -299,6 +370,8 @@ Popup {
     downloading = false;
 
     if (started) {
+      // 安装已启动：记下这次装的是清单里的哪一份附件，用于识别同版本重发
+      saveInstalledInfo(pendingTag, pendingAlgo, pendingHash, pendingBytes);
       if (Cpp.os === "Android") {
         installing = false;
         statusText = qsTr("已调起安装器，请按系统提示完成安装。");
@@ -309,6 +382,7 @@ Popup {
     } else {
       installing = false;
       statusError = true;
+      // 这里要的是把安装包落到磁盘，内置 WebView 没有下载处理，仍交给系统浏览器
       statusText = qsTr("当前系统无法自动安装，已为你打开下载地址。");
       fallbackUrl = pendingUrl;
       Qt.openUrlExternally(pendingUrl);
@@ -318,6 +392,11 @@ Popup {
   function startUpdate(tag, url, name, algo, hash, bytes) {
     if (downloading || installing) return;
     const size = bytes > 0 ? bytes : -1;
+
+    pendingTag = tag || "";
+    pendingAlgo = algo || "";
+    pendingHash = hash || "";
+    pendingBytes = bytes > 0 ? bytes : 0;
 
     // 旧客户端没有这两个接口：直接退回「总是下载」，避免调用未定义方法报错
     const canVerify = typeof Backend.verifyUpdateFile === "function"
@@ -414,9 +493,7 @@ Popup {
     Label {
       Layout.fillWidth: true
       visible: !root.canInstall
-      text: Cpp.os === "Linux"
-        ? qsTr("当前为系统包安装，请使用包管理器更新（apt / pacman 等），不支持应用内覆盖安装。")
-        : qsTr("当前安装方式不支持应用内更新，请从 Releases 页面下载完整安装包覆盖安装。")
+      text: qsTr("当前版本不支持游戏内更新，请从浏览器中下载完整安装包覆盖安装。")
       wrapMode: Text.WordWrap
       font.pixelSize: 12
       color: "#C0392B"
@@ -486,7 +563,7 @@ Popup {
                 color: "#1A73E8"
               }
               Label {
-                visible: model.isCurrent && root.hasUpdate
+                visible: model.hasNewAsset
                 text: qsTr("有新附件")
                 font.pixelSize: 11
                 color: "#E37400"
@@ -503,12 +580,12 @@ Popup {
 
           Button {
             enabled: root.canInstall && !root.downloading && !root.installing
-              && (!model.isCurrent || root.hasUpdate)
+              && (!model.isCurrent || model.hasNewAsset)
             text: !root.canInstall
-              ? qsTr("请用包管理器更新")
-              : ((model.isCurrent && !root.hasUpdate)
-                  ? qsTr("已是最新")
-                  : (model.isCurrent ? qsTr("重新安装") : qsTr("下载并安装")))
+              ? qsTr("请前往浏览器更新")
+              : (model.isCurrent
+                  ? (model.hasNewAsset ? qsTr("下载并更新") : qsTr("已是最新"))
+                  : qsTr("下载并安装"))
             onClicked: {
               root.pendingUrl = model.url;
               root.startUpdate(model.tag, model.url, model.name,
@@ -523,9 +600,8 @@ Popup {
       Layout.fillWidth: true
 
       Button {
-        text: qsTr("在浏览器中查看全部版本")
-        flat: true
-        onClicked: Qt.openUrlExternally(root.releasesPageUrl)
+        text: qsTr("在内置浏览器中查看")
+        onClicked: root.openWebPage(root.releasesPageUrl)
       }
 
       Item { Layout.fillWidth: true }
@@ -533,6 +609,7 @@ Popup {
       Button {
         visible: root.fallbackUrl !== ""
         text: qsTr("用浏览器下载")
+        // 安装包需要落盘，内置 WebView 无法保存文件，这里走系统浏览器
         onClicked: Qt.openUrlExternally(root.fallbackUrl)
       }
 

@@ -132,11 +132,13 @@ STYLE_IMPL=$(find "$IMPL" -name 'libQt6QuickControls2FluentWinUI3StyleImpl.so.*'
 ln -sfn "$(basename "$STYLE_IMPL")" "$IMPL/libQt6QuickControls2FluentWinUI3StyleImpl.so.6"
 patchelf --set-rpath '$ORIGIN' \
   "$IMPL/libqtquickcontrols2fluentwinui3styleimplplugin.so"
-grep -q '^import QtQuick.Controls.FluentWinUI3' \
-  "$SHARE/LunarLtk/Pages/GeneralDetailPage.qml" || {
-    echo '[x] GeneralDetailPage.qml 里找不到 FluentWinUI3 import，拒绝打包' >&2
-    exit 1
-  }
+# 引擎自带的 QML 已不再 import FluentWinUI3（该模块只有 Windows 套件提供，
+# 缺模块时整页会加载失败，会破坏 Android/iOS），但桌面端扩展包（如 glory_days）
+# 仍可能用到它，所以继续合并进 deb。这里校验"模块确实进了包"，而不是源码里的 import。
+[ -f "$QMLDIR/FluentWinUI3/qmldir" ] || {
+  echo '[x] 合并后的 deb 缺少 FluentWinUI3 模块，拒绝打包' >&2
+  exit 1
+}
 
 # ---- desktop / 图标 / 文档 ----
 DESKTOP="$PKG/usr/share/applications/freekill.desktop"

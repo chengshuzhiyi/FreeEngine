@@ -1797,6 +1797,12 @@ function Player:setSkin(skins)
   self.skins = skins or {}
 end
 
+---@return "green" | "yellow" | "red"
+function Player:getHpColor()
+  local r = self.hp * 3
+  return r > 2 * self.maxHp and "green" or r > self.maxHp and "yellow" or "red"
+end
+
 function Player:serialize()
   local o = basePlayer.serialize(self)
 

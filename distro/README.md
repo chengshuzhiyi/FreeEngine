@@ -1,7 +1,8 @@
 # FreeKill 的 CNB 流水线
 
-对应根目录 `.cnb.yml`，含四条流水线：`tag_push`（推标签自动发布）、
-`web_trigger_build_release`（手动发布）、`web_trigger_build_windows`、`web_trigger_build_image`。
+对应根目录 `.cnb.yml`，含五条流水线：`tag_push`（推标签自动发布）、
+`web_trigger_build_release`（手动发布）、`web_trigger_build_windows`、
+`web_trigger_build_ios`、`web_trigger_build_image`。
 
 ## 发布流程（Linux / Android）
 
@@ -148,6 +149,42 @@ Windows 客户端只用 Qt 6.11.3。`QT_ROOT` 可指定 `mingw_64` 目录，`QT_
 ```
 
 已有客户端可单独增补模块。详见 [Qt 扩展选择、部署和实机测试](qt-addons.md)。
+
+## iOS 构建
+
+iOS 适配是引擎的一等平台，**不再依赖外部补丁**。注意：iOS 必须有 macOS + Xcode，
+Linux 容器（Docker）里无法完成，因此**不能放进 `docker.image` 的构建 stage**。
+
+| 构建位置 | 适用场景 |
+| --- | --- |
+| GitHub Actions `macos-15`（`.github/workflows/build-ios.yml`） | 默认路径，无需自有 Mac；手动触发或推 `v*` 标签 |
+| CNB `web_trigger_build_ios`（runner 标签 `macos`） | 仅当组织内有自托管 Mac 节点时可用 |
+| 本地 macOS | `bash distro/ios/build-ios.sh`，见下方环境表 |
+
+组成：
+
+| 组成 | 位置 |
+| --- | --- |
+| CMake 平台分支 | `src/CMakeLists.txt` 的 `elseif (IOS)`（先于 `APPLE`） |
+| 目标收尾配置 | `ios/FreeKillIOS.cmake`（bundle 属性、SoLoud 静态、FFmpeg 框架、QML 插件引导） |
+| 沙盒适配 | `ios/runtime.mm`（App Bundle → `Documents/FreeKill`，保留玩家 `packages/`） |
+| QML 兼容 | `ios/mark_refresh.cpp`（Qt 6.8 的 `list<var>` 刷新缺陷） |
+| 依赖编译 | `distro/ios/build-deps.sh`（Lua 5.4 / OpenSSL 3 `ios64-xcrun no-shared` / libgit2 `SecureTransport`） |
+| 构建打包 | `distro/ios/build-ios.sh`、`prepare-assets.py`、`package-ipa.py` |
+| 流水线入口 | `distro/ios/ci-build.sh`（版本校验 + 依赖 + 构建 + 附件上传，本地与 CI 共用） |
+
+节点环境：
+
+| 组件 | 说明 |
+| --- | --- |
+| Xcode | 16.4 及以上，需含 iOS SDK |
+| Python 3.8+ | Xcode Command Line Tools 自带；用于依赖下载校验、资源铺设、IPA 校验与附件上传 |
+| Qt 6.10.3 | `ios` 与 `macos`（宿主工具 `qsb`/`lrelease`）两套；GUI 模块 `qtmultimedia qt5compat qtshadertools qtimageformats qtwebview qtwebsockets` |
+| 静态依赖 | 首次构建由 `build-deps.sh` 生成到 `$HOME/freekill-ios-deps/prefix`，可跨次复用 |
+
+产物 `FreeEngine-<tag>-ios-arm64.ipa` 未签名，由侧载工具重签后安装；真机部署目标 16.0，
+同时支持 iPhone 与 iPad（横屏全屏）。运行期资源从 App Bundle 铺到
+`Documents/FreeKill` 并切换工作目录，`packages/` 已存在时不覆盖，因此覆盖安装保留扩展包与录像。
 
 ## 依赖来源
 

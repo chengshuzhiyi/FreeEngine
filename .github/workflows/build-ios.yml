@@ -1,0 +1,145 @@
+name: Build FreeEngine for iOS
+
+# iOS 编译必须有 macOS + Xcode，无法用 Linux 容器（Docker）完成，
+# 因此这里用 GitHub 托管的 macos runner，构建逻辑与 CNB 路径完全一致：
+# 都调用 distro/ios/ 下的脚本。
+#
+# 触发：
+#   1. Actions 页面手动触发（可指定 tag/commit）
+#   2. 推送 v* 标签时自动构建（仓库镜像到 GitHub 后生效）
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '要构建的 tag 或 commit（留空则用当前分支）'
+        required: false
+      qt_version:
+        description: 'Qt 版本（需与仓库 Qt 线一致）'
+        required: false
+        default: '6.10.3'
+      publish_tag:
+        description: '可选：把产物上传到该 CNB Release 标签（如 v0.5.30），需配置 CNB_TOKEN / CNB_REPO_SLUG'
+        required: false
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      QT_VERSION: ${{ inputs.qt_version || '6.10.3' }}
+      IOS_MIN_VERSION: '16.0'
+      # install-qt-action 会安装到 <dir>/Qt/<version>/<arch>
+      QT_INSTALL_DIR: ${{ github.workspace }}/../QtDevice
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          # 固定到已知可用的 Xcode，避免 runner 镜像升级带来的工具链漂移
+          if [[ -d /Applications/Xcode_16.4.app ]]; then
+            sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install Qt for iOS
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          target: ios
+          arch: ios
+          # qtwebview 对应 QML 里的 QtWebView，qt5compat 对应 Qt5Compat.GraphicalEffects
+          modules: 'qtmultimedia qt5compat qtshadertools qtimageformats qtwebview qtwebsockets'
+          dir: ${{ env.QT_INSTALL_DIR }}
+          cache: true
+          set-env: false
+
+      - name: Restore iOS static dependencies
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/freekill-ios-deps/prefix
+          key: ios-deps-${{ env.QT_VERSION }}-${{ hashFiles('distro/ios/sources.json', 'distro/ios/build-deps.sh', 'distro/ios/fetch-deps.py') }}
+
+      - name: Build iOS static dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: bash distro/ios/build-deps.sh "$RUNNER_TEMP/freekill-ios-deps" 2>&1 | tee deps.log
+
+      - name: Save iOS static dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/freekill-ios-deps/prefix
+          key: ios-deps-${{ env.QT_VERSION }}-${{ hashFiles('distro/ios/sources.json', 'distro/ios/build-deps.sh', 'distro/ios/fetch-deps.py') }}
+
+      - name: Build app and package unsigned IPA
+        env:
+          QT_IOS_ROOT: ${{ env.QT_INSTALL_DIR }}/Qt/${{ env.QT_VERSION }}/ios
+          QT_HOST_PATH: ${{ env.QT_INSTALL_DIR }}/Qt/${{ env.QT_VERSION }}/macos
+          FK_IOS_DEPS: ${{ runner.temp }}/freekill-ios-deps/prefix
+        run: |
+          set -euo pipefail
+          # 旧版安装器把宿主套件放在 clang_64
+          if [ ! -x "$QT_HOST_PATH/bin/qsb" ]; then
+            export QT_HOST_PATH="$QT_INSTALL_DIR/Qt/$QT_VERSION/clang_64"
+          fi
+          bash distro/ios/ci-build.sh 2>&1 | tee build.log
+
+      - name: Publish to CNB release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_tag != '' }}
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO_SLUG: ${{ secrets.CNB_REPO_SLUG }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CNB_TOKEN:-}" ] || [ -z "${CNB_REPO_SLUG:-}" ]; then
+            echo '[!] 未配置 CNB_TOKEN / CNB_REPO_SLUG，跳过上传'
+            exit 0
+          fi
+          # Release 需已存在；描述与其它平台一致，由 distro/cnb/release-desc.sh 生成
+          RELEASE_TAG="${{ inputs.publish_tag }}" sh distro/cnb/release-desc.sh
+          python3 distro/ios/publish-asset.py \
+            dist-ios/FreeEngine-*-ios-arm64.ipa \
+            dist-ios/build-report.json \
+            --tag "${{ inputs.publish_tag }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeEngine-iOS-unsigned
+          path: |
+            dist-ios/*.ipa
+            dist-ios/build-report.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeEngine-iOS-logs
+          path: |
+            build.log
+            deps.log
+            build-ios/CMakeCache.txt
+            build-ios/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: warn
+          retention-days: 14

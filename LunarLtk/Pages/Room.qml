@@ -135,7 +135,8 @@ RoomBase {
       MetroButton {
         id: undoBtn
         //把整个房间状态回溯到上一次操作之前
-        text: Lua.tr("Undo Step") + (roomScene.undoLabel ? "（" + roomScene.undoLabel + "）" : "")
+        // text: Lua.tr("Undo Step") + (roomScene.undoLabel ? "（" + roomScene.undoLabel + "）" : "")
+        text: Lua.tr("Undo Step")
         textFont.pixelSize: 28
         enabled: !Config.observing && !Config.replaying && roomScene.undoAvailable
         visible: !Config.observing && !Config.replaying && roomScene.undoEnabled

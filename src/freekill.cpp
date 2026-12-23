@@ -38,6 +38,11 @@ using namespace fkShell;
 #include <QTextStream>
 #include <QSysInfo>
 
+#ifdef Q_OS_IOS
+#include <cstdio>
+#include "runtime.h"
+#endif
+
 #if defined(Q_OS_ANDROID)
 static bool copyPath(const QString &srcFilePath, const QString &tgtFilePath) {
   QFileInfo srcFileInfo(srcFilePath);
@@ -282,6 +287,15 @@ RET:
 
 // FreeKill 的程序主入口。整个程序就是从这里开始执行的。
 int freekill_main(int argc, char *argv[]) {
+#ifdef Q_OS_IOS
+  // iOS：必须在安装日志处理器、打开任何相对路径文件之前把随包资源铺到沙盒并切目录。
+  QString iosError;
+  if (!prepareIosData(&iosError)) {
+    std::fprintf(stderr, "FreeKill iOS startup failed: %s\n",
+                 qPrintable(iosError));
+    return 1;
+  }
+#endif
   // 初始化一下各种杂项信息
   QThread::currentThread()->setObjectName("Main");
 
@@ -372,6 +386,15 @@ int freekill_main(int argc, char *argv[]) {
   QtWebView::initialize();
 #endif
   app = new QApplication(argc, argv);
+#ifdef Q_OS_IOS
+  // QIOSIntegration 会在构造 QApplication 时把 cwd 切回只读的 App Bundle，
+  // 必须在任何资源/数据库访问之前恢复可写目录。
+  if (!prepareIosData(&iosError)) {
+    std::fprintf(stderr, "FreeKill iOS data directory restore failed: %s\n",
+                 qPrintable(iosError));
+    return 1;
+  }
+#endif
   app->connect(app, &QCoreApplication::aboutToQuit, cleanUpGlobalStates);
 #ifdef DESKTOP_BUILD
   ((QApplication *)app)->setWindowIcon(QIcon("image/icon.png"));
@@ -462,6 +485,11 @@ int freekill_main(int argc, char *argv[]) {
 
   SHOW_SPLASH_MSG("Loading qml files...");
   engine = new QQmlApplicationEngine;
+#ifdef Q_OS_IOS
+  // Qt 6.8 的 list<var> 元素就地修改不会通知 delegate，用 URL 拦截器兼容；
+  // 不修改扩展包原文件，避免破坏服务端的包哈希校验。
+  installIosMarkRefresh(engine);
+#endif
 
 #ifndef Q_OS_ANDROID
   QQuickStyle::setStyle("Material");
@@ -535,7 +563,9 @@ int freekill_main(int argc, char *argv[]) {
   engine->rootContext()->setContextProperty("Debugging", debugging);
 
   QString system;
-#if defined(Q_OS_ANDROID)
+#if defined(Q_OS_IOS)
+  system = QStringLiteral("iOS");
+#elif defined(Q_OS_ANDROID)
   system = QStringLiteral("Android");
 #elif defined(Q_OS_WIN32)
   system = QStringLiteral("Win");

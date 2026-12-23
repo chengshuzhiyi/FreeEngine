@@ -1319,10 +1319,18 @@ function Room:askToChooseGeneral(player, params)
   req:setData(player, data)
   req:setDefaultReply(player, defaultChoice)
   local choices = req:getResult(player)
-  if not self:getSettings("enableFreeAssign") and
+
+  local count = #generals
+  for i = 1, count do
+    table.insertTable(generals, Fk:getSameGenerals(generals[i]))
+  end
+  if
+    type(choices) ~= "table" and
+    not self:getSettings("enableFreeAssign") and
     table.find(choices, function (choice)
-      return not Fk:canUseGeneral(choice)
-    end) then
+      return not table.contains(generals, choice)
+    end)
+  then
     choices = defaultChoice
   end
   if #choices == 1 then return choices[1] end
@@ -1376,6 +1384,8 @@ function Room:askToChooseIniticalGeneral(player, params)
   local generals = params.generals or self:getNGenerals(generalNum)
   local req = Request:new(targets, "CustomDialog")
   local defaultReply = {}
+
+  local availableGeneralsMap = {}
   for i, pl in ipairs(targets) do
     local arg
     if params.generals then
@@ -1414,6 +1424,7 @@ function Room:askToChooseIniticalGeneral(player, params)
 
     end
 
+    availableGeneralsMap[pl] = arg
     local dat = {
       component = {
         name = "ChooseInitialGeneralBox",
@@ -1462,10 +1473,18 @@ function Room:askToChooseIniticalGeneral(player, params)
   for _, pl in ipairs(targets) do
     local result = req:getResult(pl)
     local g_data = string.split(result[1], ",")
-    if not self:getSettings("enableFreeAssign") and
-      table.find(g_data, function (g)
-        return not Fk:canUseGeneral(g)
-      end) then
+
+    local currentPool = availableGeneralsMap[pl]
+    local count = #currentPool
+    for i = 1, count do
+      table.insertTable(currentPool, Fk:getSameGenerals(currentPool[i]))
+    end
+    if
+      not self:getSettings("enableFreeAssign") and
+      table.find(g_data, function (choice)
+        return not table.contains(currentPool, choice)
+      end)
+    then
       g_data = string.split(defaultReply[pl][1], ",")
     end
     local extra_data = string.split(result[2], ",")

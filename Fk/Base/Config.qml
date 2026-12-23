@@ -40,6 +40,7 @@ QtObject {
   property bool noSelfNullification
   property bool banChangeSkin
   property bool letSkinPause
+  property bool reduceMjsEffects: false
   property bool hideAllTitles: false
   // property list<string> disabledGenerals: []
   // property list<var> disableGeneralSchemes: []
@@ -144,6 +145,8 @@ QtObject {
 
   property bool firstRun: true
   property bool lobbyPackTipShown: false
+  // 通过“管理版本”装过的附件（tag/algo/hash/size/at），用于识别同版本重发附件
+  property var installedUpdate: ({})
 
   // Player property of client
   property string serverAddr
@@ -275,12 +278,14 @@ QtObject {
     noSelfNullification = conf.noSelfNullification ?? false;
     banChangeSkin = conf.banChangeSkin ?? false;
     letSkinPause = conf.letSkinPause ?? false;
+    reduceMjsEffects = conf.reduceMjsEffects ?? false;
     hideAllTitles = conf.hideAllTitles ?? false;
     preferredTimeout = conf.preferredTimeout ?? 15;
     enableSuperDrag = conf.enableSuperDrag ?? false;
     hideScreenName = conf.hideScreenName ?? false;
     firstRun = conf.firstRun ?? true;
     lobbyPackTipShown = conf.lobbyPackTipShown ?? false;
+    installedUpdate = conf.installedUpdate ?? {};
     // disabledGenerals = conf.disabledGenerals ?? [];
     // disableGeneralSchemes = conf.disableGeneralSchemes ?? [ disabledGenerals ];
     // disableSchemeIdx = conf.disableSchemeIdx ?? 0;
@@ -335,6 +340,7 @@ QtObject {
     conf.noSelfNullification = noSelfNullification;
     conf.banChangeSkin = banChangeSkin;
     conf.letSkinPause = letSkinPause;
+    conf.reduceMjsEffects = reduceMjsEffects;
     conf.hideAllTitles = hideAllTitles;
     conf.preferredTimeout = preferredTimeout;
     conf.enableSuperDrag = enableSuperDrag;
@@ -343,6 +349,7 @@ QtObject {
     delete conf.ownedTitles;
     conf.firstRun = firstRun;
     conf.lobbyPackTipShown = lobbyPackTipShown;
+    conf.installedUpdate = installedUpdate;
     // conf.disabledGenerals = disabledGenerals;
     // conf.disableGeneralSchemes = disableGeneralSchemes;
     // conf.disableSchemeIdx = disableSchemeIdx;
