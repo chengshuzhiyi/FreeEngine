@@ -72,6 +72,18 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      # 早期 tag（如 v0.5.30 之前的提交）还没有 iOS 适配代码，
+      # 在这里直接给出可读原因，避免到编译步骤才报 "ci-build.sh: No such file or directory"
+      - name: Verify iOS build scripts
+        run: |
+          set -euo pipefail
+          if [ ! -f distro/ios/ci-build.sh ]; then
+            echo "[x] 当前提交 $(git rev-parse --short HEAD) ($(git describe --tags --always)) 不包含 iOS 构建脚本 distro/ios/ci-build.sh。" >&2
+            echo "    iOS 适配从提交 a17c1bb 开始才存在；请检查 ref / tag 是否指向旧提交。" >&2
+            echo "    如果 ref 留空而由 tag 触发，需要把该 tag 指向包含 iOS 适配的提交，或手动指定 ref=master。" >&2
+            exit 1
+          fi
+
       # 先触发 CNB：让 Linux/Android 构建与本地的 iOS 构建并行，节省总时长。
       # 触发失败（令牌缺权限等）不阻断 iOS 构建，由后续的等待步骤兜底报错。
       - name: Trigger CNB release pipeline
@@ -205,6 +217,7 @@ jobs:
       - name: Checkout scripts
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
 
       - name: Download artifact
