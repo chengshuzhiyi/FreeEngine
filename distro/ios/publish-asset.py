@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -35,8 +36,12 @@ def request(url, data=None, method=None, auth=True):
         body = data
         headers["Content-Type"] = "application/octet-stream"
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=300) as response:
-        payload = response.read()
+    try:
+        with urllib.request.urlopen(req, timeout=300) as response:
+            payload = response.read()
+    except urllib.error.HTTPError as error:
+        detail = error.read()[:400].decode("utf-8", "replace")
+        raise RuntimeError(f"{method or 'GET'} {url} -> HTTP {error.code} {detail}") from None
     return json.loads(payload) if payload else {}
 
 
@@ -61,10 +66,16 @@ def main() -> int:
         return 0
 
     if args.tag:
-        info = request(f"{API}/{REPO}/-/releases/tags/{urllib.parse.quote(args.tag)}")
+        try:
+            info = request(f"{API}/{REPO}/-/releases/tags/{urllib.parse.quote(args.tag)}")
+        except RuntimeError as error:
+            print(f"[x] 读取 Release 失败：{error}", file=sys.stderr)
+            print("    Release 必须先存在：先在 CNB 跑一次发布流水线（tag_push / 手动重建），"
+                  "或在 CNB 网页上为该标签创建 Release", file=sys.stderr)
+            return 1
         release_id = info.get("id")
         if not release_id:
-            print(f"[x] 未取到 Release {args.tag} 的 id", file=sys.stderr)
+            print(f"[x] Release {args.tag} 不存在或返回中没有 id", file=sys.stderr)
             return 1
         for name in args.files:
             path = Path(name)

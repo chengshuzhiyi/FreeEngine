@@ -186,6 +186,27 @@ Linux 容器（Docker）里无法完成，因此**不能放进 `docker.image` �
 同时支持 iPhone 与 iPad（横屏全屏）。运行期资源从 App Bundle 铺到
 `Documents/FreeKill` 并切换工作目录，`packages/` 已存在时不覆盖，因此覆盖安装保留扩展包与录像。
 
+### 把 iOS 产物挂到 CNB Release（可选）
+
+GitHub 侧构建完成后，可以复用 `distro/ios/publish-asset.py` 把 IPA 追加到 CNB 同名 Release：
+
+1. CNB 创建访问令牌：右上角头像 → 个人设置 → 访问令牌（`https://cnb.cool/profile/token/create`），
+   授权范围选到本仓库并勾选 Release / 制品的写入权限；令牌只明文显示一次。
+2. GitHub 仓库 Settings → Secrets and variables → Actions 添加两个 secret：
+   `CNB_TOKEN`（上一步令牌）、`CNB_REPO_SLUG`（形如 `chenshuzhiyi/fox/FreeEngine`）。
+3. 触发 iOS workflow 时把 `publish_tag` 填成目标标签（如 `v0.5.30`）。
+
+前提：**该标签的 Release 必须已存在**，本步骤只追加附件，不创建 Release。
+通常是先在 CNB 推 tag 让 `tag_push` 流水线创建 Release，再跑 iOS 构建。
+
+自检令牌与 slug 是否正确：
+
+```sh
+curl -sS -H "Authorization: Bearer $CNB_TOKEN" \
+  -H "Accept: application/vnd.cnb.api+json" \
+  "https://api.cnb.cool/$CNB_REPO_SLUG/-/releases?page=1&page_size=1"
+```
+
 ## 依赖来源
 
 | 依赖 | 地址 |

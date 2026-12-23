@@ -103,6 +103,19 @@ jobs:
           fi
           bash distro/ios/ci-build.sh 2>&1 | tee build.log
 
+      # 先留档再上传，避免 Release 上传失败导致产物丢失
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeEngine-iOS-unsigned
+          path: |
+            dist-ios/*.ipa
+            dist-ios/build-report.json
+          if-no-files-found: error
+          retention-days: 14
+
+      # 挂到 CNB 同一个 Release。前提：该 tag 的 Release 已存在
+      # （由 CNB 的 tag_push / 手动重建流水线创建），本步骤只追加附件。
       - name: Publish to CNB release
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_tag != '' }}
         env:
@@ -114,22 +127,10 @@ jobs:
             echo '[!] 未配置 CNB_TOKEN / CNB_REPO_SLUG，跳过上传'
             exit 0
           fi
-          # Release 需已存在；描述与其它平台一致，由 distro/cnb/release-desc.sh 生成
-          RELEASE_TAG="${{ inputs.publish_tag }}" sh distro/cnb/release-desc.sh
           python3 distro/ios/publish-asset.py \
             dist-ios/FreeEngine-*-ios-arm64.ipa \
             dist-ios/build-report.json \
             --tag "${{ inputs.publish_tag }}"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: FreeEngine-iOS-unsigned
-          path: |
-            dist-ios/*.ipa
-            dist-ios/build-report.json
-          if-no-files-found: error
-          retention-days: 14
 
       - name: Upload diagnostics on failure
         if: failure()
