@@ -86,3 +86,13 @@ qt_add_ios_ffmpeg_libraries(FreeKill)
 set_source_files_properties("${PROJECT_SOURCE_DIR}/image/icon.png" PROPERTIES
   MACOSX_PACKAGE_LOCATION ".")
 target_sources(FreeKill PRIVATE "${PROJECT_SOURCE_DIR}/image/icon.png")
+
+# AppIcon 资源目录由 distro/ios/build-ios.sh 从 image/icon.png 生成，
+# 交由 Xcode 的 actool 编译成 Assets.car；这是 iOS 13+ 显示桌面图标的正规方式。
+if (DEFINED FK_IOS_ASSET_CATALOG AND EXISTS "${FK_IOS_ASSET_CATALOG}")
+  target_sources(FreeKill PRIVATE "${FK_IOS_ASSET_CATALOG}")
+  set_source_files_properties("${FK_IOS_ASSET_CATALOG}" PROPERTIES
+    MACOSX_PACKAGE_LOCATION "Resources")
+  set_target_properties(FreeKill PROPERTIES
+    XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon")
+endif()

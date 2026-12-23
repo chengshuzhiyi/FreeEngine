@@ -180,12 +180,26 @@ Linux 容器（Docker）里无法完成，因此**不能放进 `docker.image` �
 | Xcode | 16.4 及以上，需含 iOS SDK |
 | swig | 生成 `src/swig/freekill-wrap.cxx`（`brew install swig`）；GitHub workflow 自动安装 |
 | Python 3.8+ | Xcode Command Line Tools 自带；用于依赖下载校验、资源铺设、IPA 校验与附件上传 |
-| Qt 6.10.3 | `ios` 与 `macos`（宿主工具 `qsb`/`lrelease`）两套；GUI 模块 `qtmultimedia qt5compat qtshadertools qtimageformats qtwebview qtwebsockets` |
+| Qt 6.10.3 | `ios` 与 `macos`（宿主工具 `qsb`/`lrelease`）两套；GUI 模块 `qtmultimedia qt5compat qtshadertools qtimageformats qtwebview` |
 | 静态依赖 | 首次构建由 `build-deps.sh` 生成到 `$HOME/freekill-ios-deps/prefix`，可跨次复用 |
 
 产物 `FreeEngine-<tag>-ios-arm64.ipa` 未签名，由侧载工具重签后安装；真机部署目标 16.0，
 同时支持 iPhone 与 iPad（横屏全屏）。运行期资源从 App Bundle 铺到
 `Documents/FreeKill` 并切换工作目录，`packages/` 已存在时不覆盖，因此覆盖安装保留扩展包与录像。
+
+### iOS 版及自签助手压缩包
+
+发布时除了独立的 `FreeEngine-<tag>-ios-arm64.ipa`，`publish` job 还会额外打一个
+`FreeEngine-<tag>-ios版及自签助手.zip`（同时作为 Actions Artifact
+`FreeEngine-iOS-release-bundle` 与 Release 附件，失败时不阻断 IPA 发布）：
+
+- 内置当前版本的 `安装包/FreeEngine-<tag>-ios-arm64.ipa`；
+- 内置固定版本 iloader v2.4.5（SHA-256 校验）和 `双击一键启动.bat` /
+  `双击清理本机登录痕迹.bat` / `bin/launch.ps1` / 使用说明；
+- 用户解压后双击启动脚本即可：自动配置中文 iloader、检测 WebView2 / 苹果 USB 驱动 / 代理、
+  高亮选中自带 IPA；若删除了自带 IPA，也会自动从官方 Release 获取最新版；
+- 模板在 `distro/ios/selfsign/windows/`，改动后下次发布生效。
+
 
 ### 把 iOS 产物挂到 CNB Release（可选）
 

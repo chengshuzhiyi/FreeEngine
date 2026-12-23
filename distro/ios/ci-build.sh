@@ -77,11 +77,8 @@ OUT_IPA="$DIST/FreeEngine-${PUBLISH_TAG}-ios-arm64.ipa"
 cp "$IPA" "$OUT_IPA"
 echo "[+] 产物：$OUT_IPA"
 
-# 附加构建报告，便于排查"哪台机器、哪个提交、哪些二进制"
+# 只把 IPA 作为发布附件
 ATTACH=("$OUT_IPA")
-if [ -f "$DIST/build-report.json" ]; then
-  ATTACH+=("$DIST/build-report.json")
-fi
 
 if [ "${CREATE_RELEASE:-true}" = "false" ]; then
   if [ -n "${CNB_COMMIT:-}" ]; then

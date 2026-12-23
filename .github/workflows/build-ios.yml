@@ -239,14 +239,42 @@ jobs:
           name: FreeEngine-iOS-unsigned
           path: dist-ios
 
+      # 额外打一个「iOS 版及自签助手」压缩包：IPA 已内置在 安装包/ 下，
+      # 用户解压后双击一键启动脚本即可自签安装，无需再单独下载 IPA。
+      # 失败不阻断 IPA 发布：没有压缩包时仍保留独立 IPA 附件。
+      - name: Build iOS release bundle (IPA + self-sign helper)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python3 distro/ios/download-iloader.py "$RUNNER_TEMP/iloader.exe"
+          python3 distro/ios/build-ios-release-bundle.py \
+            --ipa dist-ios/FreeEngine-*-ios-arm64.ipa \
+            --iloader "$RUNNER_TEMP/iloader.exe" \
+            --version "$PUBLISH_TAG" \
+            --output "dist-ios/FreeEngine-${PUBLISH_TAG}-ios版及自签助手.zip"
+
+      - name: Upload release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeEngine-iOS-release-bundle
+          path: dist-ios/FreeEngine-*-ios版及自签助手.zip
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Wait for CNB release
         run: |
           python3 distro/ios/wait-release.py "$PUBLISH_TAG" \
             --timeout "${{ inputs.release_timeout || 5400 }}"
 
-      - name: Upload IPA to CNB release
+      - name: Upload IPA and release bundle to CNB release
         run: |
-          python3 distro/ios/publish-asset.py \
-            dist-ios/*.ipa \
-            dist-ios/build-report.json \
-            --tag "$PUBLISH_TAG"
+          set -euo pipefail
+          # Release 上传 FreeEngine-<tag>-ios-arm64.ipa 与 ios版及自签助手.zip
+          ASSETS=(dist-ios/FreeEngine-*-ios-arm64.ipa)
+          BUNDLE_ZIP="dist-ios/FreeEngine-${PUBLISH_TAG}-ios版及自签助手.zip"
+          if [ -f "$BUNDLE_ZIP" ]; then
+            ASSETS+=("$BUNDLE_ZIP")
+          else
+            echo '[!] 未生成 iOS 版及自签助手压缩包，本次仅上传 IPA'
+          fi
+          python3 distro/ios/publish-asset.py "${ASSETS[@]}" --tag "$PUBLISH_TAG"

@@ -38,6 +38,15 @@ command -v swig >/dev/null 2>&1 || {
   echo '[x] 缺少 swig（macOS 上可用 brew install swig 安装）' >&2
   exit 1
 }
+# 用 sips 从仓库 image/icon.png 生成 iOS AppIcon 资源目录
+command -v sips >/dev/null 2>&1 || {
+  echo '[x] 缺少 sips（macOS 系统自带，用于生成 AppIcon 图标）' >&2
+  exit 1
+}
+[ -f "$SRC/image/icon.png" ] || {
+  echo "[x] 找不到应用图标：$SRC/image/icon.png" >&2
+  exit 1
+}
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)' || {
   echo '[x] 需要 Python 3.8 及以上（当前：'"$(python3 -V 2>&1)"'）' >&2
   exit 1
@@ -79,13 +88,36 @@ fi
 
 # 静态 Qt 的 QML 插件由引导文件的 import 驱动链接，必须按当前源码重新生成
 BOOTSTRAP="$BUILD_DIR/generated/ImportBootstrap.qml"
-echo '[1/4] 生成 QML 插件引导'
+echo '[1/4] 生成 QML 插件引导与 AppIcon 资源目录'
 BOOTSTRAP_ARGS=("$SRC" -o "$BOOTSTRAP")
 if [ "$HAS_WEBVIEW" -eq 0 ]; then
   # 套件没有 WebView 时不能把 QtWebView 写进引导文件，否则插件扫描/链接阶段会找不到模块
   BOOTSTRAP_ARGS+=(--exclude QtWebView)
 fi
 python3 "$SCRIPT_DIR/gen-import-bootstrap.py" "${BOOTSTRAP_ARGS[@]}"
+
+# iOS 13+ 需要 Asset Catalog 才能可靠显示桌面图标：从仓库 image/icon.png 生成 1024 图标，
+# 交给 Xcode 的 actool 编译成 Assets.car（Xcode 14+ 只需一张 1024x1024）
+ASSETS_CATALOG="$BUILD_DIR/generated/Assets.xcassets"
+APPICON_SET="$ASSETS_CATALOG/AppIcon.appiconset"
+mkdir -p "$APPICON_SET"
+sips -z 1024 1024 "$SRC/image/icon.png" --out "$APPICON_SET/AppIcon1024x1024.png" >/dev/null
+cat > "$APPICON_SET/Contents.json" <<'JSON'
+{
+  "images": [
+    {
+      "filename": "AppIcon1024x1024.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "size": "1024x1024"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
+JSON
 
 echo '[2/4] CMake 配置（Xcode / iphoneos / arm64）'
 cmake -S "$SRC" -B "$BUILD_DIR" -G Xcode \
@@ -94,6 +126,7 @@ cmake -S "$SRC" -B "$BUILD_DIR" -G Xcode \
   "-DQT_HOST_PATH=$QT_HOST_PATH" \
   "-DFK_IOS_DEPS=$FK_IOS_DEPS" \
   "-DFK_IOS_QML_BOOTSTRAP=$BOOTSTRAP" \
+  "-DFK_IOS_ASSET_CATALOG=$ASSETS_CATALOG" \
   "-DREQUIRED_QT_VERSION=$QT_VERSION" \
   -DCMAKE_OSX_SYSROOT=iphoneos \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \
