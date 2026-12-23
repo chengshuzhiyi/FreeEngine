@@ -1,12 +1,19 @@
 name: Build FreeEngine for iOS
 
-# iOS 编译必须有 macOS + Xcode，无法用 Linux 容器（Docker）完成，
-# 因此这里用 GitHub 托管的 macos runner，构建逻辑与 CNB 路径完全一致：
-# 都调用 distro/ios/ 下的脚本。
+# 一站式 iOS 发布流程（全部在 GitHub 侧驱动，无需自有 Mac）：
+#   1. 可选：调 CNB OpenAPI 触发 Linux/Android 发布流水线（它会创建同名 Release）
+#   2. 在 GitHub 托管的 macos runner 上编译 iOS 并打出未签名 IPA
+#   3. 等待 CNB 上的 Release 就绪，把 IPA 挂成附件
 #
-# 触发：
-#   1. Actions 页面手动触发（可指定 tag/commit）
-#   2. 推送 v* 标签时自动构建（仓库镜像到 GitHub 后生效）
+# iOS 必须 macOS + Xcode，无法放进 CNB 的 Linux 容器，因此构建在这里做；
+# 构建脚本与 CNB 路径完全共用 distro/ios/*。
+#
+# 触发：手动（Actions → Run workflow）或推送 v* 标签。普通提交不会触发。
+# 推 tag 时不会重复触发 CNB：CNB 自己的 tag_push 流水线会创建 Release，这里只等待并上传。
+#
+# 需要配置的仓库 Secret：
+#   CNB_TOKEN       CNB 访问令牌（需 repo-cnb-trigger:rw 与 Release/附件写权限）
+#   CNB_REPO_SLUG   CNB 仓库路径，如 chenshuzhiyi/fox/FreeEngine
 
 on:
   workflow_dispatch:
@@ -19,8 +26,24 @@ on:
         required: false
         default: '6.10.3'
       publish_tag:
-        description: '可选：把产物上传到该 CNB Release 标签（如 v0.5.30），需配置 CNB_TOKEN / CNB_REPO_SLUG'
+        description: '发布标签（如 v0.5.30）。填写后会把产物上传到该 CNB Release'
         required: false
+      trigger_cnb:
+        description: '是否顺带触发 CNB 的 Linux/Android 发布流水线'
+        type: boolean
+        default: true
+      cnb_targets:
+        description: 'CNB 构建目标（BUILD_TARGETS）'
+        required: false
+        default: 'linux,android'
+      cnb_branch:
+        description: 'CNB 流水线使用的分支'
+        required: false
+        default: 'master'
+      release_timeout:
+        description: '等待 CNB Release 出现的最长秒数'
+        required: false
+        default: '5400'
   push:
     tags:
       - 'v*'
@@ -48,6 +71,45 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
           submodules: recursive
           persist-credentials: false
+
+      # 先触发 CNB：让 Linux/Android 构建与本地的 iOS 构建并行，节省总时长。
+      # 触发失败（令牌缺权限等）不阻断 iOS 构建，由后续的等待步骤兜底报错。
+      - name: Trigger CNB release pipeline
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_tag != '' && inputs.trigger_cnb }}
+        continue-on-error: true
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO_SLUG: ${{ secrets.CNB_REPO_SLUG }}
+          RELEASE_TAG_IN: ${{ inputs.publish_tag }}
+          CNB_TARGETS: ${{ inputs.cnb_targets || 'linux,android' }}
+          CNB_BRANCH_IN: ${{ inputs.cnb_branch || 'master' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CNB_TOKEN:-}" ] || [ -z "${CNB_REPO_SLUG:-}" ]; then
+            echo '[!] 未配置 CNB_TOKEN / CNB_REPO_SLUG，跳过触发 CNB 构建'
+            exit 0
+          fi
+          API="${CNB_API_ENDPOINT:-https://api.cnb.cool}"
+          API="${API%/}"
+          BODY=$(python3 - <<'PY'
+          import json, os
+          print(json.dumps({
+              "branch": os.environ.get("CNB_BRANCH_IN", "master"),
+              "event": os.environ.get("CNB_EVENT_IN", "web_trigger_build_release"),
+              "env": {
+                  "RELEASE_TAG": os.environ["RELEASE_TAG_IN"],
+                  "BUILD_TARGETS": os.environ.get("CNB_TARGETS", "linux,android"),
+                  "CREATE_RELEASE": "true",
+              },
+          }, ensure_ascii=False))
+          PY
+          )
+          echo "[*] 触发 CNB：$BODY"
+          curl -sS -X POST \
+            -H "Authorization: Bearer $CNB_TOKEN" \
+            -H "Accept: application/vnd.cnb.api+json" \
+            -H "Content-Type: application/json" \
+            -d "$BODY" "$API/$CNB_REPO_SLUG/-/build/start"
 
       - name: Select Xcode
         run: |
@@ -114,24 +176,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 挂到 CNB 同一个 Release。前提：该 tag 的 Release 已存在
-      # （由 CNB 的 tag_push / 手动重建流水线创建），本步骤只追加附件。
-      - name: Publish to CNB release
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_tag != '' }}
-        env:
-          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
-          CNB_REPO_SLUG: ${{ secrets.CNB_REPO_SLUG }}
-        run: |
-          set -euo pipefail
-          if [ -z "${CNB_TOKEN:-}" ] || [ -z "${CNB_REPO_SLUG:-}" ]; then
-            echo '[!] 未配置 CNB_TOKEN / CNB_REPO_SLUG，跳过上传'
-            exit 0
-          fi
-          python3 distro/ios/publish-asset.py \
-            dist-ios/FreeEngine-*-ios-arm64.ipa \
-            dist-ios/build-report.json \
-            --tag "${{ inputs.publish_tag }}"
-
       - name: Upload diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -144,3 +188,39 @@ jobs:
             build-ios/CMakeFiles/CMakeConfigureLog.yaml
           if-no-files-found: warn
           retention-days: 14
+
+  # 独立的轻量 job：等 CNB 的 Release 建出来后追加 IPA 附件。
+  # 放在 ubuntu 上是因为它只需轮询 + 上传，不必占用 macOS 额度。
+  publish:
+    needs: ios
+    if: ${{ needs.ios.result == 'success' && (github.event_name == 'push' || inputs.publish_tag != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+      CNB_REPO_SLUG: ${{ secrets.CNB_REPO_SLUG }}
+      # 推 tag 时用 tag 名；手动触发时用输入的发布标签
+      PUBLISH_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.publish_tag }}
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: FreeEngine-iOS-unsigned
+          path: dist-ios
+
+      - name: Wait for CNB release
+        run: |
+          python3 distro/ios/wait-release.py "$PUBLISH_TAG" \
+            --timeout "${{ inputs.release_timeout || 5400 }}"
+
+      - name: Upload IPA to CNB release
+        run: |
+          python3 distro/ios/publish-asset.py \
+            dist-ios/*.ipa \
+            dist-ios/build-report.json \
+            --tag "$PUBLISH_TAG"
