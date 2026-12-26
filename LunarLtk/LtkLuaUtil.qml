@@ -223,12 +223,31 @@ QtObject {
     return _L.getVirtualEquipData(playerid, cid);
   }
 
+  readonly property var _skinCache: ({
+    names: {},
+    byName: {},
+    resolved: {}
+  })
+
+  function clearSkeletonCache() {
+    _skinCache.resolved = {};
+  }
+
   function getSkinNamesByGeneral(general) {
-    return _L.getSkinNamesByGeneral(general);
+    if (!general) return [];
+    if (general in _skinCache.names) return _skinCache.names[general];
+    const res = _L.getSkinNamesByGeneral(general) || [];
+    if (res.length > 0) _skinCache.names[general] = res;
+    return res;
   }
 
   function getSkinByName(general, name) {
-    return _L.getSkinByName(general, name);
+    if (!general || !name) return null;
+    const key = general + "\n" + name;
+    if (key in _skinCache.byName) return _skinCache.byName[key];
+    const res = _L.getSkinByName(general, name);
+    if (res) _skinCache.byName[key] = res;
+    return res;
   }
 
   function findMosts() {
@@ -585,7 +604,15 @@ QtObject {
 
   function resolveSkeletonSkin(skin) {
     if (!canPlaySkeleton(skin)) return;
-    const isRemoteFile = skin.path.startsWith("http://") || skin.path.startsWith("https://")
+    const isRemoteFile = skin.path.startsWith("http://") || skin.path.startsWith("https://");
+    const rev = SkinCache.version(skin);
+    const cacheKey = (typeof SkinCache.usePersistentCache === "function" && SkinCache.usePersistentCache())
+      ? `${skin.path}\n${skin.name || ""}\n${rev}\n${Config.reduceMjsEffects ? 1 : 0}`
+      : "";
+    if (cacheKey && (cacheKey in _skinCache.resolved)) {
+      return _skinCache.resolved[cacheKey];
+    }
+
     let path = (Cpp.path + "/" + skin.path + (skin.path.endsWith("/") ? "" : "/"));
     const extraData = skin.extra_data ?? {};
     const enabled = name => !(Config.reduceMjsEffects && /^hero_.+_Vx(Back|Front)\d*$/i.test(name));
@@ -611,15 +638,21 @@ QtObject {
     let pendingDirectory = "";
     if (isRemoteFile) {
       const dir = SkinCache.directory(skin);
-      const missing = SkinCache.missing(skin);
-      for (const file of missing) SkinCache.request(skin, file);
+      const missing = SkinCache.missing(skin, true);
+      for (const file of missing) {
+        const dest = dir + file;
+        // 已最终失败（如 404 或耗尽重试）的文件不再由预览层自动死循环重发
+        if (!SkinCache.lastFailures[dest]) {
+          SkinCache.request(skin, file);
+        }
+      }
       const ready = missing.length ? SkinCache.previousDirectory(skin) : dir;
       if (!ready) return;
       if (ready !== dir) pendingDirectory = dir;
       path = `${Cpp.path}/assets/${ready}`;
     }
 
-    return {
+    const resolved = {
       path: path,
       pendingDirectory: pendingDirectory,
       atlasBgFile: bg ? bg + ".atlas" : "",
@@ -672,7 +705,11 @@ QtObject {
       extraBody: extraBody,
       extraBg: extraBg,
       extraFront: extraFront,
+    };
+    if (cacheKey && !pendingDirectory) {
+      _skinCache.resolved[cacheKey] = resolved;
     }
+    return resolved;
   }
 
   // 将某一地址的资源根据地址hash值统一存放

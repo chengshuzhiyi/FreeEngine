@@ -16,11 +16,13 @@ Item {
     visible: false
   }
 
+  readonly property real oversample: Qt.platform.os === "android" ? 1.5 : 2.0
+
   SkinArea {
     id: skin
     visible: false
-    width: root.width * 2
-    height: root.height * 2
+    width: root.width * root.oversample
+    height: root.height * root.oversample
   }
 
   OpacityMask {

@@ -135,6 +135,50 @@ W.PageBase {
     property string gameMode: ""
     property int roomId: 0
     property bool hasCardIdAlignmentExtra: false
+    property var cardIdAlignmentPacks: []
+    property var cardIdAlignmentTriggerPacks: []
+    readonly property string reasonDescription: {
+      const mode = missingPackDialog.gameMode || "";
+      const modeLabel = PackSync.resolveGameModeName(mode) || mode;
+      switch (missingPackDialog.reason) {
+        case "start_game":
+          return PackSync.tr("PackSyncStartMissingDesc").arg(modeLabel);
+        case "observe":
+        case "observe_waiting":
+          return PackSync.tr("PackSyncObserveMissingDesc").arg(modeLabel);
+        case "observe_sync":
+          return PackSync.tr("PackSyncObserveSyncDesc").arg(modeLabel);
+        case "room_changed":
+          return PackSync.tr("PackSyncRoomChangedDesc").arg(modeLabel);
+        case "create_room":
+          return PackSync.tr("PackSyncCreateMissingDesc").arg(modeLabel);
+        case "select_mode":
+          return PackSync.tr("PackSyncModeMissingDesc").arg(modeLabel);
+        default:
+          return PackSync.tr("PackSyncReadyMissingDesc").arg(modeLabel);
+      }
+    }
+    readonly property string alignPackNames: {
+      const list = missingPackDialog.cardIdAlignmentPacks || [];
+      const names = [];
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        const title = PackSync.localizedLabel(e) || (e && e.name) || "";
+        if (title) names.push(title);
+      }
+      return names.join("、");
+    }
+    readonly property string triggerPackNames: {
+      const list = missingPackDialog.cardIdAlignmentTriggerPacks || [];
+      const names = [];
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        const title = PackSync.localizedLabel(e) || (e && e.name) || "";
+        if (title) names.push(title);
+      }
+      return names.join("、");
+    }
+    readonly property bool isCardPrereqMissing: (missingPackDialog.cardIdAlignmentPacks || []).length > 0
     readonly property bool allReadyOnDisk: {
       const _rev = PackSync.revision;
       if (!packs || packs.length === 0) return false;
@@ -184,9 +228,11 @@ W.PageBase {
 
             Text {
               Layout.fillWidth: true
-              text: missingPackDialog.reason === "observe_sync"
-                ? PackSync.tr("PackSyncRoomSyncTitle")
-                : PackSync.tr("PackSyncRoomMissingTitle")
+              text: missingPackDialog.isCardPrereqMissing
+                ? PackSync.tr("PackSyncCardPrereqMissingTitle")
+                : (missingPackDialog.reason === "observe_sync"
+                  ? PackSync.tr("PackSyncRoomSyncTitle")
+                  : PackSync.tr("PackSyncRoomMissingTitle"))
               font.pixelSize: 16
               font.bold: true
               color: "#1D1D1F"
@@ -224,35 +270,22 @@ W.PageBase {
             wrapMode: Text.WordWrap
             font.pixelSize: 13
             color: "#3F3F46"
-            text: {
-              const modeLabel = PackSync.resolveGameModeName(missingPackDialog.gameMode) || missingPackDialog.gameMode || "";
-              switch (missingPackDialog.reason) {
-                case "start_game":
-                  return PackSync.tr("PackSyncStartMissingDesc").arg(modeLabel);
-                case "observe":
-                case "observe_waiting":
-                  return PackSync.tr("PackSyncObserveMissingDesc").arg(modeLabel);
-                case "observe_sync":
-                  return PackSync.tr("PackSyncObserveSyncDesc").arg(modeLabel);
-                case "room_changed":
-                  return PackSync.tr("PackSyncRoomChangedDesc").arg(modeLabel);
-                case "create_room":
-                  return PackSync.tr("PackSyncCreateMissingDesc").arg(modeLabel);
-                case "select_mode":
-                  return PackSync.tr("PackSyncModeMissingDesc").arg(modeLabel);
-                default:
-                  return PackSync.tr("PackSyncReadyMissingDesc").arg(modeLabel);
-              }
-            }
+            text: missingPackDialog.isCardPrereqMissing
+              ? (missingPackDialog.triggerPackNames !== ""
+                ? PackSync.tr("PackSyncCardPrereqMissingDesc")
+                    .arg(missingPackDialog.triggerPackNames)
+                    .arg(missingPackDialog.alignPackNames)
+                : PackSync.tr("PackSyncCardIdConflictDesc"))
+              : missingPackDialog.reasonDescription
           }
 
           Text {
-            visible: missingPackDialog.hasCardIdAlignmentExtra
+            visible: missingPackDialog.isCardPrereqMissing
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             font.pixelSize: 12
             color: "#B45309"
-            text: PackSync.tr("PackSyncCardIdConflictDesc")
+            text: missingPackDialog.reasonDescription
           }
 
           ListView {
@@ -547,6 +580,11 @@ W.PageBase {
     missingPackDialog.gameMode = info.gameMode || "";
     missingPackDialog.reason = info.reason || "";
     missingPackDialog.hasCardIdAlignmentExtra = !!info.hasCardIdAlignmentExtra;
+    missingPackDialog.cardIdAlignmentPacks = (info && Array.isArray(info.cardIdAlignmentPacks))
+      ? info.cardIdAlignmentPacks : [];
+    missingPackDialog.cardIdAlignmentTriggerPacks =
+      (info && Array.isArray(info.cardIdAlignmentTriggerPacks))
+        ? info.cardIdAlignmentTriggerPacks : [];
     missingPackDialog.packs = packs;
     missingPackDialog.open();
   }

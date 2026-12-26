@@ -264,6 +264,8 @@ Item {
                 gameMode: gameMode,
                 packs: check.packs,
                 hasCardIdAlignmentExtra: check.hasCardIdAlignmentExtra,
+                cardIdAlignmentPacks: check.cardIdAlignmentPacks,
+                cardIdAlignmentTriggerPacks: check.cardIdAlignmentTriggerPacks,
               });
               return;
             }

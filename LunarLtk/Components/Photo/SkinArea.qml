@@ -19,14 +19,24 @@ Item {
     if (general && !skinName) return SkinBank.getGeneralPicture(general);
     return Ltk.getFullSkinPath(general, skinName);
   }
+  property int _skelRefreshTick: 0
   readonly property var skelData: {
+    const _r = _skelRefreshTick;
     if (!isSkeleton) {
       refreshSkelSkinTimer.stop();
       return undefined;
     }
     const data = Ltk.getSkeletonSkinData(general, skinName)
-    if (!data) refreshSkelSkinTimer.restart();
-    else refreshSkelSkinTimer.stop();
+    if (!data) {
+      const skin = Ltk.getSkinByName(general, skinName);
+      if (skin && SkinCache.hasPending(skin) && !SkinCache.hasFailed(skin)) {
+        refreshSkelSkinTimer.restart();
+      } else {
+        refreshSkelSkinTimer.stop();
+      }
+    } else {
+      refreshSkelSkinTimer.stop();
+    }
     return data
   }
   property bool hasDeputy: false //是否使用dual这个功能还是相信后人智慧吧
@@ -38,7 +48,17 @@ Item {
   Connections {
     target: SkinCache
     function onSkeletonReady(directory) {
-      if (root.skelData?.pendingDirectory === directory) root.skinNameChanged();
+      if (!root.isSkeleton) return;
+      if (root.skelData?.pendingDirectory === directory) {
+        root._skelRefreshTick++;
+        return;
+      }
+      if (!root.skelData) {
+        const skin = Ltk.getSkinByName(root.general, root.skinName);
+        if (skin && SkinCache.directory(skin) === directory) {
+          root._skelRefreshTick++;
+        }
+      }
     }
   }
 
@@ -49,7 +69,7 @@ Item {
     running: false
 
     onTriggered: {
-      root.skinNameChanged() // 手动刷新一下
+      root._skelRefreshTick++; // 强制重新解析骨骼缓存
     }
   }
 
@@ -249,8 +269,14 @@ Item {
         for (const s of skelHost._skeletonQueue) {
           if (s.ok) { anyOk = true; break }
         }
-        if (!anyOk)
+        if (!anyOk) {
+          const p = String(skelHost.skin?.path || "");
+          const idx = p.indexOf("/assets/");
+          if (idx >= 0) {
+            SkinCache.invalidateDirectory(p.slice(idx + 8));
+          }
           return
+        }
         skelHost._skeletonsStarted = true
         const queue = skelHost._skeletonQueue
         skelHost._skeletonQueue = []

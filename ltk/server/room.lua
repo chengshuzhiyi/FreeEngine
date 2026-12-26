@@ -3624,6 +3624,155 @@ function Room:askToChooseToMoveCardInBoard(player, params)
   end
 end
 
+---@class AskToChooseSkillsParams: AskToUseActiveSkillParams
+---@field skills string[] @ 可选的技能名
+---@field generals? string[] @ 武将名
+---@field min_num? integer @ 最小值，默认1
+---@field max_num? integer @ 最大值，默认1
+---@field skill_name string @ 发动技能名
+---@field prompt? string @ 提示信息
+---@field cancelable? boolean @ 能否点取消。默认不可
+---@field send_log? boolean @ 是否发送日志，默认发送
+---@field timeout? number @ 思考时间
+
+--- 询问选择技能（可显示一技能一武将对应关系）
+---@param player ServerPlayer @ 被询问的玩家
+---@param params AskToChooseSkillsParams @ 询问参数
+---@return string[] @ 返回选择的技能名列表
+function Room:askToChooseSkills(player, params)
+  local generals, skills, maxNum, minNum, skillName =
+    params.generals, params.skills, params.max_num or 1, params.min_num or 1, params.skill_name
+  if #skills == 0 then return {} end
+  local cancelable = params.cancelable or false
+  local prompt = params.prompt or ("#AskToChooseSkills:::" .. skillName .. ":" .. minNum .. ":" .. maxNum)
+  local room = player.room
+  local result = room:askToCustomDialog(player, {
+    skill_name = skillName,
+    timeout = params.timeout,
+    component = {
+      name = "ChooseSkillBox",
+      uri = "LunarLtk.Pages.Popups",
+      model = {
+        name = "ChooseSkillModel",
+        uri = "LunarLtk.Models.Popups",
+        prop = {
+          skills = skills,
+          min = minNum,
+          max = maxNum,
+          prompt = prompt,
+          generals = generals,
+          cancelable = cancelable,
+        }
+      },
+    },
+  })
+  if result == "" then
+    if cancelable then
+      result = {}
+    else
+      result = room:tableRandomPick(skills, minNum)
+    end
+  else
+    if table.find(result, function (s)
+      return not table.contains(skills, s)
+    end) then
+      result = room:tableRandomPick(skills, minNum)
+    end
+  end
+  if params.send_log == nil or params.send_log then
+    local skill_log = table.concat(table.map(result, function (s)
+      return Fk:translate(s)
+    end), " ")
+    room:sendLog{
+      type = "#Choice",
+      from = player.id,
+      arg = skill_log,
+      toast = true,
+    }
+  end
+  return result
+end
+
+---@class AskToChooseGeneralSkillsParams: AskToUseActiveSkillParams
+---@field generals string[] @ 武将名，如```{ "liubei", "luxun" }```
+---@field skills string[][] @ 显示在对应武将下的技能名，如```{ {"rende"}, {"lilanying", "qianxun"} }```
+---@field min_num integer @ 最小值
+---@field max_num integer @ 最大值
+---@field skill_name string @ 发动技能名
+---@field prompt? string @ 提示信息
+---@field cancelable? boolean @ 能否点取消，默认可以
+
+--- 询问选择武将技能（显示一武将多技能对应关系）
+---@param player ServerPlayer @ 被询问的玩家
+---@param params AskToChooseGeneralSkillsParams @ 询问参数
+---@return string[] @ 返回选择的技能名列表
+function Room:askToChooseGeneralSkills(player, params)
+  local generals, skills, maxNum, minNum, skillName =
+    params.generals, params.skills, params.max_num, params.min_num, params.skill_name
+  local cancelable = (params.cancelable == nil) and true or params.cancelable
+  local prompt = params.prompt or ("#AskToChooseSkills:::" .. skillName .. ":" .. minNum .. ":" .. maxNum)
+  local result = player.room:askToCustomDialog(player, {
+    skill_name = skillName,
+    component = {
+      name = "ChooseGeneralSkillsBox",
+      uri = "LunarLtk.Pages.Popups",
+      model = {
+        name = "ChooseGeneralSkillsModel",
+        uri = "LunarLtk.Models.Popups",
+        prop = {
+          cards = generals,
+          skills = skills,
+          min = minNum,
+          max = maxNum,
+          prompt = prompt,
+          cancelable = cancelable,
+        }
+      },
+    },
+  })
+  if result == "" then
+    if cancelable then
+      return {}
+    else
+      local ret, i = {}, 0 ---@type string[]
+      for _, gs in ipairs(skills) do
+        for _, s in ipairs(gs) do
+          table.insert(ret, s)
+          i = i + 1
+          if i >= minNum then
+            return ret
+          end
+        end
+      end
+      return ret
+    end
+  else
+    for _, r in ipairs(result) do
+      local find = false
+      for _, gs in ipairs(skills) do
+        if table.contains(gs, r) then
+          find = true
+          break
+        end
+      end
+      if not find then
+        local ret, i = {}, 0 ---@type string[]
+        for _, gs in ipairs(skills) do
+          for _, s in ipairs(gs) do
+            table.insert(ret, s)
+            i = i + 1
+            if i >= minNum then
+              return ret
+            end
+          end
+        end
+        return ret
+      end
+    end
+  end
+  return result
+end
+
 -- 杂项函数
 
 function Room:adjustSeats()

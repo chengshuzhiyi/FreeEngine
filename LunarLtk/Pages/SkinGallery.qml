@@ -36,14 +36,16 @@ Item {
 
   // ---- 响应式布局与平台适配 ----
   readonly property bool isAndroid: Qt.platform.os === "android"
-  readonly property real layerOversample: isAndroid ? 1.0 : 2.0
+  readonly property real layerOversample: isAndroid ? 1.5 : 2.0
   readonly property bool isNarrow: width < 740
+  property bool _galleryLoaded: false
   property bool mobileDetailOpen: false
   property bool fullPreviewOpen: false
   property bool generalsExpanded: false
   property bool errorDetailExpanded: false
 
   // ---- 筛选与数据状态 ----
+  property bool recentOnly: false         // 最近更新模式（按版本更新与最新收录倒序排列）
   property string typeFilter: "all"       // all | skel | video | gif | image
   property string statusFilter: "all"     // all | ready | pending | update | downloading | failed
   property var allSkins: []
@@ -58,6 +60,16 @@ Item {
   property int checkedRemoteCount: 0
   property int totalRemoteCount: 0
   readonly property bool isCheckingCache: checkedRemoteCount < totalRemoteCount
+
+  // ---- 网格皮肤按缓存顺序逐个挂载调度（避免同时解码多套骨骼导致卡顿） ----
+  property var mountedSkinKeys: ({})
+  property var mountQueue: []        // [{ key, index }]
+  property int mountTick: 0
+  property int mountEpoch: 0
+
+  onTypeFilterChanged: resetCardMounts()
+  onStatusFilterChanged: resetCardMounts()
+  onRecentOnlyChanged: resetCardMounts()
 
   // ---- 单皮肤 5 并发下载调度 ----
   readonly property int maxConcurrent: 5
@@ -86,10 +98,14 @@ Item {
 
   readonly property var filteredSkins: {
     const _d = dataTick;
-    const _s = statusTick;
+    if (statusFilter !== "all") {
+      const _s = statusTick;
+    } else if (recentOnly) {
+      const _c = isCheckingCache;
+    }
     const rawQuery = searchField.text.trim().toLowerCase();
     const terms = rawQuery ? rawQuery.split(/\s+/).filter(Boolean) : [];
-    return allSkins.filter(item => {
+    const list = allSkins.filter(item => {
       if (typeFilter !== "all" && item.kind !== typeFilter) return false;
       if (statusFilter !== "all") {
         // 检查中不归入待下载或其他确定状态
@@ -102,7 +118,29 @@ Item {
       }
       return true;
     });
+    if (recentOnly) {
+      return list.slice().sort((a, b) => {
+        const aUpd = a.state === "update" ? 1 : 0;
+        const bUpd = b.state === "update" ? 1 : 0;
+        if (aUpd !== bUpd) return bUpd - aUpd;
+        const aRev = (a.revision || 1) > 1 ? 1 : 0;
+        const bRev = (b.revision || 1) > 1 ? 1 : 0;
+        if (aRev !== bRev) return bRev - aRev;
+        const ordDiff = (b.order || 0) - (a.order || 0);
+        if (ordDiff !== 0) return ordDiff;
+        return kindPriority(b.kind) - kindPriority(a.kind);
+      });
+    }
+    return list;
   }
+
+  readonly property var updateCandidateSkins: {
+    const _d = dataTick;
+    const _s = statusTick;
+    return filteredSkins.filter(item => item.state === "update");
+  }
+
+  readonly property int updateCandidateCount: updateCandidateSkins.length
 
   readonly property var selectedItem: {
     const _d = dataTick;
@@ -324,8 +362,109 @@ Item {
     finish();
   }
 
+  // ---- 逐个顺序挂载网格皮肤（仅针对已缓存就绪的皮肤，按列表顺序一次挂载 1 个） ----
+  function resetCardMounts() {
+    skinMountTimer.stop();
+    mountQueue = [];
+    mountedSkinKeys = ({});
+    mountTick++;
+    Qt.callLater(function() {
+      if (gallery) gallery.mountEpoch++;
+    });
+  }
+
+  function requestCardMount(key, idx) {
+    if (!key || mountedSkinKeys[key]) return;
+    for (let i = 0; i < mountQueue.length; i++) {
+      if (mountQueue[i].key === key) {
+        mountQueue[i].index = idx;
+        return;
+      }
+    }
+    mountQueue.push({ key: key, index: idx });
+    mountQueue.sort((a, b) => a.index - b.index);
+    if (!skinMountTimer.running) {
+      skinMountTimer.start();
+      Qt.callLater(gallery.pumpCardMount);
+    }
+  }
+
+  function cancelCardMount(key) {
+    if (!key || mountQueue.length === 0) return;
+    for (let i = mountQueue.length - 1; i >= 0; i--) {
+      if (mountQueue[i].key === key) mountQueue.splice(i, 1);
+    }
+    if (mountQueue.length === 0) skinMountTimer.stop();
+  }
+
+  function pumpCardMount() {
+    if (!gallery || !gallery.visible) {
+      skinMountTimer.stop();
+      return;
+    }
+    while (mountQueue.length > 0) {
+      const next = mountQueue.shift();
+      if (!next || !next.key || mountedSkinKeys[next.key]) continue;
+      const item = skinByKey[next.key];
+      if (!item || item.state !== "ready") continue;
+      mountedSkinKeys[next.key] = true;
+      mountTick++;
+      break;
+    }
+    if (mountQueue.length === 0) {
+      skinMountTimer.stop();
+    }
+  }
+
   // ---- 读取 Fk.skin_packages 并两步去重（全部武将过翻译表走中文显示） ----
   function loadSkins() {
+    const pkgSig = Lua.fn(`function()
+      local gCount, sCount, maxOrd = 0, 0, 0
+      for _, group in pairs(Fk.skin_packages or {}) do
+        if type(group) == "table" then
+          gCount = gCount + 1
+          for _, skin in pairs(group) do
+            if type(skin) == "table" then
+              sCount = sCount + 1
+              local ord = tonumber(skin.order) or 0
+              if ord > maxOrd then maxOrd = ord end
+            end
+          end
+        end
+      end
+      return gCount .. ":" .. sCount .. ":" .. maxOrd
+    end`)() || "";
+
+    const cached = SkinCache.galleryCache;
+    if (cached && cached.signature === pkgSig && cached.allSkins && cached.allSkins.length > 0) {
+      allSkins = cached.allSkins;
+      skinByKey = cached.skinByKey;
+      totalRemoteCount = cached.totalRemoteCount;
+      let alreadyChecked = 0;
+      for (let i = 0; i < allSkins.length; i++) {
+        const it = allSkins[i];
+        if (!it.isRemote) continue;
+        // 非就绪项（待下载/有更新/下载中/失败）在二次打开时重新校验，避免其他页面下载完成后图鉴状态滞后
+        if (it.checked && it.state === "ready") {
+          alreadyChecked++;
+        } else {
+          it.checked = false;
+        }
+      }
+      checkedRemoteCount = alreadyChecked;
+      checkCursor = 0;
+      resetCardMounts();
+      dataTick++;
+      statusTick++;
+      if (allSkins.length > 0) {
+        selectSkinByKey(allSkins[0].key, false);
+      }
+      if (checkedRemoteCount < totalRemoteCount) {
+        cacheCheckTimer.start();
+      }
+      return;
+    }
+
     const rawEntries = Lua.fn(`function()
       local zh = (Fk.translations and Fk.translations["zh_CN"]) or {}
       local function tr(key)
@@ -467,6 +606,8 @@ Item {
           isSkel: rec.kind === "skel",
           isRemote: isRemote,
           canPlaySkel: canPlaySkel,
+          revision: rev,
+          order: Number(skin.order || 0),
           totalFiles: fileTotalCount(skin),
           actions: rec.kind === "skel" ? extractAvailableActions(skin) : [],
           skin: skin,
@@ -483,6 +624,9 @@ Item {
         };
         mergedMap[sig] = entry;
         mergedList.push(entry);
+      } else {
+        const ord = Number(skin.order || 0);
+        if (ord > entry.order) entry.order = ord;
       }
       if (!entry.generalMap[rec.generalId]) {
         entry.generalMap[rec.generalId] = rec.rawName;
@@ -529,6 +673,13 @@ Item {
     checkCursor = 0;
     checkedRemoteCount = 0;
     totalRemoteCount = remoteCount;
+    SkinCache.galleryCache = {
+      signature: pkgSig,
+      allSkins: mergedList,
+      skinByKey: byKey,
+      totalRemoteCount: remoteCount
+    };
+    resetCardMounts();
     dataTick++;
     statusTick++;
 
@@ -570,7 +721,7 @@ Item {
   }
 
   function runCacheCheckBatch() {
-    const budget = 30;
+    const budget = 120;
     let done = 0;
 
     // 优先检查当前选中项
@@ -617,13 +768,13 @@ Item {
   }
 
   // ---- 单皮肤 5 并发下载调度 ----
-  function startSkinDownload(item) {
-    if (!item || !item.isRemote) return;
+  function startSkinDownload(item, deferPump) {
+    if (!item || !item.isRemote) return false;
     const missing = [...new Set(SkinCache.missing(item.skin))];
     if (missing.length === 0) {
       checkSingleItem(item);
-      statusTick++;
-      return;
+      if (!deferPump) statusTick++;
+      return false;
     }
 
     const total = Math.max(item.totalFiles, missing.length);
@@ -633,7 +784,7 @@ Item {
 
     // 已在下载中则跳过重复触发
     if (existing && (existing.queued.length > 0 || Object.keys(existing.active).length > 0)) {
-      return;
+      return false;
     }
 
     const sd = {
@@ -662,8 +813,30 @@ Item {
       });
     }
     downloadQueue = q;
+    if (!deferPump) {
+      statusTick++;
+      pumpDownloads();
+    }
+    return true;
+  }
+
+  function startUpdateAllSkins() {
+    const targets = updateCandidateSkins.slice();
+    if (targets.length === 0) return;
+    let started = 0;
+    for (let i = 0; i < targets.length; i++) {
+      if (startSkinDownload(targets[i], true)) started++;
+    }
     statusTick++;
-    pumpDownloads();
+    if (started > 0) {
+      pumpDownloads();
+      if (statusFilter === "update" && updateCandidateCount === 0) {
+        statusFilter = "downloading";
+      }
+      if (typeof App !== "undefined" && typeof App.showToast === "function") {
+        App.showToast(`已开始更新 ${started} 个皮肤`);
+      }
+    }
   }
 
   function finishSkinFile(skinKey, dest, file, ok, errorMsg) {
@@ -761,6 +934,29 @@ Item {
 
   Connections {
     target: SkinCache
+    function onSkeletonReady(directory) {
+      if (!directory) return;
+      let changed = false;
+      let refreshPreview = false;
+      for (let i = 0; i < gallery.allSkins.length; i++) {
+        const item = gallery.allSkins[i];
+        if (!item || !item.isRemote || !item.isSkel) continue;
+        if (SkinCache.directory(item.skin) !== directory) continue;
+        const prev = item.state;
+        gallery.checkSingleItem(item);
+        changed = true;
+        if (item.state === "ready" && prev !== "ready" && item.key === gallery.selectedKey) {
+          refreshPreview = true;
+        }
+      }
+      if (changed) {
+        gallery.statusTick++;
+        if (refreshPreview) {
+          gallery.previewKey = "";
+          previewSwitchTimer.restart();
+        }
+      }
+    }
     function onFileFinished(ok, dest, error) {
       const waiters = gallery.destWaiters[dest];
       if (waiters && waiters.length > 0) {
@@ -796,6 +992,14 @@ Item {
     repeat: true
     running: false
     onTriggered: gallery.runCacheCheckBatch()
+  }
+
+  Timer {
+    id: skinMountTimer
+    interval: gallery.isAndroid ? 90 : 40
+    repeat: true
+    running: false
+    onTriggered: gallery.pumpCardMount()
   }
 
   Timer {
@@ -916,6 +1120,7 @@ Item {
             id: searchField
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
+            onTextChanged: gallery.resetCardMounts()
             color: gallery.textPrimary
             selectionColor: "#2C6B67"
             selectedTextColor: "#FFFFFF"
@@ -961,12 +1166,12 @@ Item {
         Layout.fillWidth: true
       }
 
-      // 关闭按钮（>= 40x40 点击区）
+      // 关闭按钮（>= 40x40 点击区，吞掉点击事件防止穿透到底层大厅按钮）
       Rectangle {
         implicitWidth: 40
         implicitHeight: 40
         radius: 6
-        color: closeTap.pressed ? "#294654" : "#18313D"
+        color: closeMouse.pressed ? "#294654" : "#18313D"
         border.color: gallery.borderColor
         border.width: 1
 
@@ -977,10 +1182,77 @@ Item {
           color: gallery.textPrimary
         }
 
-        TapHandler {
-          id: closeTap
-          onTapped: gallery.finish()
+        MouseArea {
+          id: closeMouse
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: (mouse) => {
+            mouse.accepted = true;
+            gallery.finish();
+          }
         }
+      }
+    }
+
+    // ---- 菜单上方快捷模式栏：全部皮肤 / 最近更新 ----
+    RowLayout {
+      visible: !(gallery.isNarrow && gallery.mobileDetailOpen)
+      Layout.fillWidth: true
+      spacing: 8
+
+      Rectangle {
+        implicitWidth: Math.max(78, allModeLbl.implicitWidth + 22)
+        implicitHeight: 32
+        radius: 6
+        color: !gallery.recentOnly ? "#1E4652" : (allModeTap.pressed ? "#1B3440" : "#142934")
+        border.color: !gallery.recentOnly ? gallery.goldAccent : gallery.borderColor
+        border.width: 1
+
+        Text {
+          id: allModeLbl
+          anchors.centerIn: parent
+          text: "全部皮肤"
+          font.pixelSize: 13
+          font.bold: !gallery.recentOnly
+          color: !gallery.recentOnly ? gallery.goldTitle : gallery.textSecondary
+        }
+
+        TapHandler {
+          id: allModeTap
+          onTapped: gallery.recentOnly = false
+        }
+      }
+
+      Rectangle {
+        implicitWidth: Math.max(88, recentModeLbl.implicitWidth + 24)
+        implicitHeight: 32
+        radius: 6
+        color: gallery.recentOnly ? "#2A4A3E" : (recentModeTap.pressed ? "#1B3440" : "#142934")
+        border.color: gallery.recentOnly ? gallery.goldAccent : "#66E5BF78"
+        border.width: 1
+
+        Text {
+          id: recentModeLbl
+          anchors.centerIn: parent
+          text: "★ 最近更新"
+          font.pixelSize: 13
+          font.bold: gallery.recentOnly
+          color: gallery.recentOnly ? gallery.goldTitle : gallery.warnColor
+        }
+
+        TapHandler {
+          id: recentModeTap
+          onTapped: gallery.recentOnly = !gallery.recentOnly
+        }
+      }
+
+      Text {
+        visible: gallery.recentOnly
+        Layout.fillWidth: true
+        text: "按版本更新与最新收录倒序排列"
+        font.pixelSize: 12
+        color: gallery.textSecondary
+        elide: Text.ElideRight
       }
     }
 
@@ -1092,6 +1364,57 @@ Item {
       }
     }
 
+    // ---- 「有更新」状态下的批量一键更新栏 ----
+    Rectangle {
+      visible: !(gallery.isNarrow && gallery.mobileDetailOpen)
+        && gallery.statusFilter === "update"
+        && gallery.updateCandidateCount > 0
+      Layout.fillWidth: true
+      implicitHeight: 44
+      radius: 7
+      color: "#142C37"
+      border.color: "#66E5BF78"
+      border.width: 1
+
+      RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 12
+        anchors.rightMargin: 10
+        spacing: 10
+
+        Text {
+          Layout.fillWidth: true
+          text: `当前有 ${gallery.updateCandidateCount} 个皮肤检测到新版本`
+          font.pixelSize: 13
+          color: gallery.warnColor
+          elide: Text.ElideRight
+        }
+
+        Rectangle {
+          implicitWidth: Math.max(96, updateAllLbl.implicitWidth + 24)
+          implicitHeight: 32
+          radius: 6
+          color: updateAllTap.pressed ? gallery.primaryBtnHover : gallery.primaryBtnBg
+          border.color: gallery.primaryBtnBorder
+          border.width: 1
+
+          Text {
+            id: updateAllLbl
+            anchors.centerIn: parent
+            text: `一键更新 (${gallery.updateCandidateCount})`
+            font.pixelSize: 13
+            font.bold: true
+            color: "#FFFFFF"
+          }
+
+          TapHandler {
+            id: updateAllTap
+            onTapped: gallery.startUpdateAllSkins()
+          }
+        }
+      }
+    }
+
     // ---- 主体内容区：左侧网格 + 右侧详情面板 ----
     RowLayout {
       Layout.fillWidth: true
@@ -1113,7 +1436,7 @@ Item {
           cellWidth: Math.floor((width - 8) / columns)
           cellHeight: Math.round((cellWidth - 10) * 164.0 / 114.0) + 10
           boundsBehavior: Flickable.StopAtBounds
-          cacheBuffer: 0
+          cacheBuffer: gallery.isAndroid ? 0 : 120
           ScrollBar.vertical: ScrollBar {
             policy: ScrollBar.AsNeeded
           }
@@ -1126,14 +1449,39 @@ Item {
             height: grid.cellHeight
 
             readonly property bool isSelected: modelData.key === gallery.selectedKey
-            // 安卓端左侧网格避免同屏挂载多套实时骨骼导致显存与掉帧压力（选中后在详情/全屏播放），图片与动图正常显示
             readonly property bool useSkinFrame: {
               const _s = gallery.statusTick;
               if (modelData.state !== "ready" || modelData.kind === "unknown") return false;
-              if (modelData.isSkel) return !gallery.isAndroid && modelData.canPlaySkel;
+              if (modelData.isSkel) return modelData.canPlaySkel;
               return true;
             }
+            readonly property bool canMountSkin: {
+              const _m = gallery.mountTick;
+              return cardWrap.useSkinFrame && !!gallery.mountedSkinKeys[modelData.key];
+            }
             readonly property string defaultGeneralPic: SkinBank.getGeneralPicture(modelData.primaryGeneral) || ""
+
+            Connections {
+              target: gallery
+              function onMountEpochChanged() {
+                if (cardWrap.useSkinFrame && !gallery.mountedSkinKeys[cardWrap.modelData.key]) {
+                  gallery.requestCardMount(cardWrap.modelData.key, cardWrap.index);
+                }
+              }
+            }
+            onUseSkinFrameChanged: {
+              if (useSkinFrame && !gallery.mountedSkinKeys[modelData.key]) {
+                gallery.requestCardMount(modelData.key, index);
+              }
+            }
+            Component.onCompleted: {
+              if (useSkinFrame && !gallery.mountedSkinKeys[modelData.key]) {
+                gallery.requestCardMount(modelData.key, index);
+              }
+            }
+            Component.onDestruction: {
+              gallery.cancelCardMount(modelData.key);
+            }
 
             Rectangle {
               id: cardBox
@@ -1147,7 +1495,7 @@ Item {
 
               Behavior on border.color { ColorAnimation { duration: 120 } }
 
-              // 未下载或安卓网格骨骼轻量态时显示该角色默认原画（绝不触发下载）
+              // 未下载、不可播放或排队等待挂载时显示该角色默认原画（绝不触发下载）
               Image {
                 id: thumbImg
                 anchors.fill: parent
@@ -1160,12 +1508,13 @@ Item {
                 visible: !cardSkinLoader.active
               }
 
-              // 已下载皮肤使用离屏 layer 的 SkinArea 展示（严格裁切在卡框内，桌面 2x / 安卓 1x）
+              // 已下载皮肤按队列顺序逐个挂载离屏 layer SkinArea（严格裁切在卡框内，桌面 2x / 安卓 1.5x）
               Loader {
                 id: cardSkinLoader
                 anchors.fill: parent
                 anchors.margins: 3
-                active: cardWrap.useSkinFrame
+                // 打开全屏预览遮盖整屏时卸载网格骨骼节省显存，普通选中保持卡片骨骼不闪回原画
+                active: gallery.visible && !gallery.fullPreviewOpen && cardWrap.canMountSkin
                 sourceComponent: Component {
                   SkinArea {
                     anchors.fill: parent
@@ -1422,12 +1771,12 @@ Item {
                   visible: !previewLoader.active
                 }
 
-                // 默认与武将一览一致的卡框裁切展示（layer 离屏 2x 严格裁切，绝不遮挡左侧 UI）
+                // 默认与卡框一致的离屏 layer SkinArea 展示（严格裁切，绝不遮挡左侧 UI）
                 Loader {
                   id: previewLoader
                   anchors.fill: parent
                   anchors.margins: 1
-                  active: gallery.canPreviewSelected && !gallery.fullPreviewOpen
+                  active: gallery.visible && gallery.canPreviewSelected && !gallery.fullPreviewOpen
                   opacity: active ? 1.0 : 0.0
                   Behavior on opacity { NumberAnimation { duration: 180 } }
 
@@ -2252,8 +2601,43 @@ Item {
     }
   }
 
+  function suspendWhenHidden() {
+    cacheCheckTimer.stop();
+    skinMountTimer.stop();
+    previewSwitchTimer.stop();
+    fullPreviewOpen = false;
+    previewKey = "";
+    mountQueue = [];
+    mountedSkinKeys = ({});
+    mountTick++;
+  }
+
+  onVisibleChanged: {
+    if (visible) {
+      if (!_galleryLoaded) {
+        _galleryLoaded = true;
+        loadSkins();
+      } else if (selectedKey && !previewKey) {
+        previewSwitchTimer.restart();
+        resetCardMounts();
+      }
+      forceActiveFocus();
+    } else {
+      suspendWhenHidden();
+    }
+  }
+
   Component.onCompleted: {
-    loadSkins();
-    forceActiveFocus();
+    if (visible) {
+      _galleryLoaded = true;
+      loadSkins();
+      forceActiveFocus();
+    }
+  }
+
+  Component.onDestruction: {
+    cacheCheckTimer.stop();
+    skinMountTimer.stop();
+    previewSwitchTimer.stop();
   }
 }

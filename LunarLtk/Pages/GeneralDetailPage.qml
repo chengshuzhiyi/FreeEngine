@@ -273,7 +273,8 @@ Item {
       visible: Ltk.getSkinNamesByGeneral(root.general).length > 0
 
       onClicked: {
-        detailSwipeView.drawer.currentIndex = 5
+        detailSwipeView.currentIndex = 5;
+        drawerBar.currentIndex = -1;
       }
     }
     W.ButtonContent {
@@ -369,6 +370,8 @@ Item {
               gameMode: gameMode,
               packs: check.packs,
               hasCardIdAlignmentExtra: check.hasCardIdAlignmentExtra,
+              cardIdAlignmentPacks: check.cardIdAlignmentPacks,
+              cardIdAlignmentTriggerPacks: check.cardIdAlignmentTriggerPacks,
             });
             return;
           }
@@ -1131,7 +1134,7 @@ Item {
       Layout.fillWidth: true
       Layout.fillHeight: true
       interactive: false
-      currentIndex: drawerBar.currentIndex
+      currentIndex: 0
       clip: true
 
       property alias drawer: drawerBar
@@ -1178,6 +1181,9 @@ Item {
         Lua.tr("Other Same Name Generals"),
         Lua.tr("Skill Source Code"),
       ]
+      onCurrentIndexChanged: {
+        if (currentIndex >= 0) detailSwipeView.currentIndex = currentIndex;
+      }
     }
   }
 }

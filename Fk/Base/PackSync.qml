@@ -449,6 +449,8 @@ QtObject {
     "PackSyncCreateMissingDesc": "创建「%1」房间需要以下扩展包（含必要依赖），是否立即后台下载？",
     "PackSyncModeMissingDesc": "游玩「%1」模式需要先下载以下扩展包：",
     "PackSyncCardIdConflictDesc": "本房间启用了扩展卡牌包，为避免卡牌编号错乱，需要同步以下前置卡牌扩展包：",
+    "PackSyncCardPrereqMissingTitle": "缺少前置卡牌扩展包",
+    "PackSyncCardPrereqMissingDesc": "本房间启用的后续卡牌扩展包「%1」需要先补齐缺失的前置卡牌扩展包「%2」，否则会导致卡牌编号错乱：",
     "PackSyncWaitingBanner": "本房间缺少 %1 个所需扩展包，暂时无法准备或开始游戏",
     "PackSyncViewAndDownload": "查看并下载",
     "PackSyncMissingTag": "缺包",
@@ -552,6 +554,8 @@ QtObject {
     "PackSyncCreateMissingDesc": "Creating a \"%1\" room requires the following packs (including dependencies). Download in background?",
     "PackSyncModeMissingDesc": "Playing \"%1\" requires downloading the following packs first:",
     "PackSyncCardIdConflictDesc": "This room enables extension card packs. To keep card IDs synchronized, these preceding card packs are required:",
+    "PackSyncCardPrereqMissingTitle": "Missing Prerequisite Card Packs",
+    "PackSyncCardPrereqMissingDesc": "Later card packs enabled by this room (%1) require these missing prerequisite card packs first to keep card IDs synchronized: %2",
     "PackSyncWaitingBanner": "Missing %1 required pack(s) for this room; cannot ready or start yet",
     "PackSyncViewAndDownload": "View & Download",
     "PackSyncMissingTag": "Missing",
@@ -722,10 +726,10 @@ QtObject {
   // 扩展在本次会话是否可用：已加载且本次会话未重新下载过（拿不到加载集时退回磁盘状态）
   function extensionUsableInSession(entry, map, loaded) {
     if (!entry || !entry.name) return false;
-    // 本会话重新下载/更新过的包，VM 里仍是旧内容
+    // 本会话内重新下载/更新过的包，VM 里仍是旧内容，与服务端可能不一致
     if (downloadedNames && downloadedNames[entry.name]) return false;
     if (!loaded) {
-      // 拿不到加载集时退回磁盘状态
+      // 拿不到本次会话加载集（Lua 不可用）时退回磁盘状态
       return effectiveStatus(entry, map) === "ready";
     }
     // 只有启动时真正加载过的包才算当前可用
@@ -1027,7 +1031,8 @@ QtObject {
   function requiredPacksForRoom(gameMode, disabledPack) {
     if (!Config.serverPackSyncSupported) {
       return { mandatory: [], optional: [], required: [], hasCardIdAlignmentExtra: false,
-               maxCardOrder: -1, boardGameName: null };
+               cardIdAlignmentExtraNames: [], cardIdAlignmentTriggerNames: [],
+               enabledCardPackNames: [], maxCardOrder: -1, boardGameName: null };
     }
     const cat = Config.serverPackCatalog || [];
     const disabledSet = {};
@@ -1047,51 +1052,23 @@ QtObject {
       mandatory[modeInfo.entry.name] = true;
       bgName = modeInfo.mode.gameName || "lunarltk";
     } else if (gameMode && typeof Lua !== "undefined" && Lua.fn) {
-      // 模式未登记在服务器目录时，用本地 Lua 解析桌游名与模式所属扩展（所属扩展计入强制项）
       try {
-        const localInfo = Lua.fn(`function(m)
+        const localBg = Lua.fn(`function(m)
           local gm = Fk.game_modes and Fk.game_modes[m]
-          local bgName = nil
           if gm then
-            if gm.game_name and gm.game_name ~= "" then
-              bgName = gm.game_name
-            else
-              local bg = Fk:getBoardGame(m)
-              bgName = (bg and bg.name) or "lunarltk"
-            end
-          else
-            local bg = Fk:getBoardGame(m)
-            if bg and bg.name and bg.name ~= "lunarltk" then bgName = bg.name end
+            if gm.game_name and gm.game_name ~= "" then return gm.game_name end
+            return "lunarltk"
           end
-          if not bgName then return nil end
-          local ext = Fk.mode2ext and Fk.mode2ext[m] or nil
-          if not ext then
-            for _, pkname in ipairs(Fk.package_names or {}) do
-              local pkg = Fk.packages and Fk.packages[pkname]
-              for _, g in ipairs(pkg and pkg.game_modes or {}) do
-                if g.name == m then
-                  ext = Fk:getExtensionName(pkname)
-                  break
-                end
-              end
-              if ext then break end
-            end
-          end
-          return bgName .. "\\t" .. (ext or "")
+          local bg = Fk:getBoardGame(m)
+          if bg and bg.name and bg.name ~= "lunarltk" then return bg.name end
+          return nil
         end`)(gameMode);
-        if (typeof localInfo === "string" && localInfo !== "") {
-          const parts = localInfo.split("\t");
-          if (parts[0]) bgName = parts[0];
-          const localExt = parts[1] || "";
-          if (localExt && !_builtinExtensionSet()[localExt] && hidden.indexOf(localExt) < 0
-              && catalogByName(localExt) !== null) {
-            mandatory[localExt] = true;
-          }
-        }
+        if (localBg) bgName = localBg;
       } catch (e) {}
     }
 
     const optional = {};
+    const enabledCardPackNames = [];
     let maxCardOrder = -1;
 
     if (bgName === null) {
@@ -1155,6 +1132,7 @@ QtObject {
           if (hasEnabledCard && e.hasCardPack
               && typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0) {
             if (e.cardPackOrder > maxCardOrder) maxCardOrder = e.cardPackOrder;
+            enabledCardPackNames.push(e.name);
           }
         } else if (e.hasGlobalSkills && !(hasAnySubPkg && allSubDisabled)) {
           optional[e.name] = true;
@@ -1196,7 +1174,10 @@ QtObject {
 
     // LunarLTK 卡牌编号对齐：房间启用了序号 K 的卡牌扩展时，0..K 的卡牌扩展也必须存在
     let hasCardIdAlignmentExtra = false;
+    const cardIdAlignmentExtraNames = [];
+    const cardIdAlignmentTriggerNames = [];
     if (maxCardOrder >= 0) {
+      let firstExtraOrder = -1;
       for (let i = 0; i < cat.length; i++) {
         const e = cat[i];
         if (!e || !e.name || !e.hasCardPack) continue;
@@ -1206,6 +1187,20 @@ QtObject {
         if (!requiredNames[e.name]) {
           requiredNames[e.name] = true;
           hasCardIdAlignmentExtra = true;
+          cardIdAlignmentExtraNames.push(e.name);
+          if (firstExtraOrder < 0 || e.cardPackOrder < firstExtraOrder) {
+            firstExtraOrder = e.cardPackOrder;
+          }
+        }
+      }
+      // 触发前置卡牌对齐的后续卡牌扩展：房间中已启用且序号晚于第一个缺失前置包
+      if (firstExtraOrder >= 0) {
+        for (let i = 0; i < enabledCardPackNames.length; i++) {
+          const name = enabledCardPackNames[i];
+          if (!name || cardIdAlignmentExtraNames.includes(name)) continue;
+          const en = catalogByName(name);
+          if (!en || typeof en.cardPackOrder !== "number") continue;
+          if (en.cardPackOrder > firstExtraOrder) cardIdAlignmentTriggerNames.push(name);
         }
       }
     }
@@ -1220,6 +1215,9 @@ QtObject {
       optional: optionalList,
       required: expandWithDeps(requiredList),
       hasCardIdAlignmentExtra: hasCardIdAlignmentExtra,
+      cardIdAlignmentExtraNames: cardIdAlignmentExtraNames,
+      cardIdAlignmentTriggerNames: cardIdAlignmentTriggerNames,
+      enabledCardPackNames: enabledCardPackNames,
       maxCardOrder: maxCardOrder,
       boardGameName: bgName,
     };
@@ -1264,7 +1262,8 @@ QtObject {
   // 另外补上本机已下载扩展自身缺失的依赖，避免扩展加载不完整导致技能缺失。
   function missingPacksForRoom(gameMode, disabledPack) {
     if (!Config.serverPackSyncSupported) {
-      return { packs: [], hasCardIdAlignmentExtra: false };
+      return { packs: [], hasCardIdAlignmentExtra: false, cardIdAlignmentPacks: [],
+               cardIdAlignmentTriggerPacks: [] };
     }
     const req = requiredPacksForRoom(gameMode, disabledPack);
     const map = installedMap();
@@ -1285,9 +1284,44 @@ QtObject {
         merged.push(e);
       }
     }
+
+    // 区分“为后续卡牌编号对齐而必需的前置卡牌包”与其它缺失包，提示时优先说明前置包
+    const enabledCardEntries = [];
+    const enabledNames = Array.isArray(req.enabledCardPackNames) ? req.enabledCardPackNames : [];
+    for (let i = 0; i < enabledNames.length; i++) {
+      const en = catalogByName(String(enabledNames[i]));
+      if (en && typeof en.cardPackOrder === "number" && en.cardPackOrder >= 0) {
+        enabledCardEntries.push(en);
+      }
+    }
+    const alignMissing = [];
+    const otherMissing = [];
+    const triggerPacks = [];
+    const triggerSeen = {};
+    for (let i = 0; i < merged.length; i++) {
+      const e = merged[i];
+      let isPrereq = false;
+      if (e && e.hasCardPack && typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0) {
+        for (let j = 0; j < enabledCardEntries.length; j++) {
+          const en = enabledCardEntries[j];
+          if (en && en.name !== e.name && en.cardPackOrder > e.cardPackOrder) {
+            isPrereq = true;
+            if (!triggerSeen[en.name]) {
+              triggerSeen[en.name] = true;
+              triggerPacks.push(en);
+            }
+          }
+        }
+      }
+      if (isPrereq) alignMissing.push(e);
+      else otherMissing.push(e);
+    }
+
     return {
-      packs: merged,
-      hasCardIdAlignmentExtra: req.hasCardIdAlignmentExtra && merged.length > 0,
+      packs: alignMissing.concat(otherMissing),
+      hasCardIdAlignmentExtra: alignMissing.length > 0,
+      cardIdAlignmentPacks: alignMissing,
+      cardIdAlignmentTriggerPacks: triggerPacks,
     };
   }
 
@@ -1477,8 +1511,7 @@ QtObject {
       disableExt(e);
     }
 
-    // 3) 卡牌编号对齐：本次会话不可用的卡牌包之后，序号更大的卡牌包一并禁用；
-    //  强制项不在此列，交由缺失包提示补齐前置卡牌包。
+    // 3) 卡牌编号对齐：本次会话不可用的卡牌包之后，序号更大的卡牌包一并禁用
     const ordered = [];
     for (let i = 0; i < cat.length; i++) {
       const e = cat[i];
@@ -1506,7 +1539,7 @@ QtObject {
     for (let i = 0; i < ordered.length; i++) {
       if (ordered[i].order <= maxKeptOrder) continue;
       const e = ordered[i].entry;
-      // 强制项保持启用，交由缺失包提示
+      // 强制项保持启用，交由缺失包提示补齐前置卡牌包；不能自动禁用强制卡牌包
       if (mandatoryNames[e.name]) continue;
       const names = disableExtCardPacks(e);
       for (let j = 0; j < names.length; j++) {
@@ -1516,9 +1549,15 @@ QtObject {
     if (blockedBy && alignDisabled.length > 0) {
       notifyCardAlignDisabled(blockedBy, alignDisabled, map);
     }
-    // 排查"房间为什么少了某个包"
-    if (out.length > 0) {
-      console.warn("[PackSync] auto disabled packs for room:", out.join(","));
+    // 只记录玩家本地已启用的包被自动禁用的情况，未安装的可选包属正常过滤
+    const noteworthy = out.filter(n => {
+      if (map[n] && isEntryEnabled(map[n])) return true;
+      const owner = cat.find(e => e && Array.isArray(e.packages)
+        && e.packages.some(sp => sp && sp.name === n));
+      return !!(owner && map[owner.name] && isEntryEnabled(map[owner.name]));
+    });
+    if (noteworthy.length > 0) {
+      console.warn("[PackSync] auto disabled packs for room:", noteworthy.join(","));
     }
 
     return out;
@@ -1658,11 +1697,22 @@ QtObject {
     const rawPacks = normalizeData(info.packs || []);
     const expanded = expandWithDeps(Array.isArray(rawPacks) ? rawPacks : []);
     if (expanded.length === 0) return;
+    const alignRaw = normalizeData(info.cardIdAlignmentPacks || []);
+    const alignList = Array.isArray(alignRaw) ? alignRaw : [];
+    const alignNames = {};
+    for (let i = 0; i < alignList.length; i++) {
+      if (alignList[i] && alignList[i].name) alignNames[String(alignList[i].name)] = true;
+    }
+    const alignExpanded = expanded.filter(e => e && alignNames[e.name]);
+    const triggerRaw = normalizeData(info.cardIdAlignmentTriggerPacks || []);
+    const triggerList = Array.isArray(triggerRaw) ? triggerRaw : [];
     missingPacksPromptRequested({
       roomId: info.roomId || 0,
       gameMode: info.gameMode || "",
       reason: info.reason || "",
-      hasCardIdAlignmentExtra: !!info.hasCardIdAlignmentExtra,
+      hasCardIdAlignmentExtra: !!info.hasCardIdAlignmentExtra || alignExpanded.length > 0,
+      cardIdAlignmentPacks: alignExpanded.length > 0 ? alignExpanded : alignList,
+      cardIdAlignmentTriggerPacks: triggerList,
       packs: expanded,
     });
   }

@@ -118,6 +118,8 @@ function DamageData:changeDamage(num)
       arg3 = self.damage,
     }
   end
+
+  RoomInstance.logic:trigger(fk.DamageChanged, self.to, { damage = self, num = num }, true)
   if self.damage < 1 then
     self:preventDamage()
   end
@@ -130,6 +132,8 @@ function DamageData:preventDamage()
   end
   self.damage = 0
   self.prevented = true
+
+  RoomInstance.logic:trigger(fk.DamagePrevented, self.to, self, true)
 end
 
 --- RecoverData 描述和回复体力有关的数据
@@ -199,6 +203,18 @@ fk.Damaged = DamageEvent:subclass("fk.Damaged")
 --- 伤害结算结束后
 ---@class fk.DamageFinished: DamageEvent
 fk.DamageFinished = DamageEvent:subclass("fk.DamageFinished")
+--- 伤害防止后
+---@class fk.DamagePrevented: DamageEvent
+fk.DamagePrevented = DamageEvent:subclass("fk.DamagePrevented")
+
+---@class DamageChangeData
+---@field damage DamageDataSpec
+---@field num integer
+
+--- 伤害值变化后
+---@class fk.DamageChanged: TriggerEvent
+---@field data DamageChangeData
+fk.DamageChanged = TriggerEvent:subclass("fk.DamageChanged")
 
 ---@class HpLostEvent: TriggerEvent
 ---@field public data HpLostData

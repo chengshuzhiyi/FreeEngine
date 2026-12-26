@@ -11,6 +11,19 @@ QtObject {
   readonly property var pendingWaiters: ({})
   readonly property var pendingSince: ({})
   readonly property var lastFailures: ({})
+  // 本地资源存在性内存缓存 + 持久化索引（仅对真实 Backend 生效，避免影响单测 mock）
+  readonly property string indexFilePath: "lunarltk/skel/cache-index.json"
+  // 放入单一 readonly 容器，避免在 QML 属性绑定（如 SkinArea.skelData）中读写缓存时触发绑定循环
+  readonly property var _cache: ({
+    indexLoaded: false,
+    indexDirty: false,
+    presentCache: {},
+    markerCache: {},
+    readySkelDirs: {},
+    readyStaticFiles: {}
+  })
+  // 皮肤图鉴会话级目录缓存（同会话二次打开零延迟）
+  property var galleryCache: null
   signal fileFinished(bool ok, string dest, string error)
   signal skeletonReady(string directory)
 
@@ -44,8 +57,100 @@ QtObject {
     return `lunarltk/skel/${hash}/` + (revision > 1 ? `v${revision}/` : "");
   }
 
+  function usePersistentCache() {
+    return !!backend && typeof Backend !== "undefined" && backend === Backend;
+  }
+
+  function filesSignature(files) {
+    if (!files || files.length === 0) return "";
+    const arr = Array.from(files);
+    arr.sort();
+    return arr.join("|");
+  }
+
+  function ensureIndexLoaded() {
+    if (_cache.indexLoaded || !usePersistentCache()) return;
+    _cache.indexLoaded = true;
+    try {
+      if (!backend.existsInAssets(indexFilePath)) return;
+      const raw = backend.readFileFromAssets(indexFilePath);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.v !== 1) return;
+      const skelDirs = (parsed.skel && typeof parsed.skel === "object") ? parsed.skel : {};
+      const statics = (parsed.staticFiles && typeof parsed.staticFiles === "object") ? parsed.staticFiles : {};
+      const markers = (parsed.markers && typeof parsed.markers === "object") ? parsed.markers : {};
+      // 抽检 1 个已缓存文件，若用户手动清空过 assets 目录则自动丢弃旧索引
+      let canary = "";
+      const skelKeys = Object.keys(skelDirs);
+      for (let i = 0; i < skelKeys.length; i++) {
+        const sig = String(skelDirs[skelKeys[i]] || "");
+        if (sig) {
+          const firstFile = sig.split("|")[0];
+          if (firstFile) {
+            canary = skelKeys[i] + firstFile;
+            break;
+          }
+        }
+      }
+      if (!canary) {
+        const staticKeys = Object.keys(statics);
+        if (staticKeys.length > 0) canary = staticKeys[0];
+      }
+      if (canary && !backend.existsInAssets(canary)) return;
+      _cache.readySkelDirs = skelDirs;
+      _cache.readyStaticFiles = statics;
+      _cache.markerCache = markers;
+    } catch (e) {
+      // 索引损坏时静默回退到正常磁盘检查
+    }
+  }
+
+  function scheduleSaveIndex() {
+    if (!usePersistentCache()) return;
+    _cache.indexDirty = true;
+    saveIndexTimer.restart();
+  }
+
+  function flushIndex() {
+    if (!_cache.indexDirty || !usePersistentCache()) return;
+    _cache.indexDirty = false;
+    try {
+      const payload = JSON.stringify({
+        v: 1,
+        skel: _cache.readySkelDirs,
+        staticFiles: _cache.readyStaticFiles,
+        markers: _cache.markerCache
+      });
+      backend.writeFileToAssets(indexFilePath, payload);
+    } catch (e) {
+      // 写入失败不影响主流程
+    }
+  }
+
+  readonly property Timer saveIndexTimer: Timer {
+    interval: 800
+    repeat: false
+    onTriggered: cache.flushIndex()
+  }
+
+  function markPresent(dest) {
+    if (!usePersistentCache() || !dest) return;
+    _cache.presentCache[dest] = true;
+  }
+
   function present(dest) {
-    return !pending[dest] && backend.existsInAssets(dest);
+    if (pending[dest]) return false;
+    if (usePersistentCache()) {
+      ensureIndexLoaded();
+      if (_cache.presentCache[dest]) return true;
+      if (backend.existsInAssets(dest)) {
+        _cache.presentCache[dest] = true;
+        return true;
+      }
+      return false;
+    }
+    return backend.existsInAssets(dest);
   }
 
   function usesManagedDownloads() {
@@ -57,26 +162,148 @@ QtObject {
     return Number(pendingSince[dest] || 0);
   }
 
-  function missing(skin) {
+  function hasPendingInDir(dir, files) {
+    for (let i = 0; i < files.length; i++) {
+      if (pending[dir + files[i]]) return true;
+    }
+    return false;
+  }
+
+  function hasPending(skin) {
+    if (!skin || !/^https?:\/\//.test(skin.path)) return false;
+    const dir = directory(skin);
+    if (skin.is_skel) return hasPendingInDir(dir, skin.files || []);
+    return !!pending[dir + skin.name];
+  }
+
+  function hasFailed(skin) {
+    if (!skin || !/^https?:\/\//.test(skin.path)) return false;
+    const dir = directory(skin);
+    if (skin.is_skel) {
+      const files = skin.files || [];
+      for (let i = 0; i < files.length; i++) {
+        const dest = dir + files[i];
+        if (!pending[dest] && lastFailures[dest]) return true;
+      }
+      return false;
+    }
+    const dest = dir + skin.name;
+    return !pending[dest] && !!lastFailures[dest];
+  }
+
+  function invalidateDirectory(dir) {
+    if (!dir) return;
+    let changed = false;
+    if (dir in _cache.readySkelDirs) {
+      delete _cache.readySkelDirs[dir];
+      changed = true;
+    }
+    for (const k in _cache.presentCache) {
+      if (k.startsWith(dir)) delete _cache.presentCache[k];
+    }
+    for (const k in _cache.readyStaticFiles) {
+      if (k.startsWith(dir)) {
+        delete _cache.readyStaticFiles[k];
+        changed = true;
+      }
+    }
+    if (changed) scheduleSaveIndex();
+    if (typeof Ltk !== "undefined" && typeof Ltk.clearSkeletonCache === "function") {
+      Ltk.clearSkeletonCache();
+    }
+  }
+
+  function missing(skin, verifyDisk = false) {
     if (!/^https?:\/\//.test(skin.path)) return [];
     const dir = directory(skin);
-    if (skin.is_skel) return skin.files.filter(f => !present(dir + f));
-    return Fs.resolveFile(`${Cpp.path}/assets/${dir}${skin.name}`) ? [] : [skin.name];
+    const useCache = usePersistentCache();
+    if (useCache) ensureIndexLoaded();
+    if (skin.is_skel) {
+      const files = skin.files || [];
+      const sig = useCache ? filesSignature(files) : "";
+      if (!verifyDisk && useCache && sig && _cache.readySkelDirs[dir] === sig && !hasPendingInDir(dir, files)) {
+        return [];
+      }
+      const miss = verifyDisk
+        ? files.filter(f => {
+            const dest = dir + f;
+            if (pending[dest]) return true;
+            const exists = backend.existsInAssets(dest);
+            if (exists) {
+              if (useCache) _cache.presentCache[dest] = true;
+              return false;
+            }
+            if (useCache) delete _cache.presentCache[dest];
+            return true;
+          })
+        : files.filter(f => !present(dir + f));
+      if (useCache) {
+        if (miss.length === 0 && sig && _cache.readySkelDirs[dir] !== sig) {
+          _cache.readySkelDirs[dir] = sig;
+          scheduleSaveIndex();
+        } else if (miss.length > 0 && (dir in _cache.readySkelDirs)) {
+          delete _cache.readySkelDirs[dir];
+          scheduleSaveIndex();
+        }
+      }
+      return miss;
+    }
+    const staticKey = dir + skin.name;
+    if (!verifyDisk && useCache && !pending[staticKey] && _cache.readyStaticFiles[staticKey]) {
+      return [];
+    }
+    const ok = !!Fs.resolveFile(`${Cpp.path}/assets/${staticKey}`);
+    if (useCache) {
+      if (ok && !_cache.readyStaticFiles[staticKey]) {
+        _cache.readyStaticFiles[staticKey] = 1;
+        scheduleSaveIndex();
+      } else if (!ok && _cache.readyStaticFiles[staticKey]) {
+        delete _cache.readyStaticFiles[staticKey];
+        scheduleSaveIndex();
+      }
+    }
+    return ok ? [] : [skin.name];
   }
 
   function marker(skin) {
     return directory(skin, 1) + "active-revision.txt";
   }
 
+  function readMarkerRevision(key) {
+    const useCache = usePersistentCache();
+    if (useCache) {
+      ensureIndexLoaded();
+      if (key in _cache.markerCache) return Number(_cache.markerCache[key]);
+    }
+    const rev = backend.existsInAssets(key) ? Number(backend.readFileFromAssets(key)) : 1;
+    if (useCache) {
+      _cache.markerCache[key] = rev;
+      if (rev > 1) scheduleSaveIndex();
+    }
+    return rev;
+  }
+
   function previousDirectory(skin) {
     if (version(skin) === 1) return "";
     const key = marker(skin);
-    const last = backend.existsInAssets(key) ? Number(backend.readFileFromAssets(key)) : 1;
+    const last = readMarkerRevision(key);
     const candidates = Number.isSafeInteger(last) && last > 1 && last !== version(skin)
       ? [last, 1] : [1];
+    const useCache = usePersistentCache();
+    const files = skin.files || [];
+    const sig = useCache ? filesSignature(files) : "";
     for (const revision of candidates) {
       const dir = directory(skin, revision);
-      if (skin.files.every(f => present(dir + f))) return dir;
+      if (useCache && sig && _cache.readySkelDirs[dir] === sig && !hasPendingInDir(dir, files)) {
+        return dir;
+      }
+      if (files.every(f => present(dir + f))) {
+        if (useCache && sig && _cache.readySkelDirs[dir] !== sig) {
+          _cache.readySkelDirs[dir] = sig;
+          scheduleSaveIndex();
+        }
+        return dir;
+      }
     }
     return "";
   }
@@ -343,18 +570,42 @@ QtObject {
       const saved = ok === true && cache.present(path);
       const reason = saved ? "" : (ok === true ? "未找到下载文件"
         : (String(error ?? "").trim() || "下载失败"));
-      if (saved) delete cache.lastFailures[path];
-      else cache.lastFailures[path] = reason;
+      if (saved) {
+        delete cache.lastFailures[path];
+        cache.markPresent(path);
+      } else {
+        cache.lastFailures[path] = reason;
+      }
 
       if (saved) {
         const readyDirectories = [];
         for (const waiter of waiters) {
-          if (!waiter || !waiter.is_skel || cache.missing(waiter).length > 0) continue;
+          if (!waiter) continue;
+          if (!waiter.is_skel) {
+            if (cache.usePersistentCache()) {
+              const sk = cache.directory(waiter) + waiter.name;
+              if (!cache._cache.readyStaticFiles[sk]) {
+                cache._cache.readyStaticFiles[sk] = 1;
+                cache.scheduleSaveIndex();
+              }
+            }
+            continue;
+          }
+          if (cache.missing(waiter).length > 0) continue;
           const dir = cache.directory(waiter);
           if (readyDirectories.indexOf(dir) < 0) readyDirectories.push(dir);
           if (cache.version(waiter) > 1) {
-            cache.backend.writeFileToAssets(cache.marker(waiter), String(cache.version(waiter)));
+            const mKey = cache.marker(waiter);
+            const rev = cache.version(waiter);
+            cache.backend.writeFileToAssets(mKey, String(rev));
+            if (cache.usePersistentCache()) {
+              cache._cache.markerCache[mKey] = rev;
+              cache.scheduleSaveIndex();
+            }
           }
+        }
+        if (readyDirectories.length > 0 && typeof Ltk !== "undefined" && typeof Ltk.clearSkeletonCache === "function") {
+          Ltk.clearSkeletonCache();
         }
         for (const dir of readyDirectories) cache.skeletonReady(dir);
       }

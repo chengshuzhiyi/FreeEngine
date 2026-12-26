@@ -206,6 +206,7 @@ function Package:install(engine)
 end
 
 -- 加载所有皮肤拓展
+local _skin_register_order = 0
 ---@param skinPak SkinPackageSpec
 function Package:addSkinPackage(skinPak)
   skinPak.path = skinPak.path or "/image/skins"
@@ -222,12 +223,14 @@ function Package:addSkinPackage(skinPak)
           if self.skin_specs[g][skin_name] then
             fk.qWarning("Warning: duplicated skin name: " .. skin_name .. " in extension " .. self.extensionName .. ". general: " .. g)
           end
+          _skin_register_order = _skin_register_order + 1
           self.skin_specs[g][skin_name] = { --[[@as SkelSkinContent]]
             name = skin_name,
             path = pkg_path,
             is_skel = true,
             files = arr.files,
             revision = arr.revision,
+            order = _skin_register_order,
             bg = arr.bg,
             body = arr.body,
             front = arr.front,
@@ -235,7 +238,8 @@ function Package:addSkinPackage(skinPak)
           }
         else
           for _, skin in ipairs(arr.skins) do
-            local skin_content = { name = skin, path = pkg_path, is_skel = false } ---@type SkinContent
+            _skin_register_order = _skin_register_order + 1
+            local skin_content = { name = skin, path = pkg_path, is_skel = false, order = _skin_register_order } ---@type SkinContent
             if self.skin_specs[g][skin] then
               fk.qWarning("Warning: duplicated skin name: " .. skin .. " in extension " .. self.extensionName .. ". general: " .. g)
             end

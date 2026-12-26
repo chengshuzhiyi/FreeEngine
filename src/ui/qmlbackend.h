@@ -4,6 +4,9 @@
 #define _QMLBACKEND_H
 
 class Replayer;
+#ifndef FK_SERVER_ONLY
+class AssetDownloadManager;
+#endif
 
 #include <qtmetamacros.h>
 #include <QList>
@@ -23,6 +26,7 @@ public:
   static Q_INVOKABLE bool isDir(const QString &file);
 
   // only used in qml
+  static Q_INVOKABLE bool supportsSpine42Sequences() { return true; }
   static Q_INVOKABLE QJsonObject readJsonObjectFromFile(const QString &file);
 
   // 在根目录 assets 目录内读写文件（路径被限制在 assets 目录内，禁止越界）
@@ -65,6 +69,8 @@ public:
   // 从网络下载文件到 assets 目录（异步，结果通过 assetsDownloadFinished 通知）
   Q_INVOKABLE void downloadFileToAssets(const QString &url,
                                         const QString &path);
+  // 下载超时、重试和迟到回调隔离由客户端统一处理。
+  Q_INVOKABLE bool supportsManagedDownloads() const { return true; }
 
   // 应用自身更新：下载到 ./updates，再尝试覆盖安装
   // installTime() 返回当前安装版本的时间戳（毫秒），用于和 release 附件时间比较
@@ -143,6 +149,7 @@ private:
 
   QUdpSocket *udpSocket;
   qreal m_volume;
+  AssetDownloadManager *m_assetDownloads = nullptr;
 
   Replayer *replayer;
   QString m_quickStartMode;

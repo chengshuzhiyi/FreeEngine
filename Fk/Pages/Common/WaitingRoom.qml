@@ -28,6 +28,8 @@ W.PageBase {
   property bool _loadingPlayers: false // loadPlayerData 批量装载期间抑制中途副作用
   property var roomMissingPacks: []
   property bool roomHasCardIdExtra: false
+  property var roomCardIdAlignmentPacks: []
+  property var roomCardIdAlignmentTriggerPacks: []
   property bool roomUnlistedCardRisk: false
   property int roomUnlistedCardCount: 0
   property string currentGameMode: ""
@@ -36,6 +38,8 @@ W.PageBase {
     if (!Config.serverPackSyncSupported) {
       roomMissingPacks = [];
       roomHasCardIdExtra = false;
+      roomCardIdAlignmentPacks = [];
+      roomCardIdAlignmentTriggerPacks = [];
       roomUnlistedCardRisk = false;
       roomUnlistedCardCount = 0;
       return;
@@ -46,6 +50,8 @@ W.PageBase {
     if (!data || !data.gameMode) {
       roomMissingPacks = [];
       roomHasCardIdExtra = false;
+      roomCardIdAlignmentPacks = [];
+      roomCardIdAlignmentTriggerPacks = [];
       roomUnlistedCardRisk = false;
       roomUnlistedCardCount = 0;
       return;
@@ -55,6 +61,8 @@ W.PageBase {
     const check = PackSync.missingPacksForRoom(data.gameMode, disabledPack);
     roomMissingPacks = check.packs;
     roomHasCardIdExtra = check.hasCardIdAlignmentExtra;
+    roomCardIdAlignmentPacks = check.cardIdAlignmentPacks || [];
+    roomCardIdAlignmentTriggerPacks = check.cardIdAlignmentTriggerPacks || [];
     roomUnlistedCardCount = PackSync.loadedUnlistedCardPacks().length;
     roomUnlistedCardRisk = PackSync.hasUnlistedCardPackRisk(data.gameMode, disabledPack);
     if (check.packs.length > 0) {
@@ -535,6 +543,8 @@ W.PageBase {
             gameMode: roomScene.currentGameMode,
             packs: roomScene.roomMissingPacks,
             hasCardIdAlignmentExtra: roomScene.roomHasCardIdExtra,
+            cardIdAlignmentPacks: roomScene.roomCardIdAlignmentPacks,
+            cardIdAlignmentTriggerPacks: roomScene.roomCardIdAlignmentTriggerPacks,
           });
         }
       }
@@ -1094,6 +1104,8 @@ W.PageBase {
           reason: "start_game",
           packs: missing,
           hasCardIdAlignmentExtra: false,
+          cardIdAlignmentPacks: [],
+          cardIdAlignmentTriggerPacks: [],
         });
         Cpp.notifyServer("QuitRoom", "");
         return;
