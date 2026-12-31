@@ -99,12 +99,33 @@ static void installFkAssets(const QString &src, const QString &dest) {
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
 #include <stdlib.h>
 #include <unistd.h>
+
+// 便携包内置 OpenSSL 的默认 OPENSSLDIR（如 /usr/lib/ssl）在部分发行版不存在，
+// 会导致 OpenSSL 默认信任库为空、HTTPS 报证书无效。启动时自动使用包内 CA。
+static void configureBundledCaCert() {
+  if (const char *env = getenv("SSL_CERT_FILE"); env && *env) return;
+
+  char exe[4096] = {0};
+  ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  if (len <= 0) return;
+  exe[len] = '\0';
+
+  QByteArray cert(exe);
+  const qsizetype slash = cert.lastIndexOf('/');
+  if (slash < 0) return;
+  cert.truncate(slash + 1);
+  cert += "certs/ca-certificates.crt";
+  if (access(cert.constData(), R_OK) == 0)
+    setenv("SSL_CERT_FILE", cert.constData(), 1);
+}
+
 static void prepareForLinux() {
+  configureBundledCaCert();
   // 如果用户执行的是 /usr/bin/FreeKill，那么这意味着 freekill 是被包管理器安装
   // 的，所以我们就需要把资源文件都复制到 ~/.local 中，并且切换当前目录
   // TODO: AppImage
-  char buf[256] = {0};
-  int len = readlink("/proc/self/exe", buf, 256);
+  char buf[4096] = {0};
+  ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
   const char *home = getenv("HOME");
   if (!strcmp(buf, "/usr/bin/FreeKill")) {
     system("mkdir -p ~/.local/share/FreeKill");

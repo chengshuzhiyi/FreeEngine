@@ -8,7 +8,7 @@
 #     qt.conf               # 直接 ./FreeKill 也能找到插件/QML
 #     Fk/ ltk/ lua/ LunarLtk/ packages/ server/ client/ audio/ image/ fonts/ ...
 #     lib/                  # Qt、ICU、libgit2、liblua、OpenSSL、libsoloud ...
-#     certs/
+#     certs/                # 包内 CA 证书，FreeKill 启动时自动加载
 #
 # 用法：sh distro/linux-portable/linux-build.sh
 #   FK_SOURCE_DIR  源码目录（默认本脚本向上两级）
@@ -125,6 +125,9 @@ rm -rf "$FK_SHARE/packages/freekill-asio" "$FK_SHARE/packages/freekill-core"
 # 补充服务端配置模板并清理运行期数据库
 rm -f "$FK_SHARE"/server/*.db "$FK_SHARE"/packages/*.db
 cp "$SOURCE_DIR/freekill.server.config.json.example" "$FK_SHARE/"
+
+# waiting_tips.txt：等待界面轮播提示，程序从工作目录读取
+cp -f "$SOURCE_DIR/waiting_tips.txt" "$FK_SHARE/waiting_tips.txt"
 
 # server-list.json：程序从工作目录读取，缺失时为空的 []。
 if [ -f "$SOURCE_DIR/server-list.json" ]; then
@@ -306,6 +309,8 @@ for fk_required in \
     image \
     lua \
     server-list.json \
+    waiting_tips.txt \
+    certs/ca-certificates.crt \
     lib/libsoloud.so; do
   [ -e "$DIST_DIR/$fk_required" ] || {
     echo "[x] 打包缺少必需内容：$fk_required" >&2
