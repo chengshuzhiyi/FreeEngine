@@ -22,6 +22,8 @@ S.Page {
     S.Toggle { label: "Hide unselectable cards"; configKey: "hideUseless" }
     S.Divider {}
     S.Toggle { label: "Rotate table card"; configKey: "rotateTableCard" }
+    S.Divider {}
+    S.Toggle { label: "Card tracker optimized"; configKey: "cardTrackerOptimized" }
   }
   S.Panel {
     title: Lua.tr("Privacy and invitations")

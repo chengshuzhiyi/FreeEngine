@@ -21,6 +21,12 @@ Popup {
     radius: 5
     border.color: "#E7E7E8"
     border.width: 1
+    MouseArea {
+      anchors.fill: parent
+      acceptedButtons: Qt.AllButtons
+      hoverEnabled: true
+      onWheel: wheel => wheel.accepted = true
+    }
   }
 
   Loader {

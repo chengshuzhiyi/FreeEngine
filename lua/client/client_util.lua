@@ -131,6 +131,7 @@ function ResetClientLua()
   -- FIXME 怎么混入三国杀要素了，非常坏
   self.disabled_packs = ClientInstance.disabled_packs
   self.disabled_generals = ClientInstance.disabled_generals
+  self.disabled_cards = ClientInstance.disabled_cards
   ClientInstance = self
 end
 
@@ -209,7 +210,7 @@ function CheckSurrenderNegotiationAvailable()
   local mode = Fk.game_modes[curMode] or Fk.game_modes["aaa_role_mode"]
   local playedTime = os.time() - ClientInstance.gameStartTime
   local player = Self:getMark("@ControledBy") ~= 0 and Self:getMark("@ControledBy") or Self
-  return mode:surrenderNegotiationFunc(playedTime, player)
+  return (mode:surrenderNegotiationFunc(playedTime, player))
 end
 
 function SaveRecord()

@@ -227,6 +227,28 @@ BasicItem {
         font.pixelSize: 10
       }
     }
+
+    Rectangle {
+      objectName: "waitingAchievementBadge"
+      readonly property int points: typeof root.accountTitle.achievementPoints === "number"
+        ? root.accountTitle.achievementPoints : -1
+      visible: root.hasPlayer && points >= 0
+      width: Math.min(parent.width, achPtsTxt.implicitWidth + 10)
+      height: 15
+      anchors.horizontalCenter: parent.horizontalCenter
+      radius: 3
+      color: "#fff5dc"
+      border.color: "#c8a252"
+      border.width: 1
+      Text {
+        id: achPtsTxt
+        anchors.centerIn: parent
+        text: "战功 " + parent.points
+        font.pixelSize: 10
+        font.bold: true
+        color: "#7d4f11"
+      }
+    }
   }
 
   Rectangle {

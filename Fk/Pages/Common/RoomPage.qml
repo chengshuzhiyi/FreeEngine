@@ -40,11 +40,12 @@ Item {
     }
   }
 
-  Image {
+  BackgroundMedia {
     id: bg
     source: Config.lobbyBg
+    fallbackSource: Cpp.path + "/image/background"
     anchors.fill: parent
-    fillMode: Image.PreserveAspectCrop
+    visible: gameLoader.scale < 1
 
     layer.enabled: true
     layer.effect: FastBlur {
@@ -495,6 +496,11 @@ Item {
           overviewLoader.overviewType = "GeneralPool";
           overviewDialog.open();
         }
+        onCardPoolRequested: {
+          overviewLoader.overviewSource = "LunarLtk.Pages";
+          overviewLoader.overviewType = "CardPool";
+          overviewDialog.open();
+        }
       }
     }
   }
@@ -514,6 +520,7 @@ Item {
       id: overviewLoader
       property string overviewSource: "LunarLtk.Pages"
       property string overviewType: "GeneralPool"
+      active: overviewType !== "CardPool" || overviewDialog.visible
       anchors.centerIn: parent
       width: parent.width / Config.winScale
       height: parent.height / Config.winScale
@@ -556,11 +563,11 @@ Item {
     //   fillMode: Image.PreserveAspectCrop
     // }
 
-    MediaArea {
+    BackgroundMedia {
       source: Config.roomBg
+      fallbackSource: Cpp.path + "/image/gamebg"
       anchors.fill: parent
-      fillMode: Image.PreserveAspectCrop
-      pause: false
+      onFailed: App.showToast("房间背景无法播放，已显示默认背景")
     }
   }
 

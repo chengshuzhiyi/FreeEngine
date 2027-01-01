@@ -28,6 +28,7 @@ Item {
       ListElement { name: "Mode Settings" }
       ListElement { name: "Package Settings" }
       ListElement { name: "Ban General Settings" }
+      ListElement { name: "Ban Card Settings" }
     }
   }
 
@@ -118,6 +119,10 @@ Item {
       }
     }
     BanGeneralSetting {}
+    Loader {
+      active: SwipeView.isCurrentItem
+      sourceComponent: active ? Qt.createComponent("LunarLtk.Pages", "CardBanOverview") : null
+    }
   }
 
   Rectangle {
@@ -141,6 +146,13 @@ Item {
         text: Lua.tr("OK")
         onClicked: {
           Config.saveConf();
+          if (Config.usingCloudScheme && Config.isCurrentCloudSlotDirty()) {
+            const cloudPayload = Config.cloneBanScheme(Config.curScheme);
+            if (!cloudPayload.name) {
+              cloudPayload.name = Lua.tr("Cloud Slot") + " " + Config.currentCloudSlot;
+            }
+            Config.saveCloudBanScheme(Config.currentCloudSlot, cloudPayload);
+          }
           let k, arr;
 
           const gameMode = Config.preferedMode;
@@ -250,6 +262,11 @@ Item {
                   finalDisabledPack.push(sp.name);
               }
             }
+            // 反向兜底：本机已加载、但服务器目录里既没有对应扩展也没有同名子包的包同样禁用（没写extensionName）
+            for (const p in loaded) {
+              if (!PackSync.isPackAllowedOnServer(p) && !finalDisabledPack.includes(p))
+                finalDisabledPack.push(p);
+            }
           }
 
           // 子包全部被禁用的扩展，也把扩展名加入禁用表
@@ -295,6 +312,7 @@ Item {
               // FIXME 暂且拿他俩没办法
               disabledPack: finalDisabledPack,
               disabledGenerals: boardgameName === "lunarltk" ? disabledGenerals : [],
+              disabledCards: boardgameName === "lunarltk" ? Config.disabledCards.slice() : [],
               // 仅传白名单包名，整包禁用已由 disabledPack 表示。
               generalWhitelistPacks: boardgameName === "lunarltk"
                 ? Object.keys(Config.curScheme.banPkg).filter(p => Config.curScheme.banPkg[p].length > 0) : [],

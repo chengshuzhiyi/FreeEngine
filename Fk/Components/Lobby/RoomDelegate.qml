@@ -15,6 +15,8 @@ Rectangle {
   required property bool outdated
   // 服务端根据本机包状态计算的可旁观标记：版本一致或可向房间快照版本同步时为 true
   required property bool watchable
+  // 是否开局：-1 服务端未下发 / 0 等待中 / 1 已开局
+  required property int started
   required property var timer
   signal join(int roomId, int count, int limit, string password)
   signal watch(int roomId, string password)
@@ -83,6 +85,13 @@ Rectangle {
         font.pixelSize: 15
         font.weight: Font.DemiBold
         color: root.playerNum >= root.capacity ? S.Theme.danger : S.Theme.muted
+      }
+      Text {
+        visible: root.started === 0
+        text: Lua.tr("Waiting")
+        font.pixelSize: 12
+        font.weight: Font.Medium
+        color: S.Theme.secondary
       }
       Item { Layout.fillWidth: true; visible: !passwordEdit.visible }
       S.Field {

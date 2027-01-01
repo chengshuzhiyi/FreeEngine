@@ -522,7 +522,9 @@ end
 ---@param isPrelight? boolean
 function ServerPlayer:prelightSkill(skill, isPrelight)
   if type(skill) == "string" then skill = Fk.skills[skill] end
-  assert(skill:isInstanceOf(Skill))
+  if type(skill) ~= "table" or not skill:isInstanceOf(Skill) then return end
+  if not self:isFakeSkill(skill) then return end
+  isPrelight = not not isPrelight
 
   if not self._prelighted_skills[skill] and not self:hasSkill(skill) then
     self._prelighted_skills[skill] = true
@@ -532,9 +534,9 @@ function ServerPlayer:prelightSkill(skill, isPrelight)
 
   if isPrelight then
     -- self:addSkill(skill)
-    table.insert(self.prelighted_skills, skill)
+    table.insertIfNeed(self.prelighted_skills, skill)
     for _, s in ipairs(skill.related_skills) do
-      table.insert(self.prelighted_skills, s)
+      table.insertIfNeed(self.prelighted_skills, s)
     end
   else
     -- self:loseSkill(skill)

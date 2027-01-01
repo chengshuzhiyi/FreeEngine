@@ -23,6 +23,8 @@ ColumnLayout {
   signal finish()
 
   required property PhotoModel dataModel
+  // 打开时默认选中的页签：0 技能 / 1 装备区 / 2 判定区 / 3 手牌区
+  property int initialTab: 0
   readonly property var accountTitle: Config.titleForPlayer(root.dataModel.playerid)
 
   RowLayout {
@@ -107,6 +109,20 @@ ColumnLayout {
             Lua.tr("Win=%1 Run=%2 Total=%3").arg(winRate.toFixed(2))
               .arg(runRate.toFixed(2)).arg(total);
         }
+      }
+
+      Text {
+        objectName: "detailAchievementPoints"
+        // 服务器随称号广播的公开战功点数；未启用战功或尚未同步时不显示。
+        readonly property int points: typeof root.accountTitle.achievementPoints === "number"
+          ? root.accountTitle.achievementPoints : -1
+        visible: root.dataModel.playerid > 0 && points >= 0
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        elide: Text.ElideRight
+        font.pixelSize: 16
+        color: "#F0C870"
+        text: "战功点 " + points
       }
     }
   }
@@ -424,5 +440,6 @@ ColumnLayout {
     skillDesc.clearSavedText();
     equipDesc.clearSavedText();
     judgeDesc.clearSavedText();
+    if (root.initialTab > 0) drawerBar.currentIndex = root.initialTab;
   }
 }

@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 
 import Fk
+import Fk.Components.Common
 import Fk.Widgets as W
 
 import LunarLtk
@@ -14,6 +15,21 @@ W.PageBase {
   id: root
 
   property bool loaded: false
+  property bool roomPool: false
+  property bool banOnly: false
+  readonly property var banned: roomPool ? (Lua.client.disabled_cards ?? []) : Config.disabledCards
+  property var roomBans: ({})
+
+  function isBanned(card) {
+    return root.roomPool || (card.canDisable && banned.includes(card.name));
+  }
+
+  Label {
+    anchors.centerIn: gridView
+    visible: root.loaded && packages.count === 0
+    text: Lua.tr(root.roomPool ? "No banned cards in room" : "No bannable cards")
+    font.pixelSize: 16
+  }
 
   Rectangle {
     anchors.fill: listView
@@ -24,7 +40,7 @@ W.PageBase {
   ListView {
     id: listView
     clip: true
-    width: 130
+    width: root.width < 520 ? 108 : 130
     height: parent.height - 20
     y: 10
     ScrollBar.vertical: ScrollBar {}
@@ -32,7 +48,7 @@ W.PageBase {
       id: packages
     }
 
-    highlight: Rectangle { color: "#E91E63"; radius: 5 }
+    highlight: Rectangle { color: root.banOnly ? "#d3e8e4" : "#E91E63"; radius: 5 }
     highlightMoveDuration: 500
 
     delegate: Item {
@@ -40,8 +56,14 @@ W.PageBase {
       height: 40
 
       Text {
-        text: Lua.tr(name)
+        text: Lua.tr(name) + (banCount ? "  " + Lua.tr("Prohibit") + " " + banCount : "")
         anchors.centerIn: parent
+        width: parent.width - 8
+        horizontalAlignment: Text.AlignHCenter
+        font.pixelSize: 14
+        minimumPixelSize: 12
+        fontSizeMode: Text.HorizontalFit
+        elide: Text.ElideRight
       }
 
       W.TapHandler {
@@ -66,12 +88,33 @@ W.PageBase {
     cellWidth: 100
 
     delegate: CardItem {
+      id: tile
       autoBack: false
       showDetail: false
       selectable: true
       property int dupCount: 0
       required property var modelData
       dataModel: Ltk.createCardModel(modelData.cid);
+
+      Rectangle {
+        anchors.fill: parent
+        z: 10
+        color: "black"
+        opacity: root.isBanned(tile.modelData) ? 0.5 : 0
+      }
+      GlowText {
+        z: 11
+        visible: root.isBanned(tile.modelData)
+        anchors.centerIn: parent
+        text: Lua.tr("Prohibit")
+        font.family: Config.li2Name
+        font.pixelSize: 36
+        font.weight: Font.Medium
+        color: "#E4D5A0"
+        glow.color: "black"
+        glow.spread: 0.3
+        glow.radius: 5
+      }
 
       Text {
         anchors.right: parent.right
@@ -93,8 +136,10 @@ W.PageBase {
 
       onClicked: {
         cardDetail.cid = modelData.cid;
+        cardDetail.selectedCard = modelData;
         cardDetail.cards = modelData.cards;
         cardDetail.updateCard();
+        cardDetail.visible = true;
       }
     }
   }
@@ -116,19 +161,29 @@ W.PageBase {
       easing.type: Easing.InOutQuad
     }
     onFinished: {
+      if (listView.currentIndex < 0 || listView.currentIndex >= packages.count) return;
+      cardDetail.selectedCard = null;
+      // cardDetail.visible = false;
       const pkg = listView.model.get(listView.currentIndex).name;
-      const idList = Ltk.getCards(pkg);
+      const idList = root.roomPool ? root.roomBans[pkg] : Ltk.getCards(pkg);
       const cardList = idList.map(id => Ltk.getCardData(id));
+      if (root.roomPool) {
+        gridView.model = cardList.map(c => ({ name: c.name, extension: pkg, cid: c.cid, canDisable: c.canDisable }));
+        appearAnim.start();
+        return;
+      }
 
       const groupedCardList = [];
       let groupedCards = {};
       cardList.forEach(c => {
+        if (root.banOnly && !c.canDisable) return;
         const name = c.name;
         if (!groupedCards[name]) {
           groupedCardList.push(name);
           groupedCards[name] = [];
         }
         groupedCards[name].push({
+          canDisable: c.canDisable,
           cid: c.cid,
           suit: c.suit,
           number: c.number,
@@ -142,6 +197,7 @@ W.PageBase {
           model.push({
             name: name,
             extension: pkg,
+            canDisable: cards[0].canDisable,
             suit: cards[0].suit,
             number: cards[0].number,
             cid: cards[0].cid,
@@ -151,6 +207,8 @@ W.PageBase {
             name: name,
             cid: cards[0].cid,
             cards: cards,
+            extension: pkg,
+            canDisable: cards[0].canDisable,
           })
         }
       });
@@ -183,7 +241,9 @@ W.PageBase {
 
   Rectangle {
     id: cardDetail
-    width: 310
+    visible: true
+    property var selectedCard: null
+    width: Math.min(310, Math.max(160, root.width - listView.width - 120))
     height: parent.height - 20
     y: 10
     anchors.right: parent.right
@@ -217,7 +277,7 @@ W.PageBase {
       cardText.clearSavedText();
       audioRow.clear();
       cardText.append(Lua.tr(":" + data.name));
-      addCardAudio(data)
+      root.addCardAudio(data);
       const skills = Ltk.getCard(cid).special_skills || [];
       if (skills.length > 0) {
         cardText.append("<br/>" + Lua.tr("Special card skills:"));
@@ -335,6 +395,21 @@ W.PageBase {
             }
           }
         }
+
+        Switch {
+          Layout.fillWidth: true
+          visible: !root.roomPool && !!cardDetail.selectedCard?.canDisable
+          text: Lua.tr("Disable Card")
+          font.pixelSize: 16
+          checked: !!cardDetail.selectedCard && root.banned.includes(cardDetail.selectedCard.name)
+          onToggled: {
+            const card = cardDetail.selectedCard;
+            if (root.roomPool || !card?.canDisable) return;
+            const names = Config.disabledCards.filter(n => n !== card.name);
+            if (checked) names.push(card.name);
+            Config.saveCardBanScheme(names);
+          }
+        }
       }
     }
   }
@@ -389,10 +464,15 @@ W.PageBase {
 
   function loadPackages() {
     if (loaded) return;
-    const packs = Ltk.getAllCardPack();
+    const packs = Ltk.getAllCardPack(root.banOnly);
+    if (root.roomPool) {
+      root.roomBans = Ltk.getRoomCardBans() || {};
+      packs.sort((a, b) => (root.roomBans[b]?.length ?? 0) - (root.roomBans[a]?.length ?? 0));
+    }
     packs.forEach(name => {
-      if (!Config.serverHiddenPacks.includes(name)) {
-        packages.append({ name: name });
+      const banCount = root.roomBans[name]?.length ?? 0;
+      if (!Config.serverHiddenPacks.includes(name) && (!root.roomPool || banCount > 0)) {
+        packages.append({ name, banCount });
       }
     });
     loaded = true;

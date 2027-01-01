@@ -26,3 +26,8 @@ PopupItem 1.0 PopupItem.qml
 PageBase 1.0 PageBase.qml
 PopupLoader 1.0 PopupLoader.qml
 TapHandler 1.0 TapHandler.qml
+MButton 1.0 MButton.qml
+MIconButton 1.0 MIconButton.qml
+MTag 1.0 MTag.qml
+MTextField 1.0 MTextField.qml
+UiIcon 1.0 UiIcon.qml

@@ -110,7 +110,7 @@ function ServerPlayerBase:reconnect()
   self:doNotify("Reconnect", summary)
   local owner = room.room:getOwner()
   if owner then
-    self:doNotify("RoomOwner", { owner:getId() })
+    self:doNotify("RoomOwner", { owner:getId(), room.id })
   end
 
   room:broadcastProperty(self, "state")

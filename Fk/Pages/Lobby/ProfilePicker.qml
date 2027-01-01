@@ -106,6 +106,17 @@ ColumnLayout {
         required property var modelData
         width: grid.cellWidth
         height: grid.cellHeight
+        Rectangle {
+          objectName: "titleNewDot"
+          visible: !root.avatars && Config.isNewTitle(tile.modelData.id)
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.margins: 6
+          width: 10; height: 10; radius: 5
+          color: "#e5484d"
+          border.color: "white"
+          z: 3
+        }
         Basic.AbstractButton {
           id: choice
           objectName: root.artwork ? "selectArt_" + tile.modelData.id : ""

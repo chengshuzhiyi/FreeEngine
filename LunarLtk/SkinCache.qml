@@ -47,14 +47,29 @@ QtObject {
   signal batchAllFinished(int completed, int failed, int total)
 
   function version(skin) {
-    return Number.isSafeInteger(skin.revision) && skin.revision > 1 ? skin.revision : 1;
+    const raw = skin ? (skin.revision !== undefined && skin.revision !== null ? skin.revision : skin.version) : null;
+    if (raw === undefined || raw === null) return 1;
+    if (Number.isSafeInteger(raw)) return raw > 1 ? raw : 1;
+    const s = String(raw).trim().replace(/[^0-9A-Za-z._-]/g, "_");
+    if (!s || s === "1" || s === "v1") return 1;
+    if (/^[0-9]+$/.test(s)) {
+      const n = Number(s);
+      return Number.isSafeInteger(n) && n > 1 ? n : 1;
+    }
+    return s;
   }
 
   // 第一版沿用原目录。更新写到独立目录，Spine 的图集和骨骼必须来自同一版。
   function directory(skin, revision = version(skin)) {
     const hash = Ltk.urlToBase62(skin.path);
-    if (!skin.is_skel) return `lunarltk/skins/${hash}/`;
-    return `lunarltk/skel/${hash}/` + (revision > 1 ? `v${revision}/` : "");
+    const verSuffix = (revision !== 1 && revision !== "1" && revision !== "") ? `v${revision}/` : "";
+    if (!skin.is_skel) return `lunarltk/skins/${hash}/${verSuffix}`;
+    return `lunarltk/skel/${hash}/${verSuffix}`;
+  }
+
+  // 只在拼接 URL 时编码，索引、下载目的地和磁盘检查使用原始文件名。
+  function encodePath(file) {
+    return String(file).split("/").map(encodeURIComponent).join("/");
   }
 
   function usePersistentCache() {
@@ -80,6 +95,15 @@ QtObject {
       const skelDirs = (parsed.skel && typeof parsed.skel === "object") ? parsed.skel : {};
       const statics = (parsed.staticFiles && typeof parsed.staticFiles === "object") ? parsed.staticFiles : {};
       const markers = (parsed.markers && typeof parsed.markers === "object") ? parsed.markers : {};
+      // 旧客户端可能将截断文件误记为已下载。仅让受影响的记录重新核对磁盘，保留其余索引。
+      if (!parsed.literalPaths) {
+        for (const dir of Object.keys(skelDirs)) {
+          if (/[#?%]/.test(skelDirs[dir])) delete skelDirs[dir];
+        }
+        for (const path of Object.keys(statics)) {
+          if (/[#?%]/.test(path)) delete statics[path];
+        }
+      }
       // 抽检 1 个已缓存文件，若用户手动清空过 assets 目录则自动丢弃旧索引
       let canary = "";
       const skelKeys = Object.keys(skelDirs);
@@ -118,6 +142,7 @@ QtObject {
     try {
       const payload = JSON.stringify({
         v: 1,
+        literalPaths: true,
         skel: _cache.readySkelDirs,
         staticFiles: _cache.readyStaticFiles,
         markers: _cache.markerCache
@@ -213,6 +238,60 @@ QtObject {
     }
   }
 
+  // 删除单个远程皮肤的本地缓存文件（只删除该皮肤声明的文件，避免误删同目录其它双形态皮肤）
+  function removeSkinCache(skin) {
+    if (!skin || !/^https?:\/\//.test(skin.path)) {
+      return { removed: 0, failed: 0, supported: true };
+    }
+    if (!backend || typeof backend.removeFileFromAssets !== "function") {
+      return { removed: 0, failed: 0, supported: false };
+    }
+    const dirs = [];
+    const curDir = directory(skin);
+    if (curDir) dirs.push(curDir);
+    if (version(skin) > 1) {
+      const prevDir = previousDirectory(skin);
+      if (prevDir && dirs.indexOf(prevDir) < 0) dirs.push(prevDir);
+      const v1Dir = directory(skin, 1);
+      if (v1Dir && dirs.indexOf(v1Dir) < 0) dirs.push(v1Dir);
+    }
+
+    const relFiles = skin.is_skel
+      ? Array.from(new Set(Array.from(skin.files || [])))
+      : (skin.name ? [skin.name] : []);
+
+    let removed = 0;
+    let failed = 0;
+    for (let i = 0; i < dirs.length; i++) {
+      const d = dirs[i];
+      for (let j = 0; j < relFiles.length; j++) {
+        const dest = d + relFiles[j];
+        if (backend.existsInAssets(dest)) {
+          if (backend.removeFileFromAssets(dest)) removed++;
+          else failed++;
+        }
+        delete _cache.presentCache[dest];
+        delete _cache.readyStaticFiles[dest];
+        delete lastFailures[dest];
+      }
+      invalidateDirectory(d);
+    }
+
+    if (version(skin) > 1) {
+      const mKey = marker(skin);
+      if (backend.existsInAssets(mKey)) {
+        backend.removeFileFromAssets(mKey);
+      }
+      delete _cache.markerCache[mKey];
+    }
+
+    if (usePersistentCache()) {
+      _cache.indexDirty = true;
+      flushIndex();
+    }
+    return { removed: removed, failed: failed, supported: true };
+  }
+
   function missing(skin, verifyDisk = false) {
     if (!/^https?:\/\//.test(skin.path)) return [];
     const dir = directory(skin);
@@ -252,7 +331,7 @@ QtObject {
     if (!verifyDisk && useCache && !pending[staticKey] && _cache.readyStaticFiles[staticKey]) {
       return [];
     }
-    const ok = !!Fs.resolveFile(`${Cpp.path}/assets/${staticKey}`);
+    const ok = !!Fs.resolveFile(`${Cpp.path}/assets/${encodePath(staticKey)}`);
     if (useCache) {
       if (ok && !_cache.readyStaticFiles[staticKey]) {
         _cache.readyStaticFiles[staticKey] = 1;
@@ -325,10 +404,11 @@ QtObject {
     pendingWaiters[dest] = [skin];
     pendingSince[dest] = Date.now();
     delete lastFailures[dest];
-    const suffix = skin.is_skel && version(skin) > 1 ? "?revision=" + version(skin) : "";
-    const encodedFile = file.split("/").map(encodeURIComponent).join("/");
+    const rev = version(skin);
+    const baseUrl = skin.path + encodePath(file);
+    const suffix = rev !== 1 ? ((baseUrl.includes("?") ? "&" : "?") + "revision=" + encodeURIComponent(String(rev))) : "";
     try {
-      backend.downloadFileToAssets(skin.path + encodedFile + suffix, dest);
+      backend.downloadFileToAssets(baseUrl + suffix, dest);
     } catch (e) {
       if (pending[dest] !== skin) return false;
       delete pending[dest];

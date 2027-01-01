@@ -285,6 +285,16 @@ Item {
           Layout.preferredWidth: changeAvatar.Layout.preferredWidth
           text: Config.titlePending ? Lua.tr("Updating…") : Lua.tr("Change title")
           enabled: root.canEquip
+          Rectangle {
+            objectName: "titleMenuNewDot"
+            visible: Config.hasNewTitles
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: -3
+            width: 10; height: 10; radius: 5
+            color: "#e5484d"
+            border.color: "white"
+          }
           onClicked: root.editing = "title"
         }
       }
@@ -384,7 +394,10 @@ Item {
     active: root.editing === "avatar" || root.editing === "title"
     sourceComponent: ProfilePicker {
       avatars: root.editing === "avatar"
-      onCancelled: root.editing = ""
+      onCancelled: {
+        if (!avatars) Config.markTitlesSeen()
+        root.editing = ""
+      }
       onConfirmed: id => {
         if (avatars) {
           if (opTimer.running) return
@@ -393,6 +406,7 @@ Item {
           Cpp.notifyServer("UpdateAvatar", id)
         } else {
           Config.equipTitle(id)
+          Config.markTitlesSeen()
         }
         root.editing = ""
       }

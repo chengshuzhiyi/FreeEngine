@@ -93,10 +93,11 @@ W.PageBase {
 
     Button {
       text: Lua.tr("Copy as ban scheme")
+      enabled: !!Lua.client.settings
       onClicked: {
         const disabledGenerals = new Set(Lua.client.disabled_generals);
         const whitelistPacks = Lua.client.getSettings("generalWhitelistPacks");
-        const disabledPack = Lua.client.disabled_packs;
+        const disabledPack = Lua.client.disabled_packs ?? [];
         const allPack = Ltk.getAllGeneralPack();
         const scheme = {
           name: (new Date).toJSON(),
@@ -226,8 +227,8 @@ W.PageBase {
   }
 
   Component.onCompleted: {
-    const disabledGenerals = Lua.client.disabled_generals;
-    const disabledPack = Lua.client.disabled_packs;
+    const disabledGenerals = Lua.client.disabled_generals ?? [];
+    const disabledPack = Lua.client.disabled_packs ?? [];
     const allPack = Ltk.getAllGeneralPack();
     pkgModel.clear();
     const allGenerals = [];
@@ -244,7 +245,7 @@ W.PageBase {
       allGenerals.push(...generals);
     }
     root.generalCount = allGenerals.length;
-    if (!Lua.client.getSettings("disableSameConvert")) {
+    if (!Lua.client.settings || !Lua.client.getSettings("disableSameConvert")) {
       const luaAllGenerals = allGenerals.map((name) => JSON.stringify(name)).join(", ");
       root.sameConvertedGeneralCount = Lua.evaluate(`(function()
         local trueNames = {}

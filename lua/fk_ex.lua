@@ -246,6 +246,7 @@ end
 ---@field public role_visible? fun(self: VisibilitySkill, player: Player, target: Player): any @ 身份的可见性
 
 ---@class CardSpec
+---@field public can_disable? boolean @ 允许房主按完整牌名禁用，默认关闭
 ---@field public name string @ 卡牌的名字
 ---@field public suit? Suit @ 卡牌的花色（四色及无花色）
 ---@field public number? integer @ 卡牌的点数（0到K）
@@ -279,6 +280,7 @@ function fk.readCardSpecToCard(card, spec)
   card.skill = skill or (card.type == Card.TypeEquip and
     Fk.skills["default_equip_skill"] or Fk.skills["default_card_skill"])
   card.special_skills = spec.special_skills
+  card.can_disable = spec.can_disable == true
   card.is_damage_card = spec.is_damage_card
   card.is_recover_card = spec.is_recover_card
   card.damage_type = spec.damage_type
@@ -344,7 +346,7 @@ end
 ---@field public main_mode? string @ 主模式名（用于判断此模式是否为某模式的衍生）
 ---@field public winner_getter? fun(self: GameMode, victim: ServerPlayer): ServerPlayer | string @ 在死亡流程中用于判断是否结束游戏，并输出胜利者
 ---@field public surrender_func? fun(self: GameMode, playedTime: number, player: Player): table @ 投降条件判断
----@field public surrender_negotiation_func? fun(self: GameMode, playedTime: number, player: Player): table @ 协商投降条件判断
+---@field public surrender_negotiation_func? fun(self: GameMode, playedTime: number, player: Player): table, Player[]? @ 协商投降条件判断（可选返回自定义询问目标列表）
 ---@field public is_counted? fun(self: GameMode, room: Room): boolean @ 是否计入胜率统计
 ---@field public feasible? fun(self: GameMode, settings: W.SettingsParam): boolean @ 是否允许创房间
 ---@field public get_adjusted? fun(self: GameMode, player: ServerPlayer): table @ 调整玩家初始属性

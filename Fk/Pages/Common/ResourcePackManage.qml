@@ -11,7 +11,10 @@ import Fk.Widgets as W
 W.PageBase {
   id: root
 
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+
   property var currentEnabled: []
+  property var missingPacks: []
   property var fullAvailableList: []
   property var fullEnabledList: []
 
@@ -19,7 +22,7 @@ W.PageBase {
   ListModel { id: enabledPackModel }
 
   function rebuildListModels() {
-    let keyword = searchField.text.trim().toLowerCase();
+    let keyword = header.query.trim().toLowerCase();
     availablePackModel.clear();
     enabledPackModel.clear();
     const availList = keyword === "" ? fullAvailableList :
@@ -27,7 +30,9 @@ W.PageBase {
     const enableList = keyword === "" ? fullEnabledList :
       fullEnabledList.filter(n => n.toLowerCase().includes(keyword));
     availList.forEach(p => availablePackModel.append({ name: p }));
-    enableList.forEach(p => enabledPackModel.append({ name: p }));
+    enableList.forEach(p => enabledPackModel.append({
+      name: p, priority: fullEnabledList.indexOf(p) + 1, last: p === fullEnabledList[fullEnabledList.length - 1]
+    }));
   }
 
   function applyFilter() { rebuildListModels(); }
@@ -45,7 +50,7 @@ W.PageBase {
   function disablePack(name) {
     const idx = fullEnabledList.indexOf(name);
     if (idx !== -1) fullEnabledList.splice(idx, 1);
-    if (fullAvailableList.indexOf(name) === -1)
+    if (!missingPacks.includes(name) && fullAvailableList.indexOf(name) === -1)
       fullAvailableList.unshift(name);
     applyFilter();
   }
@@ -89,63 +94,50 @@ W.PageBase {
     }
   }
 
-  Component.onCompleted: {
-    availablePackModel.clear();
-    enabledPackModel.clear();
-    let allPacks = Backend.ls(Cpp.path + "/resource_pak/").filter(dir => {
-      let full_dir = Cpp.path + "/resource_pak/" + encodeURIComponent(dir)
-      return Fs.isDir(Fs.convertUrlToPath(full_dir));
-    });
-    currentEnabled = Config.enabledResourcePacks || [];
-    let enabledSet = new Set(currentEnabled.filter(p => allPacks.indexOf(p) !== -1));
-    let available = allPacks.filter(p => !enabledSet.has(p));
-    fullEnabledList = currentEnabled.filter(p => allPacks.indexOf(p) !== -1);
-    fullAvailableList = available;
+  Component.onCompleted: loadPacks()
+
+  Connections {
+    target: Qt.application
+    enabled: ResourcePacks.android && root.visible
+    function onStateChanged() {
+      if (Qt.application.state === Qt.ApplicationActive && !ResourcePacks.importing)
+        root.loadPacks(true);
+    }
+  }
+
+  function loadPacks(keepChanges = false) {
+    const allPacks = ResourcePacks.scan();
+    const saved = keepChanges ? fullEnabledList : (Config.enabledResourcePacks || []);
+    const enabled = [];
+    for (let i = 0; i < saved.length; ++i) {
+      const name = String(saved[i]);
+      if (ResourcePacks.validName(name) && !enabled.includes(name)
+          && (ResourcePacks.android || allPacks.includes(name))) enabled.push(name);
+    }
+    // Android 暂时读不到目录时保留原顺序，避免一次保存清空已启用的包。
+    missingPacks = enabled.filter(name => !allPacks.includes(name));
+    if (!keepChanges) currentEnabled = enabled.slice();
+    fullEnabledList = enabled;
+    fullAvailableList = allPacks.filter(name => !enabled.includes(name));
     applyFilter();
   }
 
-  ToolBar {
-    id: bar
-    width: parent.width
-    RowLayout {
-      anchors.fill: parent
-      ToolButton {
-        icon.source: AppPath + "/image/modmaker/back"
-        onClicked: {
-          let enabledList = [];
-          for (let i = 0; i < enabledPackModel.count; ++i) {
-            enabledList.push(enabledPackModel.get(i).name);
-          }
-          // 过滤状态下已启用列表被筛掉的部分也要合并回来
-          for (let i = 0; i < fullEnabledList.length; ++i) {
-            if (enabledList.indexOf(fullEnabledList[i]) === -1)
-              enabledList.push(fullEnabledList[i]);
-          }
-          let isSame = enabledList.length === currentEnabled.length &&
-          enabledList.every((v, i) => v === currentEnabled[i]);
-          if (isSame) {
-            App.quitPage();
-          } else {
-            quitDialog.open();
-          }
-        }
+  FolderDialog {
+    id: packPicker
+    title: "选择已解压的资源包文件夹"
+    onAccepted: ResourcePacks.importFolder(selectedFolder)
+  }
+
+  Connections {
+    target: ResourcePacks
+    function onFinished(name, error) {
+      if (error) {
+        App.showToast(error);
+        return;
       }
-      Label {
-        text: qsTr("Resource Package Manager")
-        horizontalAlignment: Qt.AlignHCenter
-        Layout.fillWidth: true
-      }
-      TextField {
-        id: searchField
-        placeholderText: qsTr("Search Resource Packs")
-        Layout.preferredWidth: 220
-        clip: true
-        onTextChanged: applyFilter()
-      }
-      ToolButton {
-        text:  qsTr("Undo Changes");
-        onClicked: root.Component.onCompleted()
-      }
+      header.query = "";
+      root.loadPacks(true);
+      App.showToast("已导入 " + name);
     }
   }
 
@@ -167,189 +159,197 @@ W.PageBase {
     }
   }
 
-  RowLayout {
+  ColumnLayout {
     anchors.fill: parent
-    anchors.margins: 60
-    spacing: 40
-    anchors.verticalCenter: parent.verticalCenter
+    anchors.margins: 16
+    spacing: 12
 
-    Rectangle {
-      radius: 16
-      color: "#80FFFFFF"
-      border.color: "#eeeeee"
-      //opacity: 0.5
-
-      border.width: 1
+    RowLayout {
       Layout.fillWidth: true
-      Layout.preferredWidth: 340
-      height: 420
+      spacing: 12
 
-      ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 32
-        spacing: 24
-        Label {
-          text: qsTr("Available Resource Packs")
-          font.bold: true
-          font.pixelSize: 20
-          horizontalAlignment: Text.AlignHCenter
-          Layout.alignment: Qt.AlignHCenter
+      PackageHeader {
+        id: header
+        Layout.preferredWidth: 1
+        title: qsTr("Resource Package Manager")
+        placeholder: qsTr("Search Resource Packs")
+        onQueryChanged: root.applyFilter()
+        onBackRequested: {
+          if (root.fullEnabledList.length === root.currentEnabled.length &&
+              root.fullEnabledList.every((name, i) => name === root.currentEnabled[i]))
+            App.quitPage();
+          else
+            quitDialog.open();
         }
-        ListView {
-          Layout.fillWidth: true
-          Layout.fillHeight: true
-          model: availablePackModel
-          delegate: ItemDelegate {
-            width: 372
-            height: 56
-            Row {
-              spacing: 16
-              Rectangle {
-                width: 50; height: 50; radius: 8
-                color: "transparent"
-                Image {
-                  anchors.fill: parent
-                  anchors.margins: 2
-                  source: AppPath + "/resource_pak/" + encodeURIComponent(name) + "/icon.png"
-                  fillMode: Image.PreserveAspectFit
-                  visible: status === Image.Ready
-                }
-              }
-              Text { text: name; font.bold: true; font.pixelSize: 16 }
-            }
-            onClicked: {
-              root.enablePack(name);
-            }
-
-          }
-          footer: Label {
-            text: qsTr("%1 Resource Packs Available").arg(availablePackModel.count)
-            horizontalAlignment: Text.AlignHCenter
-            Layout.alignment: Qt.AlignHCenter
-          }
+      }
+      W.MButton {
+        visible: ResourcePacks.android
+        enabled: !ResourcePacks.importing
+        text: enabled ? "导入文件夹" : "导入中 " + ResourcePacks.copied
+        onClicked: packPicker.open()
+      }
+      W.MButton {
+        variant: "ghost"
+        iconName: "refresh"
+        text: qsTr("Undo Changes")
+        onClicked: root.loadPacks()
+      }
+      W.MButton {
+        variant: "gold"
+        iconName: "check"
+        text: qsTr("Save")
+        onClicked: {
+          Config.enabledResourcePacks = root.fullEnabledList.slice();
+          Config.saveConf();
+          App.quitPage();
         }
       }
     }
 
-    Rectangle {
-      radius: 16
-      color: "#80FFFFFF"
-      border.color: "#eeeeee"
-      //opacity: 0.5
-
-      border.width: 1
+    RowLayout {
       Layout.fillWidth: true
-      Layout.preferredWidth: 340
-      height: 420
-      ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 32
-        spacing: 24
-        Label {
-          text: qsTr("Enabled Resource Packs (Highest Priority at Top)")
-          font.bold: true
-          font.pixelSize: 20
-          horizontalAlignment: Text.AlignHCenter
-          Layout.alignment: Qt.AlignHCenter
-        }
-        ListView {
-          id: enabledListView
-          Layout.fillWidth: true
-          Layout.fillHeight: true
-          model: enabledPackModel
-          delegate: ItemDelegate {
-            width: 372
-            height: 56
-            RowLayout {
-              width: parent.width
-              spacing: 8
-              Rectangle {
-                width: 50
-                height: 50
-                radius: 8
-                color: "transparent"
-                Image {
-                  anchors.fill: parent
-                  anchors.margins: 2
-                  source: AppPath + "/resource_pak/" + encodeURIComponent(name) + "/icon.png"
-                  fillMode: Image.PreserveAspectFit
-                  visible: status === Image.Ready
-                }
-              }
-              Text {
-                text: name
-                font.bold: true
-                font.pixelSize: 16
-                Layout.fillWidth: true
-              }
-
-              // 上移按钮
-              Button {
-                id: upButton
-                text: "↑"
-                enabled: index > 0
-                onClicked: {
-                  root.moveEnabledUp(name);
-                }
-                onPressAndHold: { // 长按置首
-                  root.moveEnabledToTop(name);
-                }
-              }
-
-              // 下移按钮
-              Button {
-                id: downButton
-                text: "↓"
-                enabled: index < enabledPackModel.count - 1
-                onClicked: {
-                  root.moveEnabledDown(name);
-                }
-                onPressAndHold: { // 长按置尾
-                  root.moveEnabledToBottom(name);
-                }
-              }
-
-              // 卸载按钮
-              Button {
-                id: unloadButton
-                text: "×"
-                onClicked: {
-                  root.disablePack(name);
-                }
-              }
-            }
-
-            // 点击事件区域，仅覆盖资源包图标和名称，不包括按钮
-            /* MouseArea {
-              onClicked: {
-                availablePackModel.insert(0, { name: name });
-                enabledPackModel.remove(index);
-              }
-            } */
-          }
-          footer: Label {
-            text: qsTr("%1 Resource Packs Enabled").arg(enabledPackModel.count)
-            horizontalAlignment: Text.AlignHCenter
-            Layout.alignment: Qt.AlignHCenter
-          }
-        }
-      }
+      Layout.fillHeight: true
+      spacing: 14
+      PackColumn { activeList: false }
+      PackColumn { activeList: true }
     }
   }
 
-  // 底部按钮
-  Row {
-    anchors.bottom: parent.bottom
-    anchors.horizontalCenter: parent.horizontalCenter
-    spacing: 20
-    Button {
-      width: 150
-      text: qsTr("Save")
-      onClicked: {
-        // 使用完整列表保存，确保搜索筛选掉的条目也被保留
-        Config.enabledResourcePacks = root.fullEnabledList.slice();
-        Config.saveConf();
-        App.quitPage();
+  component PackColumn: Rectangle {
+    id: pane
+    required property bool activeList
+    Layout.fillWidth: true
+    Layout.preferredWidth: 1
+    Layout.fillHeight: true
+    color: Config.surfaceColor
+    border.color: Config.outlineVariantColor
+    radius: 14
+
+    ColumnLayout {
+      anchors.fill: parent
+      anchors.margins: 14
+      spacing: 10
+
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
+        Text {
+          Layout.fillWidth: true
+          Layout.minimumWidth: 0
+          text: pane.activeList ? qsTr("Enabled Resource Packs (Highest Priority at Top)") : qsTr("Available Resource Packs")
+          font.family: Config.fontBody
+          font.pixelSize: Config.uiFontSize(15)
+          font.weight: Font.DemiBold
+          elide: Text.ElideRight
+          color: Config.surfaceTextColor
+        }
+        W.MTag { mono: true; text: String(packList.count) }
+      }
+      Rectangle { Layout.fillWidth: true; height: 1; color: Config.outlineVariantColor }
+
+      ListView {
+        id: packList
+        Layout.fillHeight: true
+        Layout.fillWidth: true
+        clip: true
+        spacing: 6
+        model: pane.activeList ? enabledPackModel : availablePackModel
+        ScrollBar.vertical: W.CommonScrollBar {}
+
+        Text {
+          anchors.centerIn: parent
+          width: parent.width - 16
+          wrapMode: Text.Wrap
+          horizontalAlignment: Text.AlignHCenter
+          visible: packList.count === 0
+          text: header.query.trim() ? "未找到匹配的资源包" : pane.activeList ? "尚未启用资源包"
+                : ResourcePacks.android && root.fullEnabledList.length === root.missingPacks.length
+                  ? "未读到资源包。请检查 files/resource_pak 下的解压目录，或直接导入文件夹。"
+                  : "暂无可用资源包"
+          color: Config.surfaceFaintTextColor
+          font.family: Config.fontBody
+          font.pixelSize: Config.uiFontSize(13)
+        }
+
+        delegate: Rectangle {
+          id: packRow
+          readonly property string packName: model.name
+          width: packList.width - 8
+          height: Math.max(64, Config.touchUi ? Config.touchHeight + 16 : 64)
+          radius: 10
+          color: Config.surface2Color
+
+          MouseArea {
+            anchors.fill: parent
+            visible: !pane.activeList
+            onClicked: root.enablePack(packRow.packName)
+          }
+
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 10
+            anchors.rightMargin: 8
+            spacing: 8
+
+            Rectangle {
+              implicitWidth: 44
+              implicitHeight: 44
+              radius: 6
+              color: Config.primaryContainerColor
+              W.UiIcon {
+                anchors.centerIn: parent
+                visible: icon.status !== Image.Ready
+                name: "image"
+                iconColor: Config.primaryColor
+                size: 22
+              }
+              Image {
+                id: icon
+                anchors.fill: parent
+                source: ResourcePacks.urlFor(packRow.packName) + "/icon.png"
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+              }
+            }
+
+            Text {
+              Layout.fillWidth: true
+              Layout.minimumWidth: 0
+              text: root.missingPacks.includes(packRow.packName) ? packRow.packName + "（未读到）" : packRow.packName
+              textFormat: Text.PlainText
+              color: Config.surfaceTextColor
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(13)
+              font.weight: Font.DemiBold
+              maximumLineCount: 2
+              wrapMode: Text.Wrap
+              elide: Text.ElideRight
+            }
+            W.MIconButton {
+              visible: pane.activeList
+              iconName: "arrowUp"
+              enabled: pane.activeList && model.priority > 1
+              Accessible.name: "上移"
+              onClicked: root.moveEnabledUp(packRow.packName)
+              onPressAndHold: root.moveEnabledToTop(packRow.packName)
+            }
+            W.MIconButton {
+              visible: pane.activeList
+              iconName: "arrowDown"
+              enabled: pane.activeList && !model.last
+              Accessible.name: "下移"
+              onClicked: root.moveEnabledDown(packRow.packName)
+              onPressAndHold: root.moveEnabledToBottom(packRow.packName)
+            }
+            W.MButton {
+              size: "sm"
+              variant: pane.activeList ? "ghost" : "tonal"
+              iconName: pane.activeList ? "close" : "plus"
+              text: pane.activeList ? "停用" : "启用"
+              onClicked: pane.activeList ? root.disablePack(packRow.packName) : root.enablePack(packRow.packName)
+            }
+          }
+        }
       }
     }
   }

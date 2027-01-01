@@ -92,6 +92,106 @@ RoomBase {
     }
   }
 
+  // 记牌器：跟随其他玩家武将牌显示已知手牌（z够高于以盖住处理区的牌） FIXME：也会盖住进度条、提示文字
+  Repeater {
+    id: cardTrackers
+    model: photoModel
+
+    Item {
+      id: cardTracker
+      required property PhotoModel modelData
+      readonly property int pid: modelData.playerid
+      readonly property Item photo: roomScene.getPhoto(pid) ?? null
+      readonly property var known: roomScene.knownHandcards[String(pid)] ?? null
+
+      readonly property string cardsText: {
+        if (!Config.cardTrackerOptimized || !pid || pid === Cpp.self.id || !known) return "";
+
+        const ids = (known.known?.length ? known.known : known.uncertain) ?? [];
+        if (!ids.length) return "";
+
+        const shown = ids.length > 6 ? ids.slice(0, 5).concat(["+" + (ids.length - 5)]) : ids;
+
+        try {
+          return shown.map(cid => {
+            if (typeof cid !== "number") return cid;
+            return (Ltk.getCard(cid)?.toLogString(false) ?? "?").replace(/[\[\]]/g, "");
+          }).join("\n");
+        } catch (e) { return ""; }
+      }
+
+      // 跟随武将牌的位置与缩放（photo 移动/缩放时重算）
+      readonly property point anchor: {
+        if (!photo) return Qt.point(0, 0);
+        photo.x;
+        photo.y;
+        photo.scale;
+        return photo.mapToItem(roomScene, photo.photoMask.x - 20, photo.height + 26);
+      }
+
+      x: anchor.x
+      y: anchor.y
+      width: photo ? photo.width - (photo.photoMask.x - 20) - 4 : 103
+      height: knownCardsFlow.height + 4
+      scale: photo ? photo.scale : 1
+      transformOrigin: Item.TopLeft
+      z: 3
+      visible: cardsText !== "" && !!photo
+
+      // 点击方框直接打开其详情并切到手牌页
+      HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+      TapHandler {
+        acceptedButtons: Qt.LeftButton
+        onTapped: {
+          roomScene.showInfoPopup(
+            Qt.createComponent("LunarLtk.Pages.InfoPopups", "PlayerDetail"),
+            { dataModel: modelData, initialTab: 3 });
+        }
+      }
+
+      Rectangle {
+        anchors.fill: parent
+        radius: 4
+        color: "#CC2E2C27"
+        border.color: "#A6967A"
+        border.width: 1
+      }
+
+      Flow {
+        id: knownCardsFlow
+        x: 2
+        y: 2
+        width: parent.width - 4
+        spacing: 2
+
+        Repeater {
+          model: cardTracker.cardsText.split("\n")
+
+          Rectangle {
+            required property string modelData
+            width: cardText.implicitWidth + 6
+            height: cardText.implicitHeight + 2
+            radius: 3
+            color: "#E6F0E6C8"
+            border.color: "#A6967A"
+            border.width: 1
+
+            Text {
+              id: cardText
+              anchors.centerIn: parent
+              text: parent.modelData
+              textFormat: Text.RichText
+              font.family: Config.libianName
+              font.pixelSize: 12
+              color: "#2E2C27"
+            }
+          }
+        }
+      }
+    }
+  }
+
   Item {
     id: dashboardBtn
     width: childrenRect.width

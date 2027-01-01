@@ -8,6 +8,7 @@ local RoomBase = require "core.roombase"
 ---@field public card_marks table<integer, any> @ 用来存实体卡的card.mark
 ---@field public disabled_packs string[] @ 未开启的扩展包名（是小包名，不是大包名）
 ---@field public disabled_generals string[] @ 未开启的武将
+---@field public disabled_cards string[] @ 房间禁用的完整牌名
 local AbstractRoom = RoomBase:subclass("AbstractRoom")
 
 -- 此为勾式的手写泛型. 本意是extends RoomBase<Player>

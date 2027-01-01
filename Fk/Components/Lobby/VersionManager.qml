@@ -21,6 +21,8 @@ Popup {
 
   // update.json 缓存 10 分钟，避免每次打开面板都请求
   readonly property int cacheTtl: 10 * 60 * 1000
+  // TODO: 之后删除
+  readonly property real legacyInstalledAt:  Date.parse("2026-12-14T18:26:32+08:00")
   property string cacheJson: ""
   property double cacheAt: 0
 
@@ -65,10 +67,12 @@ Popup {
     return "v" + Cpp.version;
   }
 
-  // 读取配置里记录的安装包信息；没有记录时返回空对象，视为未知
+  // 读取配置里记录的安装包信息；没有记录或不是当前版本时返回空对象
   function loadInstalledInfo() {
     const info = Config.installedUpdate;
-    return (info && typeof info === "object") ? info : ({});
+    const tag = currentTag();
+    if (info && typeof info === "object" && info.tag === tag) return info;
+    return {};
   }
 
   // 记录本次安装的附件（tag + 哈希/大小），下次用它和清单里的同版本附件比对
@@ -107,7 +111,7 @@ Popup {
     return 0;
   }
 
-  // 同版本重发附件：清单里的当前版本附件与本地已安装的那份不一致
+  // 同版本重发附件：清单里的当前版本附件与本地记录的哈希/大小不一致
   function isNewAssetForCurrent(info, tag, algo, hash, bytes) {
     if (!info || info.tag !== tag) return false;
     if (info.algo && algo && info.algo !== algo) return false;
@@ -115,6 +119,12 @@ Popup {
       return String(info.hash).toLowerCase() !== String(hash).toLowerCase();
     if (info.size > 0 && bytes > 0) return info.size !== bytes;
     return false;
+  }
+
+  function assetTimeMs(a) {
+    const t = a.updated_at || a.uploaded_at || a.created_at || "";
+    const ms = Date.parse(t);
+    return isNaN(ms) ? 0 : ms;
   }
 
   function isArm() {
@@ -157,7 +167,9 @@ Popup {
 
     if (Cpp.os === "Android") return find(n => n.endsWith(".apk"));
     if (Cpp.os === "Win")
-      return find(n => n.endsWith(".zip")) || find(n => n.endsWith(".7z"));
+      // 排除 iOS 自签组合包（同样以 .zip 结尾且排在前面），只取 Windows 便携包
+      return find(n => n.endsWith(".zip") && n.indexOf("ios") < 0)
+          || find(n => n.endsWith(".7z"));
     if (Cpp.os === "Linux") {
       if (kind === "pacman") {
         const a = arm ? "aarch64" : "x86_64";
@@ -193,8 +205,15 @@ Popup {
       const hash = asset.hash_value || "";
       const isCurrent = tag === cur;
       // 只有当前版本这一行才需要判断“同版本是否重发了附件”
-      const hasNewAsset = isCurrent
-        && isNewAssetForCurrent(info, tag, algo, hash, bytes);
+      let hasNewAsset = false;
+      if (isCurrent) {
+        if (!info.tag || (!info.hash && !(info.size > 0))) {
+          // 本地没有安装记录：临时用 legacyInstalledAt 判断是否在旧包之后重传过
+          hasNewAsset = assetTimeMs(asset) > legacyInstalledAt;
+        } else {
+          hasNewAsset = isNewAssetForCurrent(info, tag, algo, hash, bytes);
+        }
+      }
       if (hasNewAsset) curNewAsset = true;
       // 版本号最大的 tag 才用于提示“发现新版本”，避免旧 tag 重传被误报成新版本
       if (newestTag === "" || compareVersion(tag, newestTag) > 0)

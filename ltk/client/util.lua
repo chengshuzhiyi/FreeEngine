@@ -117,6 +117,7 @@ function M:getCardData(id, filterCard)
   local ret = {
     cid = id,
     name = card.name,
+    canDisable = card.can_disable == true,
     extension = card.package.extensionName,
     number = card.number,
     suit = card:getSuitString(),
@@ -168,7 +169,15 @@ end
 
 function M:getGeneralPackExtensionName(pkg_name)
   local pkg = Fk.packages[pkg_name]
-  return pkg and pkg.extensionName or pkg_name
+  -- 优先按扩展目录映射（pkg2ext）取扩展名，防止没写 extensionName
+  local ext = Fk.getExtensionName and Fk:getExtensionName(pkg_name) or nil
+  if type(ext) ~= "string" or ext == "" then
+    ext = pkg and pkg.extensionName
+  end
+  if type(ext) ~= "string" or ext == "" then
+    ext = pkg_name
+  end
+  return ext
 end
 
 --- 返回 mod 目录名到其包含的扩展包名的映射
@@ -227,6 +236,32 @@ function M:getGenerals(pack_name)
   return ret
 end
 
+-- 一次返回整间房的将池，避免界面逐个读取武将对象。
+function M:getRoomGeneralPool()
+  local client = ClientInstance
+  local disabled = {}
+  for _, name in ipairs(client.disabled_generals or {}) do disabled[name] = true end
+  local packs, seen, unique = {}, {}, 0
+  local countSame = not client.settings or not client:getSettings("disableSameConvert")
+  for _, name in ipairs(self:getAllGeneralPack()) do
+    if not table.contains(client.disabled_packs or {}, name) then
+      local names = {}
+      for _, id in ipairs(self:getGenerals(name)) do
+        local general = Fk.generals[id]
+        if not general.hidden and not disabled[id] then
+          table.insert(names, id)
+          if countSame and not seen[general.trueName] then
+            seen[general.trueName] = true
+            unique = unique + 1
+          end
+        end
+      end
+      if #names > 0 then table.insert(packs, { name = name, generals = names }) end
+    end
+  end
+  return { packs = packs, unique = unique }
+end
+
 function M:searchAllGenerals(word)
   local ret = {}
   for _, name in ipairs(Fk.package_names) do
@@ -239,10 +274,34 @@ end
 
 function M:searchGenerals(pack_name, word)
   local ret = {}
+  local pack = Fk.packages[pack_name]
+  if not pack then return ret end
   if word == "" then return self:getGenerals(pack_name) end
-  for _, g in ipairs(Fk.packages[pack_name].generals) do
-    if not g.total_hidden and string.find(g.name, word) or string.find(Fk:translate(g.name), word) then
-      table.insert(ret, g.name)
+  local wordLower = string.lower(word)
+  for _, g in ipairs(pack.generals) do
+    if not g.total_hidden then
+      local matched = string.find(string.lower(g.name), wordLower, 1, true) ~= nil
+        or string.find(Fk:translate(g.name), word, 1, true) ~= nil
+      if not matched then
+        local skills = g:getSkillNameList(true, true)
+        for _, entry in ipairs(g.all_skills or Util.DummyTable) do
+          if type(entry[1]) == "string" then
+            table.insertIfNeed(skills, entry[1])
+          end
+        end
+        for _, s in ipairs(skills) do
+          if not s:startsWith("#") and (
+            string.find(string.lower(s), wordLower, 1, true) ~= nil
+            or string.find(Fk:translate(s), word, 1, true) ~= nil
+          ) then
+            matched = true
+            break
+          end
+        end
+      end
+      if matched then
+        table.insert(ret, g.name)
+      end
     end
   end
   return ret
@@ -416,10 +475,29 @@ function M:getAvailableGeneralsNum()
   return ret
 end
 
-function M:getAllCardPack()
+-- 仅收集房间启用包内单独禁用的实体牌，列表和计数共用同一份结果。
+function M:getRoomCardBans()
+  local bans = {}
+  for _, name in ipairs(self:getAllCardPack()) do
+    if not table.contains(ClientInstance.disabled_packs, name) then
+      local ids = {}
+      for _, card in ipairs(Fk.packages[name].cards) do
+        if Fk:isCardDisabled(card) then table.insert(ids, card.id) end
+      end
+      if #ids > 0 then bans[name] = ids end
+    end
+  end
+  return bans
+end
+
+-- 在 Lua 侧筛选，避免禁卡页为每张实体牌跨语言获取完整牌面。
+---@param onlyBannable? boolean
+function M:getAllCardPack(onlyBannable)
   local ret = {}
   for _, name in ipairs(Fk.package_names) do
-    if Fk.packages[name].type == Package.CardPack then
+    local pack = Fk.packages[name]
+    if pack.type == Package.CardPack and (not onlyBannable or
+      table.find(pack.cards, function(card) return card.can_disable end)) then
       table.insert(ret, name)
     end
   end

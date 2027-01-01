@@ -528,7 +528,8 @@ local TaskDef = require "core.task_def"
 
 ---@param t TaskDefSpec
 function ModManager:addTaskDef(t)
-  local def = TaskDef:new(t.type)
+  -- 原样传递 allow_client 权限（仅显式 false 才禁止客户端触发，未声明默认放行以兼容既有扩展）
+  local def = TaskDef:new(t.type, t.allow_client)
   def.handler = t.handler
   if self.taskdefs[def.type] then
     fk.qCritical(string.format("Duplicated task type %s detected. Skipping.", def.type))

@@ -31,6 +31,37 @@ W.PageBase {
   property bool showUndoVote: false     // 多人撤回表决弹窗
   property string undoVotePrompt: ""
 
+  // 记牌器数据版本号
+  property int cardTrackerVersion: 0
+
+  // 所有玩家的已知手牌，结构：{ "<pid>": { known: [cid...], uncertain: [cid...] } }
+  readonly property var knownHandcards: {
+    cardTrackerVersion;
+    const ret = {};
+    if (!Config.cardTrackerOptimized) return ret;
+
+    const players = dataModel.players;
+    const ids = [];
+    for (let i = 0; i < players.length; ++i) {
+      const pid = players[i].playerid;
+      if (pid) ids.push(pid);
+    }
+    if (!ids.length) return ret;
+
+    try {
+      return Lua.ev(`(function(ids)
+        local ret = {}
+        for _, pid in ipairs(ids) do
+          local known = Self.card_tracker:getPlayerKnownCards(pid, Player.Hand)
+          ret[tostring(pid)] = { known = known.known_cards, uncertain = known.uncertain_cards }
+        end
+        return ret
+      end)({${ids.join(",")}})`) ?? ret;
+    } catch (e) {
+      return ret;
+    }
+  }
+
   // required property 区 - 所有自定义ui都要填写它们
   required property Item roomArea
   required property Item progress
@@ -911,6 +942,7 @@ W.PageBase {
     const from = getAreaItem(move.fromArea, move.from);
     const to = getAreaItem(move.toArea, move.to);
     if (!from || !to) return;
+    cardTrackerVersion++;
     if (from === to && from !== tablePile) return;
     if (from === tablePile && move.toArea === Ltk.Card.DiscardPile) return;
 
@@ -946,6 +978,9 @@ W.PageBase {
 
     tablePile.add(items);
     tablePile.updateCardPosition(true);
+
+    // 通知记牌器刷新
+    roomScene.cardTrackerVersion++;
   }
 
   // TODO: 处理minigame，但现在懒得管

@@ -68,6 +68,7 @@ function Client:initialize(_client)
 
   self.disabled_packs = {}
   self.disabled_generals = {}
+  self.disabled_cards = {}
 end
 
 function Client:startGame(...)

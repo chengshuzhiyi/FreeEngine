@@ -13,6 +13,7 @@ Item {
   property string gameModeName
   property bool needcopy: false // 有function时，会对settings进行拷贝（因为function求值的缘故）
   property bool updatingData: false
+  property bool hasOptions: false
 
   signal settingsUpdated()
 
@@ -89,6 +90,26 @@ Item {
     return obj;
   }
 
+  // 非当前页的控件会继承父项的隐藏状态，按设置数据判断是否可编辑。
+  // Qt/Lua 返回的列表可能是 QVariantList（Array.isArray 为 false），统一按 length 遍历。
+  function hasEditableOptions(data) {
+    if (!data || !data.length) return false;
+    for (let i = 0; i < data.length; i++) {
+      const group = data[i];
+      if (!group || group.visible === false || group.enabled === false) continue;
+      const children = group._children;
+      if (children && children.length > 0) {
+        for (let j = 0; j < children.length; j++) {
+          const option = children[j];
+          if (option && option.visible !== false && option.enabled !== false) return true;
+        }
+      } else if (group._settingsKey) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function loadSettingsUI(data) {
     const newChildren = [];
     const cfg = root.config[root.isBoardgame ? "_game" : "_mode"];
@@ -102,6 +123,7 @@ Item {
       v.destroy();
     }
     dynamicChildObject = newChildren;
+    hasOptions = hasEditableOptions(data);
 
     if (newConf) {
       Db.saveModeSettings(root.configName, cfg);
@@ -113,6 +135,7 @@ Item {
     updatingData = true;
     const getUIData = Lua.fn("GetUIDataOfSettings");
     const settingsData = getUIData(root.gameModeName, root.config, root.isBoardgame) ?? [];
+    hasOptions = hasEditableOptions(settingsData);
     const assignDataToObject = (data, obj) => {
       const propDict = {};
       for (const k in data) {

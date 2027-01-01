@@ -16,28 +16,70 @@ function Task:initialize(cServer, cTask)
 
   self.id = cTask:getId()
   self.type = cTask:getTaskType()
-  local ok, data = pcall(cbor.decode, cTask:getData())
-  if ok then
-    self.data = data
+  local rawData = cTask:getData()
+  if type(rawData) ~= "string" or #rawData == 0 then
+    self._init_error = "invalid_data"
+    fk.qWarning("invalid task data on task initialization for task " .. tostring(self.id))
   else
-    fk.qWarning("cbor decode error on task initialization: " .. cTask:getData())
+    local ok, data = pcall(cbor.decode, rawData)
+    if ok then
+      self.data = data
+    else
+      self._init_error = "cbor_decode_failed"
+      fk.qWarning("cbor decode error on task initialization for task " .. tostring(self.id))
+    end
   end
   local p = cTask:getPlayer()
   if p then
     self.player = TaskPlayer:new(p, self)
   end
+
+  -- 任务来源与玩家当前是否在线分开判断：
+  -- 当前 asio 服务端下发数据不含 isInternal/userConnId 字段时无法区分任务来源，
+  -- 沿用旧版放行逻辑以兼容现有服务端与扩展任务；仅当服务端明确提供这两个字段时，
+  -- 才按内部任务（isInternal == true 且 userConnId == 0）与客户端任务区分权限。
+  local internalFlag, connId
+  if type(cTask.isInternal) == "function" and type(cTask.getUserConnId) == "function" then
+    internalFlag = cTask:isInternal()
+    connId = cTask:getUserConnId()
+  end
+  local hasSourceMeta = (internalFlag ~= nil) and (connId ~= nil)
+  local isExplicitInternal = hasSourceMeta and internalFlag == true
+    and type(connId) == "number" and connId == 0
+  self.is_client_task = hasSourceMeta and not isExplicitInternal
 end
 
 -- 和Room:resume如出一辙 反正是管理协程
 function Task:resume(reason)
+  if reason == "abort" then
+    if self.co then
+      pcall(coroutine.close, self.co)
+      self.co = nil
+    end
+    return true
+  end
+
+  if self._init_error then
+    fk.qWarning(string.format("Task '%s' stopped due to initialization error: %s",
+      tostring(self.type), tostring(self._init_error)))
+    return true
+  end
+
   if not self.co then
     local def = Fk:getTaskDef(self.type)
     local handler
-    if def then
+    local isClientTask = (self.is_client_task ~= false)
+    -- 客户端任务：发起玩家离线时终止执行；任务显式声明 allow_client = false 时也拒绝执行
+    if isClientTask and not self.player then
+      fk.qWarning(string.format("Client task '%s' stopped because initiating player is offline.", tostring(self.type)))
+      return true
+    end
+    if def and type(def.handler) == "function" and (not isClientTask or def.allow_client ~= false) then
       handler = def.handler
     else
-      fk.qWarning(string.format("Task of type '%s' not found, won't do anything!", self.type))
-      handler = Util.DummyFunc
+      fk.qWarning(string.format("Task of type '%s' not found or not allowed (client=%s), won't do anything!",
+        tostring(self.type), tostring(isClientTask)))
+      return true
     end
     self.co = coroutine.create(function()
       handler(self)
@@ -45,10 +87,6 @@ function Task:resume(reason)
   end
 
   local main_co = self.co
-
-  if reason == "abort" then
-    goto FIN
-  end
 
   do
     local ret, err_msg, rest_time = coroutine.resume(main_co, reason)

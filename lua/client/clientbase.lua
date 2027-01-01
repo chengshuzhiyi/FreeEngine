@@ -18,6 +18,7 @@ function ClientBase:initialize(_client)
   self.callbacks = {}
   self.disabled_packs = {}
   self.disabled_generals = {}
+  self.disabled_cards = {}
   ------------------------
   self:addCallback("NetworkDelayTest", self.sendSetupPacket)
   self:addCallback("Setup", self.setup)
@@ -241,6 +242,8 @@ function ClientBase:updateDisabled(data)
 
   self.disabled_packs = disabled_packs
   self.disabled_generals = data.disabledGenerals or {}
+  -- 进入及更改房间时均使用房主配置，不能读取本机方案。
+  self.disabled_cards = Fk.validateDisabledCards and Fk:validateDisabledCards(data.disabledCards) or {}
 end
 
 function ClientBase:enterRoom(_data)

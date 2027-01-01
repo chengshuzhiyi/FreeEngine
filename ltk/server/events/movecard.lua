@@ -46,6 +46,16 @@ function MoveCards:main()
   local room = self.room
   local moveCardsData = self.data
 
+  -- 锁视可能在 BeforeCardsMove 中改变，保留原装备供卸装时使用。
+  local beforeEquips = {}
+  for _, data in ipairs(moveCardsData) do
+    for _, info in ipairs(data.moveInfo) do
+      if data.from and info.fromArea == Player.Equip then
+        beforeEquips[info.cardId] = data.from:getVirtualEquip(info.cardId) or Fk:getCardById(info.cardId)
+      end
+    end
+  end
+
   room.logic:trigger(fk.BeforeCardsMove, nil, moveCardsData)
 
   local new_data = {}
@@ -144,7 +154,7 @@ function MoveCards:main()
           data.from:removeVirtualEquip(info.cardId)
         end
         if realFromArea == Player.Equip and data.from and info.beforeCard.type == Card.TypeEquip then
-          table.insert(uninstalls, {info.beforeCard, data.from})
+          table.insert(uninstalls, {beforeEquips[info.cardId] or info.beforeCard, data.from})
         end
 
         local currentCard = Fk:getCardById(info.cardId) --[[@as EquipCard]]

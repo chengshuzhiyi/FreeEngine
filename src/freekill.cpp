@@ -18,6 +18,7 @@ using namespace fkShell;
  #include <QFileDialog>
  #include <QSaveFile>
  #include <QScreen>
+ #include <QUrl>
  #include <QMediaPlayer>
  #include <QSplashScreen>
  #include <QtQuick/QQuickItem>
@@ -306,6 +307,25 @@ RET:
   return ret;
 }
 
+#ifndef FK_SERVER_ONLY
+// 启动大图：优先读取客户端配置里的 splashImg（可能是无扩展名路径或 file:// URL）
+static QString resolveSplashImage(const QString &fallback) {
+  QFile confFile(QStringLiteral("freekill.client.config.json"));
+  if (!confFile.open(QIODevice::ReadOnly)) return fallback;
+  QString custom = QJsonDocument::fromJson(confFile.readAll())
+                       .object().value(QStringLiteral("splashImg")).toString();
+  if (custom.isEmpty()) return fallback;
+  if (custom.startsWith(QStringLiteral("file://")))
+    custom = QUrl(custom).toLocalFile();
+  if (custom.isEmpty() || custom.contains(QStringLiteral("://"))) return fallback;
+  for (const char *ext : {"", ".jpg", ".jpeg", ".png", ".webp"}) {
+    const QString candidate = custom + QLatin1String(ext);
+    if (QFileInfo(candidate).isFile()) return candidate;
+  }
+  return fallback;
+}
+#endif
+
 // FreeKill 的程序主入口。整个程序就是从这里开始执行的。
 int freekill_main(int argc, char *argv[]) {
 #ifdef Q_OS_IOS
@@ -489,7 +509,7 @@ int freekill_main(int argc, char *argv[]) {
   QRect screenGeometry = screen->geometry();
   int screenWidth = screenGeometry.width();
   int screenHeight = screenGeometry.height();
-  QSplashScreen splash(QPixmap("assets:/res/image/splash.jpg")
+  QSplashScreen splash(QPixmap(resolveSplashImage(QStringLiteral("assets:/res/image/splash.jpg")))
                            .scaled(screenWidth, screenHeight));
   splash.showFullScreen();
   SHOW_SPLASH_MSG("Copying resources...");
@@ -500,7 +520,14 @@ int freekill_main(int argc, char *argv[]) {
   auto localeName = l.name();
 
   // 不是安卓，那么直接启动欢迎界面，也就是不复制东西了
-  QSplashScreen splash(QPixmap("image/splash.jpg"));
+  QPixmap splashPixmap(resolveSplashImage(QStringLiteral("image/splash.jpg")));
+  if (!splashPixmap.isNull()) {
+    // 自定义大图可能比屏幕大，等比缩到屏幕内，避免只看到图片一角
+    const QRect screenRect = QGuiApplication::primaryScreen()->geometry();
+    if (splashPixmap.width() > screenRect.width() || splashPixmap.height() > screenRect.height())
+      splashPixmap = splashPixmap.scaled(screenRect.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+  }
+  QSplashScreen splash(splashPixmap);
   splash.show();
 #endif
 

@@ -29,11 +29,14 @@ Item {
         const totalTime = gamedata[3];
         const h = (totalTime / 3600).toFixed(2);
         const m = Math.floor(totalTime / 60);
-        if (m < 100) {
-          return Lua.tr("TotalGameTime: %1 min").arg(m);
-        } else {
-          return Lua.tr("TotalGameTime: %1 h").arg(h);
+        let ret = m < 100
+          ? Lua.tr("TotalGameTime: %1 min").arg(m)
+          : Lua.tr("TotalGameTime: %1 h").arg(h);
+        const pts = Config.titleForPlayer(Self.id).achievementPoints;
+        if (typeof pts === "number" && pts >= 0) {
+          ret += "    战功 " + pts + " 点";
         }
+        return ret;
       }
       x: 12; y: 1
       font.family: Config.libianName
@@ -58,6 +61,20 @@ Item {
       Layout.preferredWidth: 64
       Layout.preferredHeight: 64
       general: Self.avatar
+
+      Rectangle {
+        objectName: "newTitleDot"
+        visible: Config.hasNewTitles
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 2
+        width: 12
+        height: width
+        radius: width / 2
+        color: "#e5484d"
+        border.color: "#fff5e3"
+        border.width: 1.5
+      }
     }
 
     Item { Layout.preferredWidth: 8 }

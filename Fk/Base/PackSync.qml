@@ -146,6 +146,24 @@ QtObject {
     return catalogByName(name) !== null;
   }
 
+  // 单个子包是否属于服务器提供的扩展：先按扩展名判断，再查目录里声明的小包名。
+  function isPackAllowedOnServer(pkgName) {
+    if (!Config.serverPackSyncSupported) return true;
+    const name = String(pkgName || "");
+    if (!name) return false;
+    if (isExtensionAllowedOnServer(name)) return true;
+    const cat = Config.serverPackCatalog || [];
+    for (let i = 0; i < cat.length; i++) {
+      const e = cat[i];
+      if (!e) continue;
+      const sps = Array.isArray(e.packages) ? e.packages : [];
+      for (let j = 0; j < sps.length; j++) {
+        if (sps[j] && String(sps[j].name) === name) return true;
+      }
+    }
+    return false;
+  }
+
   function _catalogHasMetadata() {
     const cat = Config.serverPackCatalog || [];
     for (let i = 0; i < cat.length; i++) {
@@ -294,7 +312,7 @@ QtObject {
 
     if (extra.length > 0) {
       for (let i = 0; i < extra.length; i++) Pacman.disablePack(extra[i]);
-      console.warn("[PackSync] disabled local packs not provided by server:", extra.join(","));
+      console.warn("[PackSync] 已停用服务器未提供的本地扩展包：", formatPackNamesForLog(extra));
       unlistedDisabledCount = extra.length;
       App.showToast(tr("PackSyncUnlistedDisabled").arg(extra.length));
       // 若停用的残留扩展里包含已加载的卡牌包，直接拉起悬浮条方便一键退出重连
@@ -304,7 +322,7 @@ QtObject {
       }
     }
     if (reEnabledNames.length > 0) {
-      console.warn("[PackSync] re-enabled local packs provided by server again:", reEnabledNames.join(","));
+      console.warn("[PackSync] 已重新启用服务器恢复提供的本地扩展包：", formatPackNamesForLog(reEnabledNames));
       unlistedReenabledCount = reEnabledNames.length;
       const nextDn = Object.assign({}, downloadedNames);
       let needReconnectForReenabled = false;
@@ -612,6 +630,51 @@ QtObject {
       return item.labelEn || item.label || item.name || "";
     }
     return item.label || item.labelEn || item.name || "";
+  }
+
+  // 日志用：尽量把包名/子包名翻译成当前语言，翻译不到时保留原名
+  function formatPackNamesForLog(list) {
+    const arr = Array.isArray(list) ? list : [];
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i];
+      const raw = typeof item === "string"
+        ? item
+        : (item && item.name ? String(item.name) : "");
+      if (!raw) continue;
+      let label = "";
+      if (item && typeof item === "object" && item.name) {
+        label = localizedLabel(item);
+      }
+      if (!label || label === raw) {
+        const cat = catalogByName(raw);
+        if (cat) label = localizedLabel(cat);
+        else {
+          const catList = Config.serverPackCatalog || [];
+          for (let j = 0; j < catList.length && (!label || label === raw); j++) {
+            const e = catList[j];
+            if (!e || !Array.isArray(e.packages)) continue;
+            for (let k = 0; k < e.packages.length; k++) {
+              const sp = e.packages[k];
+              if (sp && sp.name === raw) {
+                label = localizedLabel(sp);
+                break;
+              }
+            }
+          }
+        }
+      }
+      if ((!label || label === raw) && typeof Lua !== "undefined"
+          && Lua && typeof Lua.tr === "function") {
+        try {
+          const t = Lua.tr(raw);
+          if (t && t !== raw) label = t;
+        } catch (e) {}
+      }
+      if (!label) label = raw;
+      out.push(label);
+    }
+    return out.join("、");
   }
 
   function installedMap() {
@@ -1256,6 +1319,50 @@ QtObject {
     return out;
   }
 
+  // 按房间实际启用的卡牌扩展，判断缺失包中哪些是前置卡牌包，并找出触发它们的后续卡牌包
+  function classifyCardPrerequisitePacks(packList, plan) {
+    const items = Array.isArray(packList) ? packList : [];
+    const enabledCardEntries = [];
+    const enabledNames = plan && Array.isArray(plan.enabledCardPackNames)
+      ? plan.enabledCardPackNames : [];
+    for (let i = 0; i < enabledNames.length; i++) {
+      const en = catalogByName(String(enabledNames[i]));
+      if (en && typeof en.cardPackOrder === "number" && en.cardPackOrder >= 0) {
+        enabledCardEntries.push(en);
+      }
+    }
+    const alignPacks = [];
+    const otherPacks = [];
+    const triggerPacks = [];
+    const triggerSeen = {};
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const meta = (item && item.name) ? (catalogByName(String(item.name)) || item) : item;
+      let isPrereq = false;
+      if (meta && meta.hasCardPack && typeof meta.cardPackOrder === "number" && meta.cardPackOrder >= 0) {
+        for (let j = 0; j < enabledCardEntries.length; j++) {
+          const en = enabledCardEntries[j];
+          if (en && en.name !== meta.name && en.cardPackOrder > meta.cardPackOrder) {
+            isPrereq = true;
+            if (!triggerSeen[en.name]) {
+              triggerSeen[en.name] = true;
+              triggerPacks.push(en);
+            }
+          }
+        }
+      }
+      if (isPrereq) alignPacks.push(item);
+      else otherPacks.push(item);
+    }
+    return {
+      alignPacks: alignPacks,
+      otherPacks: otherPacks,
+      triggerPacks: triggerPacks,
+      orderedPacks: alignPacks.concat(otherPacks),
+      hasAlignment: alignPacks.length > 0,
+    };
+  }
+
   // 房间必需集合中本机缺失的部分。
   // 房主建房时已把缺失的可选扩展写进 disabledPack，因此这里通常只剩强制项；
   // 非房主与旁观者则要按房间实际启用的集合补齐，缺什么就显示什么。
@@ -1286,42 +1393,12 @@ QtObject {
     }
 
     // 区分“为后续卡牌编号对齐而必需的前置卡牌包”与其它缺失包，提示时优先说明前置包
-    const enabledCardEntries = [];
-    const enabledNames = Array.isArray(req.enabledCardPackNames) ? req.enabledCardPackNames : [];
-    for (let i = 0; i < enabledNames.length; i++) {
-      const en = catalogByName(String(enabledNames[i]));
-      if (en && typeof en.cardPackOrder === "number" && en.cardPackOrder >= 0) {
-        enabledCardEntries.push(en);
-      }
-    }
-    const alignMissing = [];
-    const otherMissing = [];
-    const triggerPacks = [];
-    const triggerSeen = {};
-    for (let i = 0; i < merged.length; i++) {
-      const e = merged[i];
-      let isPrereq = false;
-      if (e && e.hasCardPack && typeof e.cardPackOrder === "number" && e.cardPackOrder >= 0) {
-        for (let j = 0; j < enabledCardEntries.length; j++) {
-          const en = enabledCardEntries[j];
-          if (en && en.name !== e.name && en.cardPackOrder > e.cardPackOrder) {
-            isPrereq = true;
-            if (!triggerSeen[en.name]) {
-              triggerSeen[en.name] = true;
-              triggerPacks.push(en);
-            }
-          }
-        }
-      }
-      if (isPrereq) alignMissing.push(e);
-      else otherMissing.push(e);
-    }
-
+    const classified = classifyCardPrerequisitePacks(merged, req);
     return {
-      packs: alignMissing.concat(otherMissing),
-      hasCardIdAlignmentExtra: alignMissing.length > 0,
-      cardIdAlignmentPacks: alignMissing,
-      cardIdAlignmentTriggerPacks: triggerPacks,
+      packs: classified.orderedPacks,
+      hasCardIdAlignmentExtra: classified.hasAlignment,
+      cardIdAlignmentPacks: classified.alignPacks,
+      cardIdAlignmentTriggerPacks: classified.triggerPacks,
     };
   }
 
@@ -1462,6 +1539,21 @@ QtObject {
       if (e && e.name) mandatoryNames[e.name] = true;
     }
 
+    // 该扩展的卡牌子包在房间里是否实际处于启用状态（玩家禁包方案已禁用的无需再自动禁用/提示）
+    function isCardPackEnabledInRoom(e) {
+      if (!e || !e.name || preDisabled[e.name]) return false;
+      const pkgs = Array.isArray(e.packages) ? e.packages : [];
+      let hasCardMeta = false;
+      for (let j = 0; j < pkgs.length; j++) {
+        const sp = pkgs[j];
+        if (sp && sp.name && sp.type === "card") {
+          hasCardMeta = true;
+          if (!preDisabled[sp.name]) return true;
+        }
+      }
+      return !hasCardMeta;
+    }
+
     // 1) 缺失的可选扩展：禁用扩展本身及其全部子包
     const disabledExts = {};
     function disableExt(e) {
@@ -1476,18 +1568,21 @@ QtObject {
 
     // 只禁用卡牌子包；返回加入的包名供提示使用
     function disableExtCardPacks(e) {
-      if (!e || !e.name || disabledExts[e.name]) return [];
+      if (!e || !e.name || disabledExts[e.name] || preDisabled[e.name]) return [];
       const pkgs = Array.isArray(e.packages) ? e.packages : [];
       const added = [];
+      let hasCardMeta = false;
       for (let j = 0; j < pkgs.length; j++) {
         const sp = pkgs[j];
         if (sp && sp.name && sp.type === "card") {
+          hasCardMeta = true;
+          if (preDisabled[sp.name]) continue;
           add(sp.name);
           added.push(String(sp.name));
         }
       }
       // 元数据里拿不到卡牌子包时退回整扩展禁用，保证 card.id 仍然对齐
-      if (added.length === 0) {
+      if (!hasCardMeta) {
         disableExt(e);
         added.push(String(e.name));
       }
@@ -1541,6 +1636,8 @@ QtObject {
       const e = ordered[i].entry;
       // 强制项保持启用，交由缺失包提示补齐前置卡牌包；不能自动禁用强制卡牌包
       if (mandatoryNames[e.name]) continue;
+      // 房间本身未启用该卡牌包时，不需要自动禁用，也不应提示
+      if (!isCardPackEnabledInRoom(e)) continue;
       const names = disableExtCardPacks(e);
       for (let j = 0; j < names.length; j++) {
         if (!alignDisabled.includes(names[j])) alignDisabled.push(names[j]);
@@ -1549,15 +1646,16 @@ QtObject {
     if (blockedBy && alignDisabled.length > 0) {
       notifyCardAlignDisabled(blockedBy, alignDisabled, map);
     }
-    // 只记录玩家本地已启用的包被自动禁用的情况，未安装的可选包属正常过滤
+    // 只记录玩家本地已启用、且未被玩家禁包方案预先禁用的包
     const noteworthy = out.filter(n => {
+      if (preDisabled[n]) return false;
       if (map[n] && isEntryEnabled(map[n])) return true;
       const owner = cat.find(e => e && Array.isArray(e.packages)
         && e.packages.some(sp => sp && sp.name === n));
       return !!(owner && map[owner.name] && isEntryEnabled(map[owner.name]));
     });
     if (noteworthy.length > 0) {
-      console.warn("[PackSync] auto disabled packs for room:", noteworthy.join(","));
+      console.warn("[PackSync] 房间自动禁用扩展包：", formatPackNamesForLog(noteworthy));
     }
 
     return out;
@@ -1695,21 +1793,42 @@ QtObject {
   function promptMissingPacks(info) {
     if (!info) return;
     const rawPacks = normalizeData(info.packs || []);
-    const expanded = expandWithDeps(Array.isArray(rawPacks) ? rawPacks : []);
+    let expanded = expandWithDeps(Array.isArray(rawPacks) ? rawPacks : []);
     if (expanded.length === 0) return;
     const alignRaw = normalizeData(info.cardIdAlignmentPacks || []);
-    const alignList = Array.isArray(alignRaw) ? alignRaw : [];
+    let alignList = Array.isArray(alignRaw) ? alignRaw : [];
+    const triggerRaw = normalizeData(info.cardIdAlignmentTriggerPacks || []);
+    let triggerList = Array.isArray(triggerRaw) ? triggerRaw : [];
+
+    // 服务端 MissingPacks（如 start_game）或本地开局闸门只传了缺失包，
+    // 这里结合当前房间设置补全“前置卡牌包 / 后续卡牌包”的说明信息。
+    const reason = info.reason || "";
+    if (alignList.length === 0 && triggerList.length === 0 && info.gameMode
+        && reason !== "create_room" && reason !== "select_mode") {
+      const roomData = (roomSettings && roomSettings.gameMode === info.gameMode)
+        ? roomSettings
+        : (typeof Lua !== "undefined" && Lua.client ? Lua.client.settings : null);
+      if (roomData && roomData.gameMode === info.gameMode) {
+        const disabledPack = normalizeDisabledPack(roomData.disabledPack);
+        const plan = requiredPacksForRoom(info.gameMode, disabledPack);
+        const classified = classifyCardPrerequisitePacks(expanded, plan);
+        if (classified.hasAlignment) {
+          alignList = classified.alignPacks;
+          triggerList = classified.triggerPacks;
+          expanded = classified.orderedPacks;
+        }
+      }
+    }
+
     const alignNames = {};
     for (let i = 0; i < alignList.length; i++) {
       if (alignList[i] && alignList[i].name) alignNames[String(alignList[i].name)] = true;
     }
     const alignExpanded = expanded.filter(e => e && alignNames[e.name]);
-    const triggerRaw = normalizeData(info.cardIdAlignmentTriggerPacks || []);
-    const triggerList = Array.isArray(triggerRaw) ? triggerRaw : [];
     missingPacksPromptRequested({
       roomId: info.roomId || 0,
       gameMode: info.gameMode || "",
-      reason: info.reason || "",
+      reason: reason,
       hasCardIdAlignmentExtra: !!info.hasCardIdAlignmentExtra || alignExpanded.length > 0,
       cardIdAlignmentPacks: alignExpanded.length > 0 ? alignExpanded : alignList,
       cardIdAlignmentTriggerPacks: triggerList,

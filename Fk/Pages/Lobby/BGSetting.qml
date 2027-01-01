@@ -12,9 +12,11 @@ import Fk.Components.Settings as S
 S.Page {
   id: page
   readonly property string images: "Images (*.jpg *.jpeg *.png *.webp)"
+  readonly property string backgrounds: "媒体文件 (*.png *.jpg *.jpeg *.webp *.gif *.mp4 *.webm *.mov *.mkv *.avi)"
   readonly property var media: [
-    { key: "lobbyBg", title: "Lobby BG", path: "/image/background", filter: images },
-    { key: "roomBg", title: "Room BG", path: "/image/gamebg", filter: "Media (*.jpg *.jpeg *.png *.webp *.gif *.mp4)" },
+    { key: "lobbyBg", title: "Lobby BG", path: "/image/background", filter: backgrounds },
+    { key: "roomBg", title: "Room BG", path: "/image/gamebg", filter: backgrounds },
+    { key: "splashImg", title: "Splash Image", path: "/image/splash", filter: images },
     { key: "ladyImg", title: "Poster Girl", path: "/image/lady", filter: images },
     { key: "bgmFile", title: "Game BGM", path: "/audio/system/bgm.mp3", filter: "Music (*.mp3 *.ogg *.wav *.m4a *.flac *.aac)" }
   ]
@@ -23,7 +25,24 @@ S.Page {
     id: picker
     nativeDialog: dialog
     purpose: dialog.configKey
-    onChosen: (file) => Config[dialog.configKey] = file.toString()
+    onChosen: (file) => {
+      const key = dialog.configKey;
+      const background = key === "lobbyBg" || key === "roomBg" || key === "splashImg";
+      const selected = file.toString();
+      if (background && (Qt.platform.os === "android" || Qt.platform.os === "ios")) {
+        if (typeof Backend.importBackground === "function") {
+          Config.importingBackground = true;
+          Backend.importBackground(key, selected, Config[key]);
+          return;
+        }
+        if (selected.startsWith("content:")) {
+          App.showToast("请更新客户端后再导入手机背景");
+          return;
+        }
+      }
+      Config[key] = selected;
+      if (background) Config.saveConf();
+    }
     onFailed: (message) => App.showToast(message)
   }
   FileDialog {
@@ -132,6 +151,7 @@ S.Page {
           }
           S.Button {
             compact: true
+            enabled: !Config.importingBackground
             text: Lua.tr("Browse")
             onClicked: {
               dialog.configKey = card.modelData.key

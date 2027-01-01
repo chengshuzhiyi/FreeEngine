@@ -394,6 +394,7 @@ W.PageBase {
           _mode: data.gameModeConf ?? gameModeConf,
           disabledPack: boardgameName === "lunarltk" ? disabledPack : [],
           disabledGenerals: boardgameName === "lunarltk" ? disabledGenerals : [],
+          disabledCards: boardgameName === "lunarltk" ? Config.disabledCards.slice() : [],
           // 仅传白名单包名，整包禁用已由 disabledPack 表示。
           generalWhitelistPacks: boardgameName === "lunarltk"
             ? Object.keys(Config.curScheme.banPkg).filter(p => Config.curScheme.banPkg[p].length > 0) : [],

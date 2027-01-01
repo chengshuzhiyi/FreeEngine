@@ -33,17 +33,37 @@ QtObject {
     return Math.max(0, maxWidth) * badgeHeight / badgeWidth;
   }
 
-  function localProfile(playerId, equippedId, requestedId) {
-    // Build session-only test ownership from the installed registry, including future styles.
-    const titles = Object.keys(styles).sort().filter(code => {
+  function localProfile(playerId, equippedId, requestedId, extraTitles) {
+    // Build session-only test ownership from the installed registry, including future styles,
+    // plus any unlocked local-session reward titles (such as single-player achievement titles).
+    const titles = [];
+    const seen = {};
+    if (Array.isArray(extraTitles)) {
+      for (const item of extraTitles) {
+        if (item && typeof item.id === "string" && item.id !== "" && !seen[item.id]
+            && typeof item.title === "string" && item.title.trim()) {
+          seen[item.id] = true;
+          titles.push({
+            id: item.id,
+            title: item.title,
+            style: typeof item.style === "string" ? item.style : ""
+          });
+        }
+      }
+    }
+    for (const code of Object.keys(styles).sort()) {
       const style = styles[code];
-      return style && typeof style === "object" && !Array.isArray(style);
-    }).map(code => ({
-      id: "test_style_" + code,
-      title: typeof styles[code].title === "string" && styles[code].title.trim()
-        ? styles[code].title : code,
-      style: code
-    }));
+      if (!style || typeof style !== "object" || Array.isArray(style)) continue;
+      const id = "test_style_" + code;
+      if (seen[id]) continue;
+      seen[id] = true;
+      titles.push({
+        id: id,
+        title: typeof style.title === "string" && style.title.trim()
+          ? style.title : code,
+        style: code
+      });
+    }
     let selected = titles.find(title => title.id === equippedId) || {};
     let accepted = true;
     if (requestedId !== undefined) {

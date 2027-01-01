@@ -17,6 +17,16 @@ W.PageBase {
   property alias roomModel: roomModel
   property var roomInfoCache: ({})
 
+  component UpdateDot: Rectangle {
+    anchors.right: parent.right
+    anchors.top: parent.top
+    anchors.margins: 3
+    width: 11; height: 11; radius: 6
+    color: "#e5484d"
+    border.color: "white"
+    z: 2
+  }
+
   property string password
 
   property int lobbyPlayerNum: 0
@@ -347,6 +357,7 @@ W.PageBase {
     icon.color: thumbnailUrl.startsWith(Cpp.path + "/image/symbolic/") ? foreground : "transparent"
     iconSize: 24
     symbol: "box"
+    UpdateDot { visible: model.name === "Generals Overview" && Config.hasGeneralUpdates }
   }
 
   Rectangle {
@@ -406,6 +417,9 @@ W.PageBase {
         symbol: "grid"
         implicitHeight: 40
         text: Lua.tr("More pages")
+        UpdateDot {
+          visible: Config.hasGeneralUpdates && !Config.preferredButtons.includes("Generals Overview")
+        }
         onClicked: morePagesDrawer.open()
       }
     }
@@ -628,6 +642,8 @@ W.PageBase {
     data.forEach(room => {
       const [roomId, roomName, gameMode, playerNum, capacity, hasPassword,
         outdated, watchable] = room;
+      // 第9个字段：-1 未下发 / 0 等待中 / 1 已开局
+      const started = room.length > 8 ? (room[8] === true ? 1 : 0) : -1;
       if (filtering) { // 筛选
         const f = Config.preferredFilter;
         if ((f.name !== '' && !roomName.includes(f.name))
@@ -642,7 +658,7 @@ W.PageBase {
       }
       roomModel.append({
         roomId, roomName, gameMode, playerNum, capacity,
-        hasPassword, outdated, watchable: !!watchable,
+        hasPassword, outdated, watchable: !!watchable, started,
       });
     });
     filtering = false;

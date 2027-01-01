@@ -500,10 +500,8 @@ Flickable {
     const allowedCard = [];
     for (orig of c) {
       if (Config.serverHiddenPacks.includes(orig)) continue;
-      if (Config.serverPackSyncSupported) {
-        const ext = Lua.fn(`function(pk) return Fk:getExtensionName(pk) end`)(orig);
-        if (!PackSync.isExtensionAllowedOnServer(ext)) continue;
-      }
+      // 按扩展名或目录里声明的小包名判断，避免扩展漏写 extensionName 时整包被隐藏
+      if (!PackSync.isPackAllowedOnServer(orig)) continue;
       allowedCard.push(orig);
     }
 
@@ -522,7 +520,8 @@ Flickable {
       const pkg = all[i];
       if (Config.serverHiddenPacks.includes(pkg)) continue;
       const ext = Ltk.getGeneralPackExtensionName(pkg);
-      if (Config.serverPackSyncSupported && !PackSync.isExtensionAllowedOnServer(ext)) continue;
+      // 扩展名匹配不上时再按目录里声明的小包名兜底，避免漏写 extensionName 的包被隐藏
+      if (!PackSync.isPackAllowedOnServer(pkg) && !PackSync.isExtensionAllowedOnServer(ext)) continue;
       if (!groups[ext]) groups[ext] = [];
       groups[ext].push(pkg);
     }

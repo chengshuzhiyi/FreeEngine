@@ -6,6 +6,7 @@ import QtQuick.Window
 import Fk
 import Fk.Components.Common
 import Fk.Widgets as W
+import Fk.Components.GameCommon as GameCommon
 import Fk.Pages.Common as Common
 import "Logic.js" as Logic
 
@@ -24,10 +25,28 @@ W.PageBase {
 
   onBusyChanged: busyText = "";
 
-  Image {
+  GameCommon.BackgroundMedia {
     source: Config.lobbyBg
+    fallbackSource: Cpp.path + "/image/background"
     anchors.fill: parent
-    fillMode: Image.PreserveAspectCrop
+    onFailed: App.showToast("大厅背景无法播放，已显示默认背景")
+  }
+
+  Connections {
+    target: Backend
+    ignoreUnknownSignals: true
+    function onBackgroundSelectionCanceled() {
+      Config.importingBackground = false;
+    }
+    function onBackgroundImported(key, url, error) {
+      Config.importingBackground = false;
+      if (!url || (key !== "lobbyBg" && key !== "roomBg")) {
+        App.showToast(error ? ("背景导入失败：" + error) : "背景导入失败，请检查文件格式和存储空间");
+        return;
+      }
+      Config[key] = url;
+      Config.saveConf();
+    }
   }
 
   FontLoader {
@@ -110,19 +129,41 @@ W.PageBase {
 
   Popup {
     id: errDialog
-    property string txt: ""
+    property var messages: []
+    property string txt: messages.join("\n\n--------------------\n\n")
     modal: true
     anchors.centerIn: parent
-    width: Math.min(contentWidth + 24, Config.winWidth * 0.9)
-    height: Math.min(contentHeight + 24, Config.winHeight * 0.9)
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    width: Math.min(Math.max(errText.implicitWidth + 32, 320), Config.winWidth * 0.9)
+    height: Math.min(Math.max(errText.implicitHeight + 80, 140), Config.winHeight * 0.9)
+    closePolicy: Popup.NoAutoClose
     padding: 12
-    contentItem: Text {
-      text: errDialog.txt
-      wrapMode: Text.WordWrap
+    onClosed: messages = []
+    contentItem: Item {
+      Flickable {
+        id: errFlick
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: errCloseBtn.top
+        anchors.bottomMargin: 8
+        contentWidth: width
+        contentHeight: errText.implicitHeight
+        clip: true
 
-      W.TapHandler {
-        onTapped: errDialog.close();
+        Text {
+          id: errText
+          width: errFlick.width
+          text: errDialog.txt
+          wrapMode: Text.WordWrap
+        }
+      }
+
+      W.ButtonContent {
+        id: errCloseBtn
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        text: qsTr("Close")
+        onClicked: errDialog.close()
       }
     }
   }
@@ -421,11 +462,21 @@ W.PageBase {
 
   ToastManager {
     id: toast
+    // 挂到窗口 Overlay 上，保证提示显示在禁将设置、创建房间等弹窗之上
+    parent: Overlay.overlay ?? root
+    // 提示只负责显示，不能吃掉弹窗空白处的点击，否则弹窗点外面关不掉
+    enabled: false
     anchors.fill: parent
     anchors.bottomMargin: 10
   }
 
   Common.RoomInvitationPrompt {}
+
+  // 在大厅空闲时显示称号 Toast，不打断对局或回放。
+  Common.TitleGrantCard {
+    canShow: !root.busy && !root.closing && mainStack.depth >= 2 && !RoomInvites.inRoom
+             && !Config.replaying && Config.pendingTitleGrants.length > 0
+  }
 
   PackDownloadBar {}
 
@@ -444,7 +495,7 @@ W.PageBase {
   Connections {
     target: Mediator
     function onCommandGot(sender, command, data) {
-      let error = !["TitleProfile", "PlayerTitle", "PlayerTitlesSnapshot", "RoomInviteSettings", "RoomInvitePlayers", "RoomInviteResult", "RoomInvitation", "RoomInvitationClosed"].includes(command);
+      let error = !["TitleProfile", "PlayerTitle", "PlayerTitlesSnapshot", "AchievementProfile", "TitleGranted", "CloudBanSchemes", "CloudBanSchemeLimits", "RoomInviteSettings", "RoomInvitePlayers", "RoomInviteResult", "RoomInvitation", "RoomInvitationClosed"].includes(command);
       if (root.canHandleCommand(command)) {
         root.handleCommand(sender, command, data);
         error = false;
@@ -477,7 +528,7 @@ W.PageBase {
   }
 
   function errorMessage(sender, data) {
-    let log = Logic.translateErrorMsg(data);
+    let log = Logic.translateErrorMsg(data, Config.language);
     if (log === data) {
       const tr = PackSync.tr(data);
       if (tr && tr !== data) log = tr;
@@ -489,22 +540,24 @@ W.PageBase {
   }
 
   function errorDialog(sender, data) {
-    let log;
-    try {
-      const a = JSON.parse(data);
-      log = qsTr(a[0]).arg(a[1]);
-    } catch (e) {
-      log = qsTr(data);
-    }
+    let log = Logic.translateErrorMsg(data, Config.language);
+    // 中文白名单提示已包含完整引导，跳过客户端内置的旧 help 副文案
+    const orig = (Config.language && Config.language.startsWith("zh_") && data === "user name not in whitelist")
+      ? ""
+      : data;
 
     // console.log("ERROR: " + log);
-    Cpp.showDialog("warning", log, data);
+    Cpp.showDialog("warning", log, orig);
     busy = false;
   }
 
   function errorPopup(sender, data) {
-    errDialog.txt = data;
-    errDialog.open();
+    if (data !== "" && !errDialog.messages.includes(data)) {
+      errDialog.messages = errDialog.messages.concat([data]);
+    }
+    if (!errDialog.opened) {
+      errDialog.open();
+    }
   }
 
   function updateAvatar(sender, data) {

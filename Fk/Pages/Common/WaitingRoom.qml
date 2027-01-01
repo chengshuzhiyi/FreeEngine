@@ -16,6 +16,8 @@ W.PageBase {
   objectName: "WaitingRoom"
 
   property int playerNum: 0
+  property bool viewFalse: false
+  onViewFalseChanged: roominfo.refresh()
 
   property bool isAllReady: false
   property bool canAddRobot: false
@@ -67,7 +69,7 @@ W.PageBase {
     roomUnlistedCardRisk = PackSync.hasUnlistedCardPackRisk(data.gameMode, disabledPack);
     if (check.packs.length > 0) {
       // 便于排查：若这里 disabled 数量为 0，说明服务端回显的房间设置里丢失了禁用表
-      console.log("[PackSync] room missing packs:", data.gameMode,
+      console.log("[PackSync] 房间缺失扩展包：", data.gameMode,
         "disabled =", disabledPack.length, "missing =", check.packs.length,
         "catalog =", (Config.serverPackCatalog || []).length);
     }
@@ -141,7 +143,8 @@ W.PageBase {
       anchors.topMargin: 10
       flickableDirection: Flickable.VerticalFlick
       width: parent.width - 10
-      height: parent.height - 10
+      anchors.bottom: filterBar.top
+      anchors.bottomMargin: 4
       contentHeight: roominfo.height
       clip: true
 
@@ -163,18 +166,32 @@ W.PageBase {
           let retText = Lua.tr("GameMode") + "：" + PackSync.resolveGameModeName(gameMode) + "<br />"
             + Lua.tr("ResponseTime") + "：<b>" + Config.roomTimeout + "</b><br />";
 
-          for (const group of boardgameSettingsData) {
-            for (const prop of group['_children']) {
-              retText += `${Lua.tr(prop.title)}:<b>
-              ${Lua.tr(data?.['_game']?.[prop['_settingsKey']])}</b><br />`
+          // 默认隐藏关闭项、空值以及依赖其他选项开启才有效的项
+          const shouldHide = (prop, mainKey) => {
+            if (roomScene.viewFalse) return false;
+            if (prop.visible === false) return true;
+            if (prop.enabled === false) return true;
+            const value = data?.[mainKey]?.[prop['_settingsKey']];
+            if (value === false || value === undefined || value === null) return true;
+            const raw = String(value);
+            if (raw === "" || raw === "false" || raw === "nil" || raw === "否") return true;
+            const translated = Lua.tr(raw);
+            return translated === "" || translated === "false" || translated === "False" || translated === "否";
+          };
+          const appendSettings = (groups, mainKey) => {
+            for (const group of groups) {
+              if (!roomScene.viewFalse && group.visible === false) continue;
+              for (const prop of group['_children']) {
+                if (shouldHide(prop, mainKey)) continue;
+                const value = data?.[mainKey]?.[prop['_settingsKey']];
+                const shown = typeof value === "boolean"
+                  ? Lua.tr(value ? "True" : "False") : Lua.tr(value);
+                retText += `${Lua.tr(prop.title)}:<b>${shown}</b><br />`;
+              }
             }
-          }
-          for (const group of gameSettingsData) {
-            for (const prop of group['_children']) {
-              retText += `${Lua.tr(prop.title)}:<b>
-              ${Lua.tr(data?.['_mode']?.[prop['_settingsKey']])}</b><br />`
-            }
-          }
+          };
+          appendSettings(boardgameSettingsData, "_game");
+          appendSettings(gameSettingsData, "_mode");
 
           retText += Lua.tr('CardPackages') + cardpack.map(e => {
             let ret = Lua.tr(e);
@@ -189,6 +206,35 @@ W.PageBase {
         }
 
         Component.onCompleted: refresh();
+      }
+    }
+
+    Item {
+      id: filterBar
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      height: 34
+
+      Text {
+        anchors.left: parent.left
+        anchors.leftMargin: 10
+        anchors.right: viewFalseSwitch.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: parent.verticalCenter
+        text: Lua.tr("View False Settings")
+        font.pixelSize: 13
+        color: "#5e5e5e"
+        elide: Text.ElideRight
+      }
+
+      Switch {
+        id: viewFalseSwitch
+        anchors.right: parent.right
+        anchors.rightMargin: 8
+        anchors.verticalCenter: parent.verticalCenter
+        checked: roomScene.viewFalse
+        onCheckedChanged: roomScene.viewFalse = checked
       }
     }
   }
@@ -774,7 +820,7 @@ W.PageBase {
     try {
       num = Lua.getCompNum();
     } catch (e) {
-      console.warn("GetCompNum failed: " + e);
+      console.warn("获取房间人数上限失败：" + e);
     }
     if (!num || typeof num.maxComp !== "number" || typeof num.curComp !== "number") {
       // 拿不到模式的人机上限时不阻断房主添加 AI，避免按钮永久置灰
@@ -1093,12 +1139,12 @@ W.PageBase {
 
     const settings = Lua.client ? Lua.client.settings : null;
     if (!Config.serverPackSyncSupported) {
-      console.log("[PackSync] startGame: server pack catalog unavailable, pack check skipped");
+      console.log("[PackSync] 开始游戏：服务器扩展包目录不可用，已跳过扩展包检查");
     } else if (settings) {
       const missing = PackSync.missingMandatoryPacks(settings.gameMode);
       if (missing.length > 0) {
-        console.log("[PackSync] startGame blocked, missing:",
-                    missing.map(e => e.name).join(","));
+        console.log("[PackSync] 开始游戏被拦截，缺少扩展包：",
+                    PackSync.formatPackNamesForLog(missing));
         PackSync.promptMissingPacks({
           gameMode: settings.gameMode,
           reason: "start_game",

@@ -19,6 +19,7 @@ Item {
   property int footerHeight: 44
 
   signal generalPoolRequested()
+  signal cardPoolRequested()
 
   Component.onCompleted: setDataList()
 
@@ -68,6 +69,7 @@ Item {
     end`)(gameMode);
     if (isLtkBoardgame) {
       _settings.push([Lua.tr("General Pool"), "1"]);
+      _settings.push([Lua.tr("Card Ban Info"), "1", "cards"]);
       _settings.push([Lua.tr('CardPackages'), cardpack.map(e => {
         let ret = Lua.tr(e);
         if (ret.search(/特殊牌|衍生牌/) === -1) {
@@ -117,6 +119,8 @@ Item {
           Layout.preferredHeight: Math.max(26, keyText.height)
           height: Math.max(26, keyText.height)
           required property var modelData
+          readonly property bool cardPool: modelData[2] === "cards"
+          readonly property bool pool: cardPool || modelData[0] === Lua.tr("General Pool")
           property bool wideRow: {
             const value = modelData[1];
             return typeof value === "string" && value.length > 18;
@@ -144,7 +148,7 @@ Item {
             width: parent.wideRow ? parent.width - titleText.implicitWidth - 10
               : Math.max(parent.width * 0.45, parent.width - titleText.implicitWidth - 10)
             horizontalAlignment: Text.AlignRight
-            visible: parent.modelData[0] !== Lua.tr("General Pool") // TODO：ltk特化，其他桌游呢？
+            visible: !parent.pool
             text: {
               const str = parent.modelData[1];
               if (typeof str !== "string") return "";
@@ -158,18 +162,18 @@ Item {
           }
 
           WButton {
-            visible: parent.modelData[0] === Lua.tr("General Pool") // TODO：ltk特化，其他桌游呢？
+            visible: parent.pool
             anchors.right: parent.right
             height: 22
             width: Math.min(140, parent.width)
-            text: Lua.tr("View General Pool")
+            text: Lua.tr(parent.cardPool ? "View Card Bans" : "View General Pool")
             textFont.pixelSize: 15
             title.color: '#e1f5f3'
             bg.radius: 10
             bg.color: '#8eb1ab'
             border.width: 0
 
-            onClicked: root.generalPoolRequested()
+            onClicked: parent.cardPool ? root.cardPoolRequested() : root.generalPoolRequested()
           }
         }
       }

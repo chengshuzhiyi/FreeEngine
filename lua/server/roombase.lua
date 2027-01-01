@@ -46,22 +46,23 @@ function ServerRoomBase:initialize(_room)
   self._rng = fk.rand(self._rand_seed)
   self._resume_fn = Util.TrueFunc
 
+  -- 区分内部事件回调与允许客户端 PushRequest 触发的回调
   self.callbacks = {}
+  self.client_callbacks = {}
   self.pending_invites = {}
   self.invite_cooldown = {}
   ------------------------
-  self:addCallback("reconnect", self.playerReconnect)
-  self:addCallback("observe", self.addObserver)
-  self:addCallback("observe_player", self.handleObservePlayer)
-  self:addCallback("leave", self.removeObserver)
-  self:addCallback("surrender", self.handleSurrender)
-
-  self:addCallback("RequestInvitePlayerList", self.handleRequestInvitePlayerList)
-  self:addCallback("InvitePlayer", self.handleInvitePlayer)
-  self:addCallback("RespondInvite", self.handleRespondInvite)
-  self:addCallback("surrender_negotiation", self.handleSurrenderNegotiation)
-  self:addCallback("reply_surrender_negotiation", self.handleSurrenderNegotiationReply)
-  self:addCallback("Chat", self.handleChat)
+  self:addCallback("reconnect", self.playerReconnect, false)
+  self:addCallback("observe", self.addObserver, false)
+  self:addCallback("observe_player", self.handleObservePlayer, true)
+  self:addCallback("leave", self.removeObserver, false)
+  self:addCallback("surrender", self.handleSurrender, true)
+  self:addCallback("surrender_negotiation", self.handleSurrenderNegotiation, true)
+  self:addCallback("reply_surrender_negotiation", self.handleSurrenderNegotiationReply, true)
+  self:addCallback("Chat", self.handleChat, false)
+  self:addCallback("RequestInvitePlayerList", self.handleRequestInvitePlayerList, true)
+  self:addCallback("InvitePlayer", self.handleInvitePlayer, true)
+  self:addCallback("RespondInvite", self.handleRespondInvite, true)
 end
 
 function ServerRoomBase:handleChat(id, reqlist)
@@ -93,9 +94,27 @@ function ServerRoomBase:yield(check_fn, ...)
   return coroutine.yield("__handleRequest", ...)
 end
 
----@param func fun(self, sender: integer, data)
-function ServerRoomBase:addCallback(command, func)
+local INTERNAL_ONLY_CALLBACKS = {
+  reconnect = true,
+  observe = true,
+  leave = true,
+  Chat = true,
+  newroom = true,
+  newtask = true,
+}
+
+---@param func fun(self, sender: integer, data)?
+---@param allowClient boolean?
+function ServerRoomBase:addCallback(command, func, allowClient)
   self.callbacks[command] = func
+  self.client_callbacks = self.client_callbacks or {}
+  -- 为兼容既有扩展：未声明 allowClient 时沿用旧行为（允许客户端 PushRequest 触发），
+  -- 仅当显式 allowClient == false、撤销注册或属于内部保留指令时才从客户端分发表中剔除
+  if func ~= nil and allowClient ~= false and not INTERNAL_ONLY_CALLBACKS[command] then
+    self.client_callbacks[command] = func
+  else
+    self.client_callbacks[command] = nil
+  end
 end
 
 -- 供调度器使用的函数。能让房间开始运行/从挂起状态恢复。
@@ -505,7 +524,7 @@ function ServerRoomBase:tellRoomToObserver(player)
   -- 由于开战前旁观的加入，旁观者能回到等待界面了，有必要知道谁是主
   local owner = self.room:getOwner()
   if owner then
-    player:doNotify("RoomOwner", cbor.encode { owner:getId() })
+    player:doNotify("RoomOwner", cbor.encode { owner:getId(), self.id })
   end
 
   fk.qInfo(string.format("[Observe] %d, %s, in %.3fms",
@@ -739,7 +758,7 @@ function ServerRoomBase:handleSurrenderNegotiation(id, data) -- FIXME: 非ltk怎
   if self:getTag("surrenderNegotiationing") then return end
 
   local mode = Fk.game_modes[self:getSettings('gameMode')]
-  local checks = mode:surrenderNegotiationFunc(os.time() - self.start_time, player)
+  local checks, targets = mode:surrenderNegotiationFunc(os.time() - self.start_time, player)
   if #checks == 0 or table.find(checks, function(check) return not check.passed end) then
     return
   end
@@ -747,7 +766,18 @@ function ServerRoomBase:handleSurrenderNegotiation(id, data) -- FIXME: 非ltk怎
     (player:getMark("_surrender_negotiation_count") or 0) + 1)
   self:doBroadcastNotify("ShowToast", Fk:translate("A Player is Starting a Surrender Negotiation"))
 
-  local surrendered = table.connect({ player }, player:getFriends(false, false))
+  -- 若模式返回自定义询问目标 targets，则按其去重组装（始终包含发起者）；未返回时沿用默认队友逻辑
+  local surrendered
+  if type(targets) == "table" then
+    surrendered = { player }
+    for _, p in ipairs(targets) do
+      if p and not table.contains(surrendered, p) then
+        table.insert(surrendered, p)
+      end
+    end
+  else
+    surrendered = table.connect({ player }, player:getFriends(false, false))
+  end
   surrendered = table.filter(surrendered, function(p)
     return not (p.dead and p.rest <= 0)
   end)

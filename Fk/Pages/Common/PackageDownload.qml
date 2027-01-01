@@ -57,6 +57,18 @@ W.PageBase {
 
   property int currentPackageIndex: 0
 
+  function scrollToFirstError() {
+    for (let i = 0; i < packageRepeater.count; i++) {
+      const it = packageRepeater.itemAt(i);
+      if (it && it.hasError) {
+        root.currentPackageIndex = i;
+        packagePage.contentY = i * it.height;
+        return true;
+      }
+    }
+    return false;
+  }
+
   function downloadComplete(sender, data) {
     const item = packageRepeater.itemAt(root.currentPackageIndex);
     if (item && !item.hasError) {
@@ -91,6 +103,7 @@ W.PageBase {
       return;
     }
 
+    scrollToFirstError();
     if (hasHandlerModel.length > 0) {
       repairButton.visible = true;
     }
@@ -130,6 +143,7 @@ W.PageBase {
   }
 
   function finishUrlDownload() {
+    scrollToFirstError();
     if (hasHandlerModel.length > 0) {
       repairButton.visible = true;
     }

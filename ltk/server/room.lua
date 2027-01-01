@@ -72,12 +72,14 @@ function Room:initialize(_room)
 
   table.insertTableIfNeed(self.disabled_packs, Fk.game_mode_disabled[self:getSettings('gameMode')] or Util.DummyTable)
   self.disabled_generals = self:getSettings('disabledGenerals') or {}
+  -- 与客户端共用校验，旧房间未下发此项时不禁卡。
+  self.disabled_cards = Fk:validateDisabledCards(self.settings.disabledCards)
 
-  self:addCallback("prelight", self.handlePrelight)
-  self:addCallback("updatemini", self.handleUpdateMini)
-  self:addCallback("changeskin", self.handleChangeSkin)
-  self:addCallback("Undo", self.handleUndo)
-  self:addCallback("UndoState", self.handleUndoState)
+  self:addCallback("prelight", self.handlePrelight, true)
+  self:addCallback("updatemini", self.handleUpdateMini, true)
+  self:addCallback("changeskin", self.handleChangeSkin, true)
+  self:addCallback("Undo", self.handleUndo, true)
+  self:addCallback("UndoState", self.handleUndoState, true)
 end
 
 ---撤回上一步操作
@@ -95,26 +97,49 @@ function Room:handleUndoState(id, _)
 end
 
 function Room:handlePrelight(id, data)
+  if not id or type(data) ~= "table" or #data ~= 4 then return end
+  local skillName, flag = data[3], data[4]
+  if type(skillName) ~= "string" or #skillName == 0 or #skillName > 128 then return end
+  if flag ~= "true" and flag ~= "false" then return end
+
   local controller = self:getPlayerById(id)
-  if not controller then return end
+  if not controller or not table.contains(self.players, controller) then return end
 
   local p = table.find(self.players, function(player)
-    return table.contains(player._observers, controller._splayer)
+    return player.serverplayer == controller._splayer and
+      table.contains(player._observers, controller._splayer)
   end)
-  if p then
-    p:prelightSkill(data[3], data[4] == "true")
-  end
+  if not p then return end
+
+  local skill = Fk.skills[skillName]
+  if type(skill) ~= "table" or not skill:isInstanceOf(Skill) then return end
+  if not skill.visible or not p:isFakeSkill(skill) then return end
+
+  p:prelightSkill(skill, flag == "true")
 end
 
 function Room:handleUpdateMini(id, reqlist)
+  -- 分层校验（当前小游戏均仅支持在座参与者，旁观者只接收服务端推送）：
+  -- 1. C++ PushRequest 网关校验房间已开局、发送者归属本房、负载 <= 4096B 并注入 @client；
+  -- 2. 本层校验发起者为本房有效在座玩家（self.players）、存在有效 mini_game_data 会话，
+  --    以及参数段数（1..32）与单段长度（<= 256B）；
+  -- 3. 具体阶段、轮次、允许动作与将池合法性由各模式 update_func 负责。
+  if not id then return end
   local player = self:getPlayerById(id)
+  if not player or not table.contains(self.players, player) then return end
   local data = player.mini_game_data
-  if not data then return end
+  if type(data) ~= "table" or type(data.type) ~= "string" then return end
   local game = Fk.mini_games[data.type]
-  if not (game and game.update_func) then return end
-  local dat = table.simpleClone(reqlist)
-  table.remove(dat, 1)
-  table.remove(dat, 1)
+  if not (game and type(game.update_func) == "function") then return end
+
+  local dat = {}
+  local count = #reqlist - 2
+  if count < 1 or count > 32 then return end
+  for i = 3, #reqlist do
+    local v = reqlist[i]
+    if type(v) ~= "string" or #v > 256 then return end
+    dat[#dat + 1] = v
+  end
   game.update_func(player, dat)
 end
 

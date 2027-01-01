@@ -72,6 +72,7 @@ end
 ---@class W.CommonSpec
 ---@field title string|fun(settings: W.SettingsParam): string 主提示文本（翻译之前
 ---@field subTitle? string|fun(settings: W.SettingsParam): string  副提示文本（翻译之前 默认是 "help: " .. title
+---@field visible? boolean|fun(settings: W.SettingsParam): boolean? 是否显示该项，默认 true
 ---@field _qml QmlComponent?
 ---@field _needcopy any
 ---@field _children any
@@ -128,9 +129,24 @@ end
 
 ---@class W.ComboRowSpec : W.CommonValueSpec
 ---@field model string[]|fun(settings: W.SettingsParam): string[]
+---@field default? string|fun(settings: W.SettingsParam): string @ 兼容旧扩展的默认选项，内部转为 value 初始值
 
 ---@param spec W.ComboRowSpec
 W.ComboRow = function(spec)
+  -- 兼容旧扩展写法：default 不是 QML 属性（也是 QML 关键字），
+  -- 直接透传会触发 “does not have a property called default” 且默认值不生效；
+  -- 转成控件已有的 value 初始值，已有配置仍由 LuaSettingsPage 覆盖。
+  if spec.default ~= nil then
+    local default = spec.default
+    if spec.value == nil then
+      spec.value = function(settings)
+        if type(default) == "function" then return default(settings) end
+        return default
+      end
+    end
+    spec.default = nil
+  end
+
   spec._qml = {
     uri = "Fk.Widgets",
     name = "TranslatedComboRow",

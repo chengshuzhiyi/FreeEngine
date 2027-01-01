@@ -57,13 +57,14 @@
 ---@field name string
 ---@field is_skel boolean
 ---@field path string
+---@field revision? integer|string @ 远程皮肤资源版本，默认 1。同路径替换文件时递增以触发重新下载。
 
 ---@class SkelSkinContent
 ---@field name string
 ---@field is_skel boolean
 ---@field path string
 ---@field files string[]
----@field revision? integer @ 远程骨骼资源版本，默认 1。同路径替换文件时递增，修改动画参数无需递增。
+---@field revision? integer|string @ 远程骨骼资源版本，默认 1。同路径替换文件时递增，修改动画参数无需递增。
 ---@field bg? string
 ---@field front? string
 ---@field body string
@@ -72,12 +73,15 @@
 ---@class SkinPackageContent
 ---@field enabled_generals string[]
 ---@field skins string[]
+---@field revision? integer|string
+---@field version? integer|string @ revision 别名
 
 ---@class SkelSkinPackageContent
 ---@field enabled_generals string[]
 ---@field skin_name string
 ---@field files string[]
----@field revision? integer @ 远程骨骼资源版本，默认 1。同路径替换文件时递增，修改动画参数无需递增。
+---@field revision? integer|string @ 远程骨骼资源版本，默认 1。同路径替换文件时递增，修改动画参数无需递增。
+---@field version? integer|string @ revision 别名
 ---@field bg? string
 ---@field front? string
 ---@field body string
@@ -86,6 +90,8 @@
 ---@class SkinPackageSpec
 ---@field path? string
 ---@field url? string -- 网络链接
+---@field revision? integer|string -- 包级资源版本（可被单条 content.revision/version 覆盖）
+---@field version? integer|string -- revision 别名
 ---@field content SkinPackageContent[] | SkelSkinPackageContent[]
 
 ---@class SkinPackage : SkinPackageSpec, Object

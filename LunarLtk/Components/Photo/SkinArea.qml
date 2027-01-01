@@ -73,6 +73,21 @@ Item {
     }
   }
 
+  readonly property bool hasActiveSkin: !!root.general && !!root.skinName && root.skinName !== "-"
+    && !!Ltk.getSkinByName(root.general, root.skinName)
+  readonly property bool showWhiteBackdrop: root.hasActiveSkin
+    && (!root.isSkeleton || (skeletonLayers.count > 0 && !!skeletonLayers.itemAt(0)?.bodyReady))
+
+  // 白底层：位于原画层上方、皮肤层下方，仅在已换肤（且骨骼皮肤就绪）时显示，避免无背景皮肤透出原画
+  Image {
+    id: whiteBackdrop
+    anchors.fill: parent
+    fillMode: Image.PreserveAspectCrop
+    source: Qt.resolvedUrl("skin_white_bg.png")
+    visible: root.showWhiteBackdrop
+    smooth: false
+  }
+
   Loader {
     anchors.fill: parent
     sourceComponent: {

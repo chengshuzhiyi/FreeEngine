@@ -17,6 +17,7 @@ Item {
 
   property real compactScale: Math.min(1.0, root.height > 0 ? root.height / 500 : 1.0)
   property string general: ""
+  property var updateGroup: null
   property bool canSetAvatar
   property bool isFavor: {
     const g = root.general;
@@ -407,9 +408,22 @@ Item {
 
     Flickable {
       clip: true
-      contentHeight: generalText.height
+      contentHeight: generalText.y + generalText.height
+      Label {
+        id: updateNote
+        x: 2
+        width: parent.width - 4
+        readonly property string description: root.updateGroup?.descriptions?.[root.general] ?? ""
+        visible: description.length > 0
+        text: visible ? root.updateGroup.date + "  " + root.updateGroup.label + "　" + description : ""
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        font.pixelSize: 16
+        color: "#205D72"
+      }
       TextEdit {
         id: generalText
+        y: updateNote.visible ? updateNote.height + 8 : 0
         width: parent.width - 4
         x: 2
 
@@ -437,6 +451,7 @@ Item {
       function update() {
         const general = root.general;
         const data = Ltk.getGeneralDetail(general);
+        contentY = 0;
         generalText.clear();
         generalText.clearSavedText();
 

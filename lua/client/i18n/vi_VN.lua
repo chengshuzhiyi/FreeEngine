@@ -171,6 +171,7 @@ Fk:loadTranslationTable({
   ["Old password wrong!"] = "Mật khẩu cũ không đúng!",
   ["Lobby BG"] = "Hình nền sảnh chờ",
   ["Room BG"] = "Hình nền ván đấu",
+  ["Splash Image"] = "Ảnh khởi động",
   ["Game BGM"] = "Nhạc nền ván đấu",
   ["Poster Girl"] = "Nhân vật màn hình chính",
   ["BGM Volume"] = "Âm lượng nhạc nền",

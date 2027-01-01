@@ -114,6 +114,10 @@ QtObject {
     return _L.getAllProperties();
   }
 
+  function getRoomGeneralPool() {
+    return _L.getRoomGeneralPool();
+  }
+
   function getGenerals(pack_name) {
     return _L.getGenerals(pack_name);
   }
@@ -171,8 +175,12 @@ QtObject {
     return _L.getAvailableGeneralsNum();
   }
 
-  function getAllCardPack() {
-    return _L.getAllCardPack();
+  function getRoomCardBans() {
+    return _L.getRoomCardBans();
+  }
+
+  function getAllCardPack(onlyBannable = false) {
+    return _L.getAllCardPack(onlyBannable);
   }
 
   function getPackagesByExtension() {
@@ -586,16 +594,21 @@ QtObject {
     if (!skin) return SkinBank.getGeneralPicture(general);
     if (skin.is_skel) return canPlaySkeleton(skin) ? "" : SkinBank.getGeneralPicture(general);
 
+    // 编码文件名中的 URL 保留字符（如 '#'、'?'），避免 Image/Video 解析为 QUrl 时被截断
+    const encodedName = SkinCache.encodePath(skin.name);
     if (skin.path.startsWith("http")) {
-      const hash = urlToBase62(skin.path)
-      if (Fs.resolveFile(`${Cpp.path}/assets/lunarltk/skins/${hash}/${skin.name}`)) {
-        return `${Cpp.path}/assets/lunarltk/skins/${hash}/${skin.name}`
+      const dir = SkinCache.directory(skin);
+      const local = `${Cpp.path}/assets/${dir}${encodedName}`;
+      if (Fs.resolveFile(local)) {
+        return local;
       }
       SkinCache.request(skin, skin.name);
-      return skin.path + skin.name
+      const rev = SkinCache.version(skin);
+      const remote = skin.path + encodedName;
+      return rev !== 1 ? `${remote}${remote.includes("?") ? "&" : "?"}revision=${encodeURIComponent(String(rev))}` : remote;
     }
 
-    return Cpp.path + "/" + skin.path + skin.name
+    return Cpp.path + "/" + SkinCache.encodePath(skin.path) + encodedName
   }
 
   function getSkeletonSkinData(general, name) {
@@ -613,7 +626,7 @@ QtObject {
       return _skinCache.resolved[cacheKey];
     }
 
-    let path = (Cpp.path + "/" + skin.path + (skin.path.endsWith("/") ? "" : "/"));
+    let path = Cpp.path + "/" + SkinCache.encodePath(skin.path) + (skin.path.endsWith("/") ? "" : "/");
     const extraData = skin.extra_data ?? {};
     const enabled = name => !(Config.reduceMjsEffects && /^hero_.+_Vx(Back|Front)\d*$/i.test(name));
     const bg = enabled(skin.bg) ? skin.bg : "";

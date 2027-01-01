@@ -30,6 +30,7 @@
 ---@field public stackable_delayed boolean @ 是否为可堆叠的延时锦囊牌
 ---@field public is_passive? boolean @ 是否只能在响应时使用或打出
 ---@field public is_derived? boolean @ 判断是否为衍生牌
+---@field public can_disable? boolean @ 是否允许房主禁用
 ---@field public virt_id integer @ 虚拟牌的特殊id，默认为0
 ---@field public dynamicDesc? fun(self: Card, player: Player?, lang?: string): string: string? @ 动态描述
 ---@field public dynamicName? fun(self: Card, player: Player?, lang?: string): string: string? @ 动态牌名
@@ -109,6 +110,7 @@ Card.Void = 8
 --- Card的构造函数。具体负责构建Card实例的函数，请参见fk_ex部分。
 function Card:initialize(name, suit, number, color)
   self.name = name
+  self.can_disable = false
   self.suit = suit or Card.NoSuit
   self.number = number or 0
 
@@ -295,6 +297,7 @@ function Card:clone(suit, number)
   newCard.stackable_delayed = self.stackable_delayed
   newCard.is_passive = self.is_passive
   newCard.is_derived = self.is_derived
+  newCard.can_disable = self.can_disable
   newCard.dynamicDesc = self.dynamicDesc
   newCard.dynamicName = self.dynamicName
   newCard.ui_name = self.ui_name

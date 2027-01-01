@@ -14,7 +14,18 @@ import LunarLtk.Components
 
 W.PageBase {
   id: root
-  property alias generals: gridView.model
+  property var generals: []
+  property bool recent: false
+  readonly property var updateGroup: Config.generalUpdates[updates.currentIndex]
+  readonly property var displayed: recent ? (updateGroup?.names ?? []) : generals
+  onDisplayedChanged: gridView.positionViewAtBeginning()
+
+  component UpdateDot: Rectangle {
+    anchors.top: parent.top; anchors.right: parent.right
+    anchors.margins: 4
+    width: 10; height: 10; radius: 5
+    color: "#e5484d"; border.color: "white"; z: 3
+  }
 
   property bool loaded: false
   property int stat: 0 // 0=normal 1=banPkg 2=banChara
@@ -29,6 +40,30 @@ W.PageBase {
     topRightRadius: 0
     bottomLeftRadius: 6
     bottomRightRadius: 6
+  }
+
+  Rectangle {
+    id: recentButton
+    width: 130; height: 36
+    anchors.top: searchBar.bottom
+    anchors.topMargin: 4
+    anchors.left: listBg.left
+    color: root.recent ? "snow" : "#815f32"
+    enabled: root.stat === 0
+    Text {
+      anchors.centerIn: parent
+      text: "最近上新"
+      color: root.recent ? "#815f32" : "white"
+      font.bold: true
+    }
+    UpdateDot { visible: Config.hasGeneralUpdates }
+    W.TapHandler {
+      onTapped: {
+        root.recent = true;
+        updates.currentIndex = updates.count ? 0 : -1;
+        gridView.positionViewAtBeginning();
+      }
+    }
   }
 
   Rectangle {
@@ -67,9 +102,43 @@ W.PageBase {
   }
 
   ListView {
+    id: updates
+    visible: root.recent
+    anchors.fill: pkgList
+    clip: true
+    model: Config.generalUpdates
+    onModelChanged: currentIndex = Config.generalUpdates.length ? 0 : -1
+    delegate: Rectangle {
+      required property var modelData
+      required property int index
+      width: updates.width; height: 56
+      color: ListView.isCurrentItem ? "#ffedbc" : "transparent"
+      radius: 5
+      Column {
+        anchors.centerIn: parent
+        spacing: 2
+        Text {
+          anchors.horizontalCenter: parent.horizontalCenter
+          text: modelData.date
+          color: "#655443"; font.pixelSize: 14
+        }
+        Text {
+          anchors.horizontalCenter: parent.horizontalCenter
+          text: modelData.label + " (" + modelData.names.length + ")"
+          color: "#392819"; font.pixelSize: 16; font.bold: true
+        }
+      }
+      UpdateDot {
+        visible: modelData.names.some(id => Config.unreadGenerals[modelData.prefix + id])
+      }
+      W.TapHandler { onTapped: updates.currentIndex = parent.index }
+    }
+  }
+
+  ListView {
     id: modList // 大包
     width: 130
-    anchors.top: searchBar.bottom
+    anchors.top: recentButton.bottom
     anchors.topMargin: 4
     anchors.bottom: listBg.bottom
     anchors.bottomMargin: 4
@@ -85,7 +154,7 @@ W.PageBase {
       z: -1
     }
 
-    highlight: Rectangle { color: "snow" }
+    highlight: Rectangle { color: root.recent ? "transparent" : "snow" }
     highlightMoveDuration: 500
 
     delegate: Item {
@@ -96,12 +165,13 @@ W.PageBase {
 
       Text {
         text: Lua.tr(parent.name)
-        color: modList.currentIndex === parent.index ? "black" : "white"
+        color: !root.recent && modList.currentIndex === parent.index ? "black" : "white"
         anchors.centerIn: parent
       }
 
       W.TapHandler {
         onTapped: {
+          root.recent = false;
           modList.currentIndex = parent.index;
         }
       }
@@ -110,6 +180,8 @@ W.PageBase {
 
   ListView {
     id: pkgList // 小包
+
+    visible: !root.recent
     width: 130
     anchors.top: searchBar.bottom
     anchors.topMargin: 4
@@ -186,7 +258,7 @@ W.PageBase {
       Label {
         text: {
           switch (root.stat) {
-            case 0: return Lua.tr("Generals Overview");
+            case 0: return root.recent ? "最近上新" : Lua.tr("Generals Overview");
             case 1: return Lua.tr("$BanPkgHelp");
             case 2: return Lua.tr("$BanCharaHelp");
           }
@@ -196,9 +268,37 @@ W.PageBase {
         font.pixelSize: 28
       }
 
+      Rectangle {
+        visible: root.stat !== 0
+        radius: 6
+        color: Config.usingCloudScheme ? "#1e5b88" : "#3d5467"
+        implicitWidth: editingSchemeTxt.implicitWidth + 16
+        implicitHeight: 28
+        Text {
+          id: editingSchemeTxt
+          anchors.centerIn: parent
+          font.pixelSize: 13
+          color: "#ffffff"
+          text: Config.usingCloudScheme
+            ? (Lua.tr("Editing Cloud Slot") + " " + Config.currentCloudSlot +
+               (Config.curScheme?.name ? "：" + Config.curScheme.name : ""))
+            : (Lua.tr("Editing Local Scheme") + "：" +
+               (Config.curScheme?.name || (Lua.tr("List") + (Config.currentDisableIdx + 1))))
+        }
+      }
+
       Item { Layout.fillWidth: true }
 
+      ToolButton {
+        visible: root.recent
+        enabled: Config.hasGeneralUpdates
+        text: "一键已读"
+        font.pixelSize: 20
+        onClicked: Config.readGeneralUpdate()
+      }
+
       TextField {
+        visible: !root.recent
         id: word
         clip: true
         leftPadding: 5
@@ -225,6 +325,7 @@ W.PageBase {
 
       ToolButton {
         text: Lua.tr("Filter")
+        visible: !root.recent
         font.pixelSize: 20
         onClicked: {
           lobby_dialog.sourceComponent = Qt.createComponent("GeneralFilter.qml");
@@ -249,6 +350,7 @@ W.PageBase {
 
       ToolButton {
         text: Lua.tr("Revert Selection")
+        visible: !root.recent
         enabled: root.stat === 2
         font.pixelSize: 20
         onClicked: {
@@ -266,7 +368,7 @@ W.PageBase {
           return Lua.tr("BanGeneral");
         }
         enabled: root.stat !== 1
-        visible: root.parent instanceof StackView
+        visible: !root.recent && root.parent instanceof StackView
         onClicked: {
           if (root.stat === 0) {
             root.stat = 2;
@@ -284,7 +386,7 @@ W.PageBase {
           return Lua.tr("BanPackage");
         }
         enabled: root.stat !== 2
-        visible: root.parent instanceof StackView
+        visible: !root.recent && root.parent instanceof StackView
         onClicked: {
           if (root.stat === 0) {
             root.stat = 1;
@@ -299,8 +401,15 @@ W.PageBase {
         font.pixelSize: 20
         visible: root.parent instanceof StackView
         onClicked: {
-          App.quitPage();
           Config.saveConf();
+          if (Config.usingCloudScheme && Config.isCurrentCloudSlotDirty()) {
+            const payload = Config.cloneBanScheme(Config.curScheme);
+            if (!payload.name) {
+              payload.name = Lua.tr("Cloud Slot") + " " + Config.currentCloudSlot;
+            }
+            Config.saveCloudBanScheme(Config.currentCloudSlot, payload);
+          }
+          App.quitPage();
         }
       }
     }
@@ -316,13 +425,23 @@ W.PageBase {
     anchors.leftMargin: 8 + (width % 100) / 2
     cellHeight: 140
     cellWidth: 100
-    model: root.generals
+    model: root.displayed
+
+    Label {
+      anchors.centerIn: parent
+      visible: root.recent && gridView.count === 0
+      text: "暂无武将更新"
+      font.pixelSize: 20
+    }
 
     delegate: GeneralCardItem {
       id: generalCard
       required property string modelData
       autoBack: false
       dataModel: Ltk.createGeneralCardModel(modelData, {showSkin: true})
+      UpdateDot {
+        visible: root.recent && !!Config.unreadGenerals[root.updateGroup?.prefix + generalCard.modelData]
+      }
       onClicked: {
         if (root.stat === 2) {
           root.doBanGeneral(modelData);
@@ -331,6 +450,7 @@ W.PageBase {
           generalDetailLoader.item.general = modelData;
           generalDetailLoader.item.canSetAvatar = root.parent instanceof StackView;
           generalDetail.open();
+          if (root.recent && root.updateGroup) Config.readGeneralUpdate(root.updateGroup.prefix + modelData);
         }
       }
 
@@ -391,7 +511,7 @@ W.PageBase {
       width: parent.width
       height: 40
       Label {
-        text: "共" + (generals !== undefined ? generals.length : 0) + "个武将"
+        text: "共" + gridView.count + "个武将"
         font.pixelSize: 20
         anchors.horizontalCenter: parent.horizontalCenter
         horizontalAlignment: Text.AlignHCenter
@@ -469,7 +589,7 @@ W.PageBase {
     }
 
     onClosed: {
-      generalDetailLoader.sourceItem.dataModel.refreshSkin()
+      generalDetailLoader.sourceItem?.dataModel?.refreshSkin()
       generalDetailLoader.sourceItem = null
     }
 
@@ -484,6 +604,7 @@ W.PageBase {
       property var sourceItem
 
       onLoaded: {
+        item.updateGroup = Qt.binding(() => root.recent ? root.updateGroup : null);
         item.onChangeGeneralDetailInside.connect(function(to_general) {
           generalDetailLoader.item.general = to_general;
           generalDetailLoader.item.canSetAvatar = root.parent instanceof StackView;
